@@ -30,6 +30,8 @@ Las columnas mínimas son `codigo_barras,nombre,precio_venta`. También acepta
 El repositorio incluye `railway.json` con el comando de inicio. En Railway,
 conecta este repositorio y configura las variables de `.env.example` desde
 **Variables**. Nunca subas un archivo `.env` ni `pos.db` al repositorio.
+El archivo `mise.toml` desactiva la verificación de atestaciones que puede
+bloquear la instalación de Python en el builder de Railway.
 
 SQLite funciona para una tienda pequeña en una instancia persistente. Para alta
 disponibilidad, define `DATABASE_URL` con PostgreSQL.
