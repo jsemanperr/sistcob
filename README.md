@@ -1,1 +1,39 @@
-# sistcob
+# POS Virtual México
+
+Sistema POS digital para celular y laptop, sin impresora, lector ni cajón físico.
+
+## Arranque local
+
+1. Copia `.env.example` como `.env` y cambia `JWT_SECRET_KEY`.
+2. Instala dependencias:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+3. Inicia el servidor:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Abre `http://localhost:8000`. El usuario inicial es `admin@mitienda.mx` con contraseña
+`Admin123!`; cámbialo antes de usar el sistema en producción.
+
+## CSV de importación
+
+Las columnas mínimas son `codigo_barras,nombre,precio_venta`. También acepta
+`precio_compra,stock_actual,stock_minimo,categoria,unidad_medida`.
+
+## Railway
+
+El repositorio incluye `railway.json` con el comando de inicio. En Railway,
+conecta este repositorio y configura las variables de `.env.example` desde
+**Variables**. Nunca subas un archivo `.env` ni `pos.db` al repositorio.
+
+SQLite funciona para una tienda pequeña en una instancia persistente. Para alta
+disponibilidad, define `DATABASE_URL` con PostgreSQL.
+
+En Windows, WeasyPrint necesita las bibliotecas nativas GTK para generar PDF.
+El servidor y los tickets HTML funcionan sin GTK; instala GTK3 si necesitas
+PDF localmente. En Railway, usa una imagen que incluya las bibliotecas GTK.

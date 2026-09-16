@@ -1,0 +1,438 @@
+import csv
+import base64
+import io
+import os
+import secrets
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Optional
+
+import qrcode
+from qrcode.image.svg import SvgPathImage
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, status
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.staticfiles import StaticFiles
+from jose import JWTError, jwt
+from passlib.context import CryptContext
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic_settings import BaseSettings
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, create_engine, func, or_
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
+try:
+    from weasyprint import HTML
+except (ImportError, OSError):
+    HTML = None
+
+
+class Configuracion(BaseSettings):
+    tienda_nombre: str = "Mi Tienda"
+    tienda_direccion: str = "Av. Juarez 123, CDMX"
+    tienda_telefono: str = "+52 55 1234 5678"
+    tienda_rfc: str = "XAXX010101000"
+    tienda_moneda: str = "MXN"
+    tienda_iva: Decimal = Decimal("0.16")
+    database_url: str = "sqlite:///./pos.db"
+    jwt_secret_key: str = "cambia-esta-clave"
+    jwt_algorithm: str = "HS256"
+    jwt_expiration_minutes: int = 480
+    stripe_secret_key: str = ""
+    stripe_public_key: str = ""
+    ticket_logo_url: str = ""
+    ticket_envio: str = "ninguno"
+
+    model_config = {"env_file": ".env", "extra": "ignore"}
+
+
+settings = Configuracion()
+connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
+engine = create_engine(settings.database_url, connect_args=connect_args)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+# PBKDF2 evita la incompatibilidad de passlib/bcrypt que aparece en Python 3.14.
+pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Usuario(Base):
+    __tablename__ = "usuarios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(180), unique=True, index=True)
+    telefono: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    rol: Mapped[str] = mapped_column(String(20), default="cajero")
+    password_hash: Mapped[str] = mapped_column(String(255))
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Producto(Base):
+    __tablename__ = "productos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    codigo_barras: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    nombre: Mapped[str] = mapped_column(String(180), index=True)
+    descripcion: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    categoria: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    precio_compra: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    precio_venta: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    stock_actual: Mapped[Decimal] = mapped_column(Numeric(12, 3), default=0)
+    stock_minimo: Mapped[Decimal] = mapped_column(Numeric(12, 3), default=0)
+    unidad_medida: Mapped[str] = mapped_column(String(20), default="pieza")
+    proveedor: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    imagen_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    fecha_creacion: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class Venta(Base):
+    __tablename__ = "ventas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    folio: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    fecha: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    cajero_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    iva: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    descuento: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    total: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    metodo_pago: Mapped[str] = mapped_column(String(30))
+    efectivo_recibido: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    cambio: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    estado: Mapped[str] = mapped_column(String(20), default="completada")
+    notas: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    detalles: Mapped[list["DetalleVenta"]] = relationship(cascade="all, delete-orphan")
+    cajero: Mapped[Usuario] = relationship()
+
+
+class DetalleVenta(Base):
+    __tablename__ = "detalle_venta"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venta_id: Mapped[int] = mapped_column(ForeignKey("ventas.id"))
+    producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"))
+    cantidad: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    precio_unitario: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    producto: Mapped[Producto] = relationship()
+
+
+class MovimientoInventario(Base):
+    __tablename__ = "movimientos_inventario"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"))
+    tipo: Mapped[str] = mapped_column(String(20))
+    cantidad: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    motivo: Mapped[Optional[str]] = mapped_column(String(250), nullable=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    fecha: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    producto: Mapped[Producto] = relationship()
+
+
+class ProductoIn(BaseModel):
+    codigo_barras: str
+    nombre: str
+    descripcion: Optional[str] = None
+    categoria: Optional[str] = None
+    precio_compra: Decimal = Field(default=0, ge=0)
+    precio_venta: Decimal = Field(ge=0)
+    stock_actual: Decimal = Field(default=0, ge=0)
+    stock_minimo: Decimal = Field(default=0, ge=0)
+    unidad_medida: str = "pieza"
+    proveedor: Optional[str] = None
+    imagen_url: Optional[str] = None
+    activo: bool = True
+
+
+class ProductoOut(ProductoIn):
+    id: int
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ItemVenta(BaseModel):
+    producto_id: int
+    cantidad: Decimal = Field(gt=0)
+
+
+class VentaIn(BaseModel):
+    items: list[ItemVenta] = Field(min_length=1)
+    descuento: Decimal = Field(default=0, ge=0)
+    metodo_pago: str = "efectivo"
+    efectivo_recibido: Decimal = Field(default=0, ge=0)
+    notas: Optional[str] = None
+
+
+class UsuarioIn(BaseModel):
+    nombre: str
+    email: str
+    password: str = Field(min_length=6)
+    rol: str = "cajero"
+
+
+class MovimientoIn(BaseModel):
+    tipo: str = "entrada"
+    cantidad: Decimal = Field(gt=0)
+    motivo: str = Field(min_length=3, max_length=250)
+
+
+def db():
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+def dinero(valor: Decimal) -> Decimal:
+    return Decimal(valor).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def qr_ticket(folio: str) -> str:
+    qr = qrcode.QRCode(box_size=4, border=1)
+    qr.add_data(f"{settings.tienda_nombre}|{folio}")
+    qr.make(fit=True)
+    svg = qr.make_image(image_factory=SvgPathImage).to_string()
+    return base64.b64encode(svg).decode("ascii")
+
+
+def token(usuario: Usuario) -> str:
+    expira = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expiration_minutes)
+    return jwt.encode({"sub": str(usuario.id), "rol": usuario.rol, "exp": expira}, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+def usuario_actual(token_value: str = Depends(oauth2_scheme), session: Session = Depends(db)) -> Usuario:
+    credenciales = HTTPException(status_code=401, detail="Sesión inválida o expirada", headers={"WWW-Authenticate": "Bearer"})
+    try:
+        payload = jwt.decode(token_value, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
+        usuario_id = int(payload.get("sub", "0"))
+    except (JWTError, ValueError):
+        raise credenciales
+    usuario = session.get(Usuario, usuario_id)
+    if not usuario or not usuario.activo:
+        raise credenciales
+    return usuario
+
+
+def exigir_roles(*roles: str):
+    def dependencia(usuario: Usuario = Depends(usuario_actual)):
+        if usuario.rol not in roles:
+            raise HTTPException(403, "No tienes permisos para esta operación")
+        return usuario
+    return dependencia
+
+
+app = FastAPI(title="POS Virtual México", version="1.0.0")
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+
+@app.on_event("startup")
+def iniciar():
+    Base.metadata.create_all(engine)
+    with SessionLocal() as session:
+        if not session.query(Usuario).filter_by(email="admin@mitienda.mx").first():
+            session.add(Usuario(nombre="Administrador", email="admin@mitienda.mx", rol="admin", password_hash=pwd_context.hash("Admin123!")))
+            session.commit()
+
+
+@app.get("/", response_class=HTMLResponse)
+def inicio():
+    with open("templates/index.html", encoding="utf-8") as archivo:
+        return archivo.read()
+
+
+@app.post("/api/auth/login")
+def login(form: OAuth2PasswordRequestForm = Depends(), session: Session = Depends(db)):
+    usuario = session.query(Usuario).filter_by(email=form.username).first()
+    if not usuario or not pwd_context.verify(form.password, usuario.password_hash):
+        raise HTTPException(401, "Correo o contraseña incorrectos")
+    return {"access_token": token(usuario), "token_type": "bearer", "usuario": {"id": usuario.id, "nombre": usuario.nombre, "rol": usuario.rol}}
+
+
+@app.get("/api/auth/me")
+def me(usuario: Usuario = Depends(usuario_actual)):
+    return {"id": usuario.id, "nombre": usuario.nombre, "email": usuario.email, "rol": usuario.rol}
+
+
+@app.get("/api/productos", response_model=list[ProductoOut])
+def productos(q: str = "", activos: bool = True, session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
+    consulta = session.query(Producto)
+    if activos:
+        consulta = consulta.filter(Producto.activo.is_(True))
+    if q:
+        consulta = consulta.filter(or_(Producto.nombre.ilike(f"%{q}%"), Producto.codigo_barras.ilike(f"%{q}%")))
+    return consulta.order_by(Producto.nombre).limit(200).all()
+
+
+@app.post("/api/productos", response_model=ProductoOut)
+def crear_producto(data: ProductoIn, session: Session = Depends(db), _: Usuario = Depends(exigir_roles("admin", "supervisor"))):
+    if session.query(Producto).filter_by(codigo_barras=data.codigo_barras).first():
+        raise HTTPException(409, "El código de barras ya existe")
+    producto = Producto(**data.model_dump())
+    session.add(producto)
+    session.flush()
+    if producto.stock_actual:
+        session.add(MovimientoInventario(producto_id=producto.id, tipo="entrada", cantidad=producto.stock_actual, motivo="Inventario inicial", usuario_id=_.id))
+    session.commit()
+    session.refresh(producto)
+    return producto
+
+
+@app.put("/api/productos/{producto_id}", response_model=ProductoOut)
+def editar_producto(producto_id: int, data: ProductoIn, session: Session = Depends(db), _: Usuario = Depends(exigir_roles("admin", "supervisor"))):
+    producto = session.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    for clave, valor in data.model_dump().items():
+        setattr(producto, clave, valor)
+    session.commit()
+    session.refresh(producto)
+    return producto
+
+
+@app.delete("/api/productos/{producto_id}")
+def eliminar_producto(producto_id: int, session: Session = Depends(db), _: Usuario = Depends(exigir_roles("admin"))):
+    producto = session.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    producto.activo = False
+    session.commit()
+    return {"ok": True}
+
+
+@app.post("/api/productos/importar")
+async def importar_productos(archivo: UploadFile = File(...), session: Session = Depends(db), usuario: Usuario = Depends(exigir_roles("admin", "supervisor"))):
+    contenido = (await archivo.read()).decode("utf-8-sig")
+    filas = list(csv.DictReader(io.StringIO(contenido)))
+    creados = 0
+    for fila in filas:
+        codigo = (fila.get("codigo_barras") or fila.get("codigo") or "").strip()
+        if not codigo or session.query(Producto).filter_by(codigo_barras=codigo).first():
+            continue
+        producto = Producto(codigo_barras=codigo, nombre=fila.get("nombre", "Sin nombre"), precio_venta=Decimal(fila.get("precio_venta", "0") or "0"), precio_compra=Decimal(fila.get("precio_compra", "0") or "0"), stock_actual=Decimal(fila.get("stock_actual", "0") or "0"), stock_minimo=Decimal(fila.get("stock_minimo", "0") or "0"), categoria=fila.get("categoria"), unidad_medida=fila.get("unidad_medida", "pieza"))
+        session.add(producto)
+        creados += 1
+    session.commit()
+    return {"creados": creados, "filas": len(filas)}
+
+
+@app.post("/api/ventas")
+def crear_venta(data: VentaIn, session: Session = Depends(db), usuario: Usuario = Depends(usuario_actual)):
+    if data.metodo_pago not in {"efectivo", "tarjeta", "transferencia", "mixto"}:
+        raise HTTPException(400, "Método de pago inválido")
+    detalles = []
+    subtotal = Decimal("0")
+    for item in data.items:
+        producto = session.get(Producto, item.producto_id)
+        if not producto or not producto.activo:
+            raise HTTPException(404, f"Producto {item.producto_id} no encontrado")
+        if producto.stock_actual < item.cantidad:
+            raise HTTPException(400, f"Stock insuficiente para {producto.nombre}")
+        linea = dinero(item.cantidad * producto.precio_venta)
+        subtotal += linea
+        detalles.append((producto, item.cantidad, linea))
+    descuento = min(dinero(data.descuento), dinero(subtotal))
+    base = subtotal - descuento
+    iva = dinero(base * settings.tienda_iva)
+    total = dinero(base + iva)
+    efectivo = dinero(data.efectivo_recibido)
+    if data.metodo_pago in {"efectivo", "mixto"} and efectivo > total:
+        cambio = dinero(efectivo - total)
+    else:
+        cambio = Decimal("0")
+    if data.metodo_pago == "efectivo" and efectivo < total:
+        raise HTTPException(400, "El efectivo recibido es menor al total")
+    if data.metodo_pago == "mixto" and efectivo > total:
+        raise HTTPException(400, "En pago mixto, el efectivo no puede superar el total")
+    venta = Venta(folio=f"V-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}", cajero_id=usuario.id, subtotal=subtotal, iva=iva, descuento=descuento, total=total, metodo_pago=data.metodo_pago, efectivo_recibido=efectivo, cambio=cambio, notas=data.notas)
+    session.add(venta)
+    session.flush()
+    for producto, cantidad, linea in detalles:
+        producto.stock_actual -= cantidad
+        venta.detalles.append(DetalleVenta(producto_id=producto.id, cantidad=cantidad, precio_unitario=producto.precio_venta, subtotal=linea))
+        session.add(MovimientoInventario(producto_id=producto.id, tipo="venta", cantidad=-cantidad, motivo=venta.folio, usuario_id=usuario.id))
+    session.commit()
+    return {"id": venta.id, "folio": venta.folio, "subtotal": subtotal, "iva": iva, "descuento": descuento, "total": total, "cambio": cambio, "metodo_pago": venta.metodo_pago}
+
+
+@app.get("/api/ventas")
+def listar_ventas(limite: int = 50, session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
+    ventas = session.query(Venta).order_by(Venta.fecha.desc()).limit(min(limite, 200)).all()
+    return [{"id": v.id, "folio": v.folio, "fecha": v.fecha, "total": v.total, "metodo_pago": v.metodo_pago, "cajero": v.cajero.nombre, "estado": v.estado} for v in ventas]
+
+
+@app.get("/api/ventas/{venta_id}/ticket", response_class=HTMLResponse)
+def ticket(venta_id: int, session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
+    venta = session.get(Venta, venta_id)
+    if not venta:
+        raise HTTPException(404, "Venta no encontrada")
+    filas = "".join(f"<tr><td>{d.cantidad}</td><td>{d.producto.nombre}</td><td>${d.precio_unitario:.2f}</td><td>${d.subtotal:.2f}</td></tr>" for d in venta.detalles)
+    return f"""<!doctype html><html lang='es'><head><meta charset='utf-8'><style>body{{font-family:Arial;max-width:720px;margin:30px auto;color:#17202a}}h1{{color:#0aa6c7}}table{{width:100%;border-collapse:collapse}}td,th{{padding:8px;border-bottom:1px solid #ddd;text-align:left}}.total{{font-size:22px;font-weight:bold;text-align:right}}.qr{{width:115px}}</style></head><body><h1>{settings.tienda_nombre}</h1><p>{settings.tienda_direccion}<br>{settings.tienda_telefono} · RFC {settings.tienda_rfc}</p><hr><p><b>Folio:</b> {venta.folio}<br><b>Fecha:</b> {venta.fecha.astimezone().strftime('%d/%m/%Y %H:%M')}<br><b>Cajero:</b> {venta.cajero.nombre}</p><table><tr><th>Cant.</th><th>Producto</th><th>Precio</th><th>Subtotal</th></tr>{filas}</table><p>Subtotal: ${venta.subtotal:.2f}<br>IVA ({settings.tienda_iva:.0%}): ${venta.iva:.2f}<br>Descuento: ${venta.descuento:.2f}</p><p class='total'>TOTAL: ${venta.total:.2f}</p><p>Método: {venta.metodo_pago} · Cambio: ${venta.cambio:.2f}</p><p>Verificación digital:</p><img class='qr' src='data:image/svg+xml;base64,{qr_ticket(venta.folio)}' alt='QR de verificación'><p>{venta.folio}</p></body></html>"""
+
+
+@app.get("/api/ventas/{venta_id}/pdf")
+def ticket_pdf(venta_id: int, session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
+    if HTML is None:
+        raise HTTPException(503, "La generación PDF requiere las bibliotecas GTK de WeasyPrint. En Windows instala GTK3; en Railway se instala desde la imagen del servidor.")
+    html = ticket(venta_id, session, _)
+    return Response(content=HTML(string=html.body.decode()).write_pdf(), media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=ticket-{venta_id}.pdf"})
+
+
+@app.get("/api/inventario")
+def inventario(session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
+    productos = session.query(Producto).filter(Producto.activo.is_(True)).order_by(Producto.stock_actual).all()
+    return [{"id": p.id, "codigo_barras": p.codigo_barras, "nombre": p.nombre, "stock_actual": p.stock_actual, "stock_minimo": p.stock_minimo, "unidad_medida": p.unidad_medida, "bajo_stock": p.stock_actual < p.stock_minimo} for p in productos]
+
+
+@app.post("/api/inventario/{producto_id}/movimientos")
+def mover_inventario(producto_id: int, data: MovimientoIn, session: Session = Depends(db), usuario: Usuario = Depends(exigir_roles("admin", "supervisor"))):
+    if data.tipo not in {"entrada", "salida", "ajuste", "devolucion"}:
+        raise HTTPException(400, "Tipo de movimiento inválido")
+    producto = session.get(Producto, producto_id)
+    if not producto or not producto.activo:
+        raise HTTPException(404, "Producto no encontrado")
+    cantidad = Decimal(data.cantidad)
+    if data.tipo == "entrada" or data.tipo == "devolucion":
+        delta = cantidad
+    elif data.tipo == "salida":
+        delta = -cantidad
+    else:
+        # En un ajuste, la cantidad representa la existencia final deseada.
+        delta = cantidad - producto.stock_actual
+    nuevo_stock = producto.stock_actual + delta
+    if nuevo_stock < 0:
+        raise HTTPException(400, f"El movimiento dejaría el stock en {nuevo_stock}; revisa la cantidad")
+    producto.stock_actual = nuevo_stock
+    movimiento = MovimientoInventario(producto_id=producto.id, tipo=data.tipo, cantidad=delta, motivo=data.motivo.strip(), usuario_id=usuario.id)
+    session.add(movimiento)
+    session.commit()
+    session.refresh(movimiento)
+    return {"id": movimiento.id, "producto_id": producto.id, "stock_anterior": nuevo_stock - delta, "stock_nuevo": nuevo_stock, "cantidad": delta, "tipo": data.tipo, "motivo": movimiento.motivo}
+
+
+@app.get("/api/inventario/{producto_id}/movimientos")
+def historial_inventario(producto_id: int, session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
+    if not session.get(Producto, producto_id):
+        raise HTTPException(404, "Producto no encontrado")
+    movimientos = session.query(MovimientoInventario).filter_by(producto_id=producto_id).order_by(MovimientoInventario.fecha.desc()).limit(100).all()
+    return [{"id": m.id, "tipo": m.tipo, "cantidad": m.cantidad, "motivo": m.motivo, "fecha": m.fecha, "usuario": session.get(Usuario, m.usuario_id).nombre} for m in movimientos]
+
+
+@app.get("/api/reportes/resumen")
+def resumen(session: Session = Depends(db), _: Usuario = Depends(exigir_roles("admin", "supervisor"))):
+    hoy = datetime.now(timezone.utc).date()
+    ventas = session.query(Venta).filter(func.date(Venta.fecha) == hoy, Venta.estado == "completada").all()
+    return {"ventas_hoy": len(ventas), "total_hoy": sum((v.total for v in ventas), Decimal("0")), "iva_hoy": sum((v.iva for v in ventas), Decimal("0")), "bajo_stock": session.query(Producto).filter(Producto.activo.is_(True), Producto.stock_actual < Producto.stock_minimo).count(), "ultimas_ventas": [{"id": v.id, "folio": v.folio, "total": v.total, "hora": v.fecha.strftime("%H:%M")} for v in ventas[-10:]]}
+
+
+@app.get("/api/reportes/inventario.csv")
+def exportar_inventario(session: Session = Depends(db), _: Usuario = Depends(exigir_roles("admin", "supervisor"))):
+    salida = io.StringIO()
+    escritor = csv.writer(salida)
+    escritor.writerow(["codigo_barras", "nombre", "categoria", "stock_actual", "stock_minimo", "precio_venta"])
+    for p in session.query(Producto).filter_by(activo=True).all():
+        escritor.writerow([p.codigo_barras, p.nombre, p.categoria or "", p.stock_actual, p.stock_minimo, p.precio_venta])
+    return StreamingResponse(iter([salida.getvalue().encode("utf-8-sig")]), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=inventario.csv"})
+
+
+@app.get("/api/configuracion")
+def configuracion(_: Usuario = Depends(usuario_actual)):
+    return {"nombre": settings.tienda_nombre, "direccion": settings.tienda_direccion, "telefono": settings.tienda_telefono, "rfc": settings.tienda_rfc, "moneda": settings.tienda_moneda, "iva": settings.tienda_iva}

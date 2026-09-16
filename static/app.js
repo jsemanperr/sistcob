@@ -1,0 +1,672 @@
+﻿const state = { token: localStorage.getItem('pos_token'), user: null, cart: [], config: null };
+const $ = (s) => document.querySelector(s);
+const money = (n) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n || 0));
+
+async function api(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (state.token) headers.Authorization = `Bearer ${state.token}`;
+
+  const response = await fetch(url, { ...options, headers });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ detail: 'Error de servidor' }));
+    throw new Error(body.detail || 'Error de servidor');
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  return contentType.includes('application/json') ? response.json() : response;
+}
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  setTimeout(() => { t.style.display = 'none'; }, 3000);
+}
+
+async function init() {
+  if (!state.token) return;
+  try {
+    state.user = await api('/api/auth/me');
+    state.config = await api('/api/configuracion');
+    $('#login').classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    $('#user-name').textContent = state.user.nombre;
+    $('#user-role').textContent = state.user.rol;
+    $('#today').textContent = new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
+    loadView(state.user.rol === 'cajero' ? 'pos' : 'dashboard');
+  } catch (e) {
+    localStorage.removeItem('pos_token');
+    state.token = null;
+    location.reload();
+  }
+}
+
+$('#login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const body = new URLSearchParams({
+      username: $('#email').value,
+      password: $('#password').value,
+    });
+
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+
+    if (!response.ok) throw new Error('Credenciales incorrectas');
+    const data = await response.json();
+    state.token = data.access_token;
+    localStorage.setItem('pos_token', state.token);
+    await init();
+  } catch (e) {
+    toast(e.message);
+  }
+});
+
+$('#logout').onclick = () => {
+  localStorage.removeItem('pos_token');
+  location.reload();
+};
+
+document.querySelectorAll('nav button').forEach((b) => {
+  b.onclick = () => loadView(b.dataset.view);
+});
+
+async function loadView(view) {
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  $('#view-title').textContent = { dashboard: 'Dashboard', pos: 'Punto de venta', productos: 'Productos', inventario: 'Inventario', reportes: 'Reportes' }[view];
+
+  try {
+    if (view === 'dashboard') await dashboard();
+    if (view === 'pos') await pos();
+    if (view === 'productos') await productos();
+    if (view === 'inventario') await inventario();
+    if (view === 'reportes') await reportes();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function dashboard() {
+  const data = await api('/api/reportes/resumen');
+  $('#view').innerHTML = `
+    <div class="grid">
+      <div class="card">
+        <span class="muted">Ventas de hoy</span>
+        <div class="metric">${data.ventas_hoy}</div>
+        <span class="green">● Operación normal</span>
+      </div>
+      <div class="card">
+        <span class="muted">Ingresos del día</span>
+        <div class="metric cyan">${money(data.total_hoy)}</div>
+        <span class="muted">IVA incluido</span>
+      </div>
+      <div class="card">
+        <span class="muted">IVA generado</span>
+        <div class="metric">${money(data.iva_hoy)}</div>
+        <span class="muted">Tasa ${Number(state.config.iva) * 100}%</span>
+      </div>
+      <div class="card">
+        <span class="muted">Alertas de inventario</span>
+        <div class="metric ${data.bajo_stock ? 'red' : 'green'}">${data.bajo_stock}</div>
+        <span class="muted">Productos bajo mínimo</span>
+      </div>
+    </div>
+    <div class="section-title">
+      <h2>Últimas ventas</h2>
+      <button class="secondary" onclick="loadView('pos')">Nueva venta</button>
+    </div>
+    <div class="card">
+      <table>
+        <thead>
+          <tr><th>Folio</th><th>Hora</th><th>Total</th><th>Ticket</th></tr>
+        </thead>
+        <tbody>
+          ${data.ultimas_ventas.map(v => `
+            <tr>
+              <td>${v.folio}</td>
+              <td>${v.hora}</td>
+              <td class="cyan">${money(v.total)}</td>
+              <td><button class="secondary" data-ticket-id="${v.id}" data-ticket-folio="${v.folio}">Ver ticket</button></td>
+            </tr>
+          `).join('') || `<tr><td colspan="4" class="empty">Aún no hay ventas</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  `;
+  document.querySelectorAll('[data-ticket-id]').forEach((button) => {
+    button.addEventListener('click', () => verTicket(button.dataset.ticketId, button.dataset.ticketFolio));
+  });
+}
+
+async function pos() {
+  const products = await api('/api/productos');
+  $('#view').innerHTML = `
+    <div class="pos-layout">
+      <div>
+        <div class="toolbar">
+          <input id="search" placeholder="Buscar por nombre o código..." oninput="filterProducts()">
+          <button class="secondary" onclick="scan()">▣ Escanear cámara</button>
+        </div>
+        <div id="products" class="product-grid">
+          ${products.map((p) => productCard(p)).join('')}
+        </div>
+      </div>
+      <div class="card cart">
+        <h2>Carrito <span class="muted">(${state.cart.length})</span></h2>
+        <div id="cart-lines">${cartLines()}</div>
+        ${state.cart.length ? `
+          <div class="total-box">
+            <div class="total-row"><span>Subtotal</span><b>${money(cartSubtotal())}</b></div>
+            <div class="total-row"><span>IVA</span><b>${money(cartSubtotal() * Number(state.config.iva))}</b></div>
+            <div class="grand">${money(cartTotal())}</div>
+            <button class="full" onclick="payment()">Cobrar venta</button>
+          </div>
+        ` : '<div class="empty">Agrega productos para comenzar</div>'}
+      </div>
+    </div>
+  `;
+}
+
+function productCard(p) {
+  return `<div class="product-card" data-name="${p.nombre.toLowerCase()} ${p.codigo_barras}" onclick="add(${p.id})">
+    <b>${p.nombre}</b>
+    <small class="muted">${p.codigo_barras} · Stock ${p.stock_actual}</small>
+    <div class="price">${money(p.precio_venta)}</div>
+  </div>`;
+}
+
+function filterProducts() {
+  const q = $('#search').value.toLowerCase();
+  document.querySelectorAll('.product-card').forEach((x) => {
+    x.style.display = x.dataset.name.includes(q) ? 'block' : 'none';
+  });
+}
+
+function add(id) {
+  const product = state.cart.find((i) => i.id === id);
+  if (product) {
+    product.qty += 1;
+  } else {
+    const card = [...document.querySelectorAll('.product-card')].find((x) => x.onclick && x.onclick.toString().includes(`add(${id})`));
+    const name = card?.querySelector('b')?.textContent || 'Producto';
+    const price = Number((card?.querySelector('.price')?.textContent || '0').replace(/[^\d,.-]/g, '').replace(',', '.'));
+    state.cart.push({ id, qty: 1, name, price });
+  }
+  pos();
+}
+
+function cartSubtotal() {
+  return state.cart.reduce((sum, item) => sum + item.qty * item.price, 0);
+}
+
+function cartTotal() {
+  return cartSubtotal() * (1 + Number(state.config.iva));
+}
+
+function cartLines() {
+  return state.cart.map((i, n) => `
+    <div class="cart-line">
+      <div>
+        <b>${i.name}</b>
+        <small>${i.qty} × ${money(i.price)}</small>
+      </div>
+      <div>
+        <b>${money(i.qty * i.price)}</b>
+        <button class="danger" onclick="removeItem(${n})">×</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function removeItem(index) {
+  state.cart.splice(index, 1);
+  pos();
+}
+
+async function scan() {
+  if (!window.Html5Qrcode) {
+    toast('Cargando escáner, intenta de nuevo');
+    return;
+  }
+
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `
+    <div class="modal-card">
+      <h2>Escanear código</h2>
+      <div id="reader"></div>
+      <button class="secondary full" onclick="this.closest('.modal').remove()">Cerrar</button>
+    </div>
+  `;
+  document.body.append(modal);
+
+  const scanner = new Html5Qrcode('reader');
+  await scanner.start(
+    { facingMode: 'environment' },
+    { fps: 10, qrbox: 250 },
+    async (code) => {
+      await scanner.stop();
+      modal.remove();
+      const products = await api('/api/productos?q=' + encodeURIComponent(code));
+      const product = products[0];
+      if (product) add(product.id);
+      else toast('Producto no encontrado; créalo desde Productos');
+    },
+    () => {}
+  );
+}
+
+async function payment() {
+  const total = cartTotal();
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `
+    <div class="modal-card">
+      <h2>Confirmar cobro</h2>
+      <p class="grand">${money(total)}</p>
+      <select id="pay-method" onchange="toggleCash()">
+        <option value="efectivo">Efectivo</option>
+        <option value="tarjeta">Tarjeta / Stripe</option>
+        <option value="transferencia">Transferencia</option>
+        <option value="mixto">Mixto</option>
+      </select>
+      <div id="cash-field">
+        <label>Monto recibido</label>
+        <input id="cash" type="number" step="0.01" oninput="changeCalc()" placeholder="${total.toFixed(2)}">
+        <p id="change" class="green"></p>
+      </div>
+      <div class="modal-actions">
+        <button class="secondary" onclick="this.closest('.modal').remove()">Cancelar</button>
+        <button onclick="finishPayment(this)">Confirmar cobro</button>
+      </div>
+    </div>
+  `;
+  document.body.append(modal);
+}
+
+function toggleCash() {
+  const method = $('#pay-method').value;
+  $('#cash-field').style.display = method === 'efectivo' || method === 'mixto' ? 'block' : 'none';
+}
+
+function changeCalc() {
+  const x = Number($('#cash').value || 0) - cartTotal();
+  $('#change').textContent = x >= 0 ? `Cambio: ${money(x)}` : 'Falta efectivo';
+}
+
+async function finishPayment(btn) {
+  try {
+    const method = $('#pay-method').value;
+    const response = await api('/api/ventas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: state.cart.map((i) => ({ producto_id: i.id, cantidad: i.qty })),
+        metodo_pago: method,
+        efectivo_recibido: Number($('#cash')?.value || 0),
+      }),
+    });
+
+    btn.closest('.modal').remove();
+    state.cart = [];
+    toast(`Venta ${response.folio} registrada`);
+    await pos();
+    await verTicket(response.id, response.folio);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function verTicket(ventaId, folio) {
+  try {
+    const response = await api(`/api/ventas/${ventaId}/ticket`);
+    const html = await response.text();
+    const modal = document.createElement('div');
+    modal.className = 'modal ticket-modal';
+    modal.innerHTML = `
+      <div class="modal-card ticket-card">
+        <div class="ticket-header">
+          <div>
+            <h2>Ticket virtual</h2>
+            <small class="muted">${folio}</small>
+          </div>
+          <button class="secondary" onclick="this.closest('.modal').remove()">Cerrar</button>
+        </div>
+        <iframe class="ticket-frame" title="Ticket virtual"></iframe>
+        <div class="modal-actions ticket-actions">
+          <button class="secondary" onclick="compartirTicket('${folio}')">Compartir</button>
+          <button class="secondary" onclick="imprimirTicket()">Imprimir / Guardar PDF</button>
+          <button onclick="descargarTicket(${ventaId}, '${folio}')">Descargar PDF</button>
+        </div>
+      </div>
+    `;
+    document.body.append(modal);
+    modal.querySelector('.ticket-frame').srcdoc = html;
+  } catch (e) {
+    toast(`No se pudo abrir el ticket: ${e.message}`);
+  }
+}
+
+function imprimirTicket() {
+  const frame = document.querySelector('.ticket-frame');
+  if (!frame?.contentWindow) {
+    toast('No se pudo preparar el ticket para imprimir');
+    return;
+  }
+  frame.contentWindow.focus();
+  frame.contentWindow.print();
+}
+
+async function descargarTicket(ventaId, folio) {
+  try {
+    const response = await api(`/api/ventas/${ventaId}/pdf`);
+    if (!response.ok) {
+      throw new Error('No se pudo generar el PDF');
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ticket-${folio}.pdf`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    toast(e.message.includes('GTK') ? 'El ticket HTML funciona, pero el PDF requiere configurar WeasyPrint en Windows.' : e.message);
+  }
+}
+
+async function compartirTicket(folio) {
+  const texto = `Ticket virtual ${folio} de ${state.config.nombre}`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'Ticket virtual', text: texto });
+      return;
+    }
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    toast('No se pudo abrir el menú de compartir');
+  }
+  const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+  window.open(url, '_blank', 'noopener');
+}
+
+async function productos() {
+  const products = await api('/api/productos?activos=false');
+  $('#view').innerHTML = `
+    <div class="toolbar">
+      <input id="product-search" placeholder="Buscar producto..." oninput="searchTable()">
+      <button onclick="newProduct()">+ Nuevo producto</button>
+      <label class="secondary" style="padding:12px 16px;border-radius:10px;display:inline-block;">
+        Importar CSV
+        <input type="file" accept=".csv" hidden onchange="importCsv(this)">
+      </label>
+    </div>
+    <div class="card">
+      <table id="product-table">
+        <thead>
+          <tr><th>Producto</th><th>Código</th><th>Precio</th><th>Stock</th><th>Estado</th></tr>
+        </thead>
+        <tbody>
+          ${products.map((p) => `
+            <tr>
+              <td>${p.nombre}</td>
+              <td>${p.codigo_barras}</td>
+              <td>${money(p.precio_venta)}</td>
+              <td>${p.stock_actual}</td>
+              <td>${p.activo ? 'Activo' : 'Inactivo'}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function searchTable() {
+  const q = $('#product-search').value.toLowerCase();
+  document.querySelectorAll('#product-table tbody tr').forEach((r) => {
+    r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
+}
+
+function newProduct() {
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `
+    <div class="modal-card product-form">
+      <h2>Nuevo producto</h2>
+      <p class="muted">Registra el producto una sola vez; después podrás venderlo y controlar su inventario.</p>
+      <div class="form-grid">
+        <label>Nombre *<input id="new-name" autofocus placeholder="Ej. Coca-Cola 600 ml"></label>
+        <label>Código de barras *<input id="new-code" placeholder="Escanéalo o escríbelo"></label>
+        <label>Precio de venta *<input id="new-sale" type="number" min="0" step="0.01" placeholder="0.00"></label>
+        <label>Precio de compra<input id="new-cost" type="number" min="0" step="0.01" placeholder="0.00"></label>
+        <label>Stock inicial<input id="new-stock" type="number" min="0" step="0.001" value="0"></label>
+        <label>Stock mínimo<input id="new-min" type="number" min="0" step="0.001" value="0"></label>
+        <label>Categoría<input id="new-category" placeholder="Bebidas, abarrotes..."></label>
+        <label>Unidad<select id="new-unit"><option value="pieza">Pieza</option><option value="kg">Kilogramo</option><option value="litro">Litro</option><option value="caja">Caja</option></select></label>
+      </div>
+      <div class="modal-actions">
+        <button class="secondary" onclick="this.closest('.modal').remove()">Cancelar</button>
+        <button onclick="saveProduct(this)">Guardar producto</button>
+      </div>
+    </div>
+  `;
+  document.body.append(modal);
+}
+
+async function saveProduct(btn) {
+  const data = {
+    nombre: $('#new-name').value.trim(),
+    codigo_barras: $('#new-code').value.trim(),
+    precio_venta: Number($('#new-sale').value),
+    precio_compra: Number($('#new-cost').value || 0),
+    stock_actual: Number($('#new-stock').value || 0),
+    stock_minimo: Number($('#new-min').value || 0),
+    categoria: $('#new-category').value.trim() || null,
+    unidad_medida: $('#new-unit').value,
+  };
+
+  if (!data.nombre || !data.codigo_barras || !data.precio_venta) {
+    toast('Completa nombre, código y precio de venta');
+    return;
+  }
+
+  try {
+    await api('/api/productos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    btn.closest('.modal').remove();
+    toast('Producto creado correctamente');
+    await productos();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function importCsv(input) {
+  const form = new FormData();
+  form.append('archivo', input.files[0]);
+  try {
+    const response = await api('/api/productos/importar', { method: 'POST', body: form });
+    toast(`${response.creados} productos importados`);
+    await productos();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function inventario() {
+  const products = await api('/api/inventario');
+  const puedeMover = ['admin', 'supervisor'].includes(state.user.rol);
+
+  $('#view').innerHTML = `
+    <div class="section-title">
+      <h2>Existencias y alertas</h2>
+      <div class="toolbar">
+        <a class="secondary" href="/api/reportes/inventario.csv" target="_blank" style="padding:12px;border-radius:10px">Exportar CSV</a>
+      </div>
+    </div>
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Producto</th><th>Código</th><th>Existencia</th><th>Mínimo</th><th>Estado</th><th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${products.map((p) => `
+            <tr>
+              <td><b>${p.nombre}</b></td>
+              <td>${p.codigo_barras}</td>
+              <td>${p.stock_actual} ${p.unidad_medida}</td>
+              <td>${p.stock_minimo}</td>
+              <td class="${p.bajo_stock ? 'red' : 'green'}">${p.bajo_stock ? 'Bajo stock' : 'Correcto'}</td>
+              <td>
+                ${puedeMover ? `<button class="secondary" onclick="abrirMovimiento(${p.id},'${p.nombre.replace(/'/g, "&#39;")}',${p.stock_actual},'${p.unidad_medida}')">Gestionar stock</button>` : ''}
+                <button class="secondary" onclick="verHistorial(${p.id},'${p.nombre.replace(/'/g, "&#39;")}')">Historial</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function abrirMovimiento(id, nombre, stock, unidad) {
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `
+    <div class="modal-card">
+      <h2>Gestionar inventario</h2>
+      <p><b>${nombre}</b><br><span class="muted">Existencia actual: ${stock} ${unidad}</span></p>
+      <label>Tipo de movimiento</label>
+      <select id="movement-type" onchange="toggleAdjustment(${stock})">
+        <option value="entrada">Entrada / compra</option>
+        <option value="salida">Salida / merma</option>
+        <option value="devolucion">Devolución</option>
+        <option value="ajuste">Ajuste a existencia final</option>
+      </select>
+      <label>Cantidad</label>
+      <input id="movement-qty" type="number" min="0.001" step="0.001" placeholder="${stock}">
+      <small id="movement-help" class="muted">Cantidad que entra o sale del inventario.</small>
+      <label>Motivo</label>
+      <input id="movement-reason" maxlength="250" placeholder="Ej. Compra a proveedor / conteo físico">
+      <div class="modal-actions">
+        <button class="secondary" onclick="this.closest('.modal').remove()">Cancelar</button>
+        <button onclick="guardarMovimiento(${id}, this)">Guardar movimiento</button>
+      </div>
+    </div>
+  `;
+  document.body.append(modal);
+}
+
+function toggleAdjustment(stock) {
+  const ajuste = $('#movement-type').value === 'ajuste';
+  $('#movement-help').textContent = ajuste ? `Escribe la existencia final. Actualmente hay ${stock}.` : 'Cantidad que entra o sale del inventario.';
+  $('#movement-qty').placeholder = ajuste ? String(stock) : '0';
+}
+
+async function guardarMovimiento(id, btn) {
+  const tipo = $('#movement-type').value;
+  const cantidad = Number($('#movement-qty').value);
+  const motivo = $('#movement-reason').value.trim();
+
+  if (!cantidad || cantidad <= 0 || !motivo) {
+    toast('Indica una cantidad válida y un motivo');
+    return;
+  }
+
+  try {
+    const response = await api(`/api/inventario/${id}/movimientos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tipo, cantidad, motivo }),
+    });
+    btn.closest('.modal').remove();
+    toast(`Stock actualizado: ${response.stock_nuevo}`);
+    await inventario();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function verHistorial(id, nombre) {
+  try {
+    const movimientos = await api(`/api/inventario/${id}/movimientos`);
+    const modal = document.createElement('div');
+    modal.className = 'modal';
+    modal.innerHTML = `
+      <div class="modal-card">
+        <h2>Historial: ${nombre}</h2>
+        <div style="max-height:360px;overflow:auto">
+          <table>
+            <thead>
+              <tr><th>Fecha</th><th>Tipo</th><th>Cantidad</th><th>Motivo</th></tr>
+            </thead>
+            <tbody>
+              ${movimientos.map((m) => `
+                <tr>
+                  <td>${new Date(m.fecha).toLocaleString('es-MX')}</td>
+                  <td>${m.tipo}</td>
+                  <td class="${Number(m.cantidad) < 0 ? 'red' : 'green'}">${Number(m.cantidad) > 0 ? '+' : ''}${m.cantidad}</td>
+                  <td>${m.motivo}<br><small class="muted">${m.usuario}</small></td>
+                </tr>
+              `).join('') || "<tr><td colspan='4' class='empty'>Sin movimientos registrados</td></tr>"}
+            </tbody>
+          </table>
+        </div>
+        <div class="modal-actions">
+          <button class="secondary" onclick="this.closest('.modal').remove()">Cerrar</button>
+        </div>
+      </div>
+    `;
+    document.body.append(modal);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function reportes() {
+  const data = await api('/api/reportes/resumen');
+  $('#view').innerHTML = `
+    <div class="grid">
+      <div class="card"><span class="muted">Ventas registradas</span><div class="metric">${data.ventas_hoy}</div></div>
+      <div class="card"><span class="muted">Total vendido</span><div class="metric cyan">${money(data.total_hoy)}</div></div>
+    </div>
+    <div class="section-title"><h2>Resumen del día</h2></div>
+    <div class="card"><canvas id="chart" height="100"></canvas></div>
+  `;
+
+  new Chart($('#chart'), {
+    type: 'bar',
+    data: {
+      labels: ['Ventas', 'IVA'],
+      datasets: [{
+        label: 'MXN',
+        data: [data.total_hoy, data.iva_hoy],
+        backgroundColor: ['#00d4ff', '#32d583'],
+      }],
+    },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true } },
+    },
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => {
+    if (state.token) init();
+  });
+} else {
+  if (state.token) init();
+}
