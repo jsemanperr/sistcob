@@ -8,3 +8,5 @@ pos.db
 .pytest_cache/
 .mypy_cache/
 .DS_Store
+node_modules/
+dist/

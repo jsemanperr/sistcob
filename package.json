@@ -1,0 +1,33 @@
+{
+  "name": "pos-virtual-desktop",
+  "version": "1.0.0",
+  "description": "Aplicación de escritorio para el POS Virtual",
+  "main": "desktop/main.js",
+  "private": true,
+  "scripts": {
+    "app": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^38.1.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "mx.mitienda.pos",
+    "productName": "POS Virtual",
+    "files": [
+      "desktop/**/*",
+      "static/icon.svg",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

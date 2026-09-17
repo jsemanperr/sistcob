@@ -67,3 +67,28 @@ disponibilidad, define `DATABASE_URL` con PostgreSQL.
 En Windows, WeasyPrint necesita las bibliotecas nativas GTK para generar PDF.
 El servidor y los tickets HTML funcionan sin GTK; instala GTK3 si necesitas
 PDF localmente. En Railway, usa una imagen que incluya las bibliotecas GTK.
+
+## Aplicación de escritorio para Windows
+
+El POS también puede instalarse como una aplicación de escritorio con acceso
+directo, sin cambiar el servidor ni duplicar la base de datos. La aplicación
+abre el POS publicado en Railway y conserva el acceso a la cámara para el
+escaneo:
+
+```powershell
+npm install
+npm run dist
+```
+
+El instalador se genera en `dist/`. También puedes probarla sin empaquetar:
+
+```powershell
+npm run app
+```
+
+Para apuntarla a otro servidor:
+
+```powershell
+$env:POS_URL="https://tu-dominio.example/"
+npm run app
+```
