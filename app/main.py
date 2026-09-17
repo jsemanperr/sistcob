@@ -128,6 +128,36 @@ class MovimientoInventario(Base):
     producto: Mapped[Producto] = relationship()
 
 
+class Pedido(Base):
+    __tablename__ = "pedidos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    folio: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    fecha: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    cliente_nombre: Mapped[str] = mapped_column(String(140))
+    cliente_telefono: Mapped[str] = mapped_column(String(30))
+    cliente_email: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
+    entrega_tipo: Mapped[str] = mapped_column(String(20), default="entrega")
+    direccion: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    notas: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    iva: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    total: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    metodo_pago: Mapped[str] = mapped_column(String(30), default="contra_entrega")
+    estado: Mapped[str] = mapped_column(String(20), default="pendiente")
+    detalles: Mapped[list["DetallePedido"]] = relationship(cascade="all, delete-orphan")
+
+
+class DetallePedido(Base):
+    __tablename__ = "detalle_pedido"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pedido_id: Mapped[int] = mapped_column(ForeignKey("pedidos.id"))
+    producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"))
+    cantidad: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    precio_unitario: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    producto: Mapped[Producto] = relationship()
+
+
 class ProductoIn(BaseModel):
     codigo_barras: str
     nombre: str
@@ -172,6 +202,25 @@ class MovimientoIn(BaseModel):
     tipo: str = "entrada"
     cantidad: Decimal = Field(gt=0)
     motivo: str = Field(min_length=3, max_length=250)
+
+
+class ItemPedido(BaseModel):
+    producto_id: int
+    cantidad: Decimal = Field(gt=0)
+
+
+class PedidoIn(BaseModel):
+    cliente_nombre: str = Field(min_length=2, max_length=140)
+    cliente_telefono: str = Field(min_length=7, max_length=30)
+    cliente_email: Optional[str] = None
+    entrega_tipo: str = "entrega"
+    direccion: Optional[str] = Field(default=None, max_length=300)
+    notas: Optional[str] = Field(default=None, max_length=500)
+    items: list[ItemPedido] = Field(min_length=1)
+
+
+class EstadoPedidoIn(BaseModel):
+    estado: str
 
 
 def db():
@@ -237,6 +286,148 @@ def iniciar():
 def inicio():
     with open("templates/index.html", encoding="utf-8") as archivo:
         return archivo.read()
+
+
+@app.get("/tienda", response_class=HTMLResponse)
+def tienda_publica():
+    with open("templates/tienda.html", encoding="utf-8") as archivo:
+        return HTMLResponse(archivo.read().replace("{{ tienda_nombre }}", settings.tienda_nombre))
+
+
+@app.get("/api/tienda/productos")
+def catalogo_publico(session: Session = Depends(db)):
+    productos = session.query(Producto).filter(
+        Producto.activo.is_(True),
+        Producto.stock_actual > 0,
+    ).order_by(Producto.nombre).limit(300).all()
+    return [{
+        "id": producto.id,
+        "nombre": producto.nombre,
+        "descripcion": producto.descripcion,
+        "categoria": producto.categoria,
+        "precio_venta": producto.precio_venta,
+        "stock_actual": producto.stock_actual,
+        "unidad_medida": producto.unidad_medida,
+        "imagen_url": producto.imagen_url,
+    } for producto in productos]
+
+
+@app.post("/api/tienda/pedidos")
+def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
+    if data.entrega_tipo not in {"entrega", "recoger"}:
+        raise HTTPException(400, "Tipo de entrega inválido")
+    if data.entrega_tipo == "entrega" and not data.direccion:
+        raise HTTPException(400, "La dirección es obligatoria para entrega")
+
+    cantidades: dict[int, Decimal] = {}
+    for item in data.items:
+        cantidades[item.producto_id] = cantidades.get(item.producto_id, Decimal("0")) + item.cantidad
+
+    detalles = []
+    subtotal = Decimal("0")
+    for producto_id, cantidad in cantidades.items():
+        producto = session.get(Producto, producto_id)
+        if not producto or not producto.activo:
+            raise HTTPException(404, "Uno de los productos ya no está disponible")
+        if producto.stock_actual < cantidad:
+            raise HTTPException(409, f"Stock insuficiente para {producto.nombre}")
+        linea = dinero(cantidad * producto.precio_venta)
+        subtotal += linea
+        detalles.append((producto, cantidad, linea))
+
+    iva = dinero(subtotal * settings.tienda_iva)
+    total = dinero(subtotal + iva)
+    pedido = Pedido(
+        folio=f"P-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}",
+        cliente_nombre=data.cliente_nombre.strip(),
+        cliente_telefono=data.cliente_telefono.strip(),
+        cliente_email=data.cliente_email,
+        entrega_tipo=data.entrega_tipo,
+        direccion=data.direccion.strip() if data.direccion else None,
+        notas=data.notas.strip() if data.notas else None,
+        subtotal=subtotal,
+        iva=iva,
+        total=total,
+    )
+    session.add(pedido)
+    session.flush()
+    administrador = session.query(Usuario).filter_by(rol="admin", activo=True).first()
+    if not administrador:
+        raise HTTPException(503, "No hay un usuario administrador para registrar el movimiento")
+    for producto, cantidad, linea in detalles:
+        producto.stock_actual -= cantidad
+        pedido.detalles.append(DetallePedido(producto_id=producto.id, cantidad=cantidad, precio_unitario=producto.precio_venta, subtotal=linea))
+        session.add(MovimientoInventario(
+            producto_id=producto.id,
+            tipo="reserva_web",
+            cantidad=-cantidad,
+            motivo=pedido.folio,
+            usuario_id=administrador.id,
+        ))
+    session.commit()
+    return {
+        "id": pedido.id,
+        "folio": pedido.folio,
+        "estado": pedido.estado,
+        "total": pedido.total,
+        "entrega_tipo": pedido.entrega_tipo,
+    }
+
+
+@app.get("/api/pedidos")
+def listar_pedidos(
+    limite: int = 50,
+    estado: Optional[str] = None,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    consulta = session.query(Pedido)
+    if estado:
+        consulta = consulta.filter(Pedido.estado == estado)
+    pedidos = consulta.order_by(Pedido.fecha.desc()).limit(min(limite, 200)).all()
+    return [{
+        "id": pedido.id,
+        "folio": pedido.folio,
+        "fecha": pedido.fecha,
+        "cliente_nombre": pedido.cliente_nombre,
+        "cliente_telefono": pedido.cliente_telefono,
+        "entrega_tipo": pedido.entrega_tipo,
+        "direccion": pedido.direccion,
+        "total": pedido.total,
+        "estado": pedido.estado,
+    } for pedido in pedidos]
+
+
+@app.patch("/api/pedidos/{pedido_id}/estado")
+def cambiar_estado_pedido(
+    pedido_id: int,
+    data: EstadoPedidoIn,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    estados = {"pendiente", "confirmado", "en_camino", "entregado", "cancelado"}
+    if data.estado not in estados:
+        raise HTTPException(400, "Estado de pedido inválido")
+    pedido = session.get(Pedido, pedido_id)
+    if not pedido:
+        raise HTTPException(404, "Pedido no encontrado")
+    if pedido.estado == "cancelado" and data.estado != "cancelado":
+        raise HTTPException(409, "Un pedido cancelado no puede reactivarse")
+    if data.estado == "cancelado" and pedido.estado != "cancelado":
+        for detalle in pedido.detalles:
+            producto = session.get(Producto, detalle.producto_id)
+            if producto:
+                producto.stock_actual += detalle.cantidad
+                session.add(MovimientoInventario(
+                    producto_id=producto.id,
+                    tipo="devolucion",
+                    cantidad=detalle.cantidad,
+                    motivo=f"Cancelación {pedido.folio}",
+                    usuario_id=usuario.id,
+                ))
+    pedido.estado = data.estado
+    session.commit()
+    return {"id": pedido.id, "folio": pedido.folio, "estado": pedido.estado}
 
 
 @app.post("/api/auth/login")

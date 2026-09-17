@@ -76,16 +76,47 @@ document.querySelectorAll('nav button').forEach((b) => {
 
 async function loadView(view) {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-  $('#view-title').textContent = { dashboard: 'Dashboard', pos: 'Punto de venta', productos: 'Productos', inventario: 'Inventario', reportes: 'Reportes' }[view];
+  $('#view-title').textContent = { dashboard: 'Dashboard', pos: 'Punto de venta', productos: 'Productos', inventario: 'Inventario', pedidos: 'Pedidos web', reportes: 'Reportes' }[view];
 
   try {
     if (view === 'dashboard') await dashboard();
     if (view === 'pos') await pos();
     if (view === 'productos') await productos();
     if (view === 'inventario') await inventario();
+    if (view === 'pedidos') await pedidosWeb();
     if (view === 'reportes') await reportes();
   } catch (e) {
     toast(e.message);
+  }
+}
+
+async function pedidosWeb() {
+  const pedidos = await api('/api/pedidos');
+  $('#view').innerHTML = `
+    <div class="section-title"><div><h2>Pedidos de la tienda pública</h2><span class="muted">Reservas hechas desde /tienda</span></div><a class="secondary" href="/tienda" target="_blank" style="padding:12px;border-radius:10px">Abrir tienda</a></div>
+    <div class="card">
+      <table><thead><tr><th>Folio</th><th>Cliente</th><th>Entrega</th><th>Total</th><th>Estado</th><th>Acción</th></tr></thead>
+      <tbody>${pedidos.map((pedido) => `
+        <tr>
+          <td><b>${pedido.folio}</b><br><small class="muted">${new Date(pedido.fecha).toLocaleString('es-MX')}</small></td>
+          <td>${pedido.cliente_nombre}<br><small class="muted">${pedido.cliente_telefono}</small></td>
+          <td>${pedido.entrega_tipo === 'entrega' ? pedido.direccion : 'Recoger en tienda'}</td>
+          <td class="cyan">${money(pedido.total)}</td>
+          <td>${pedido.estado}</td>
+          <td><select onchange="cambiarEstadoPedido(${pedido.id}, this.value)">${['pendiente', 'confirmado', 'en_camino', 'entregado', 'cancelado'].map((estado) => `<option value="${estado}" ${estado === pedido.estado ? 'selected' : ''}>${estado.replace('_', ' ')}</option>`).join('')}</select></td>
+        </tr>`).join('') || '<tr><td colspan="6" class="empty">Todavía no hay pedidos.</td></tr>'}</tbody>
+      </table>
+    </div>`;
+}
+
+async function cambiarEstadoPedido(id, estado) {
+  try {
+    await api(`/api/pedidos/${id}/estado`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ estado }) });
+    toast('Estado del pedido actualizado');
+    await pedidosWeb();
+  } catch (error) {
+    toast(error.message);
+    await pedidosWeb();
   }
 }
 

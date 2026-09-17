@@ -20,6 +20,19 @@ Sistema POS digital para celular y laptop, sin impresora, lector ni cajón físi
 Abre `http://localhost:8000`. El usuario inicial es `admin@mitienda.mx` con contraseña
 `Admin123!`; cámbialo antes de usar el sistema en producción.
 
+## Tienda pública
+
+La tienda pública está disponible en `/tienda`. Usa el mismo catálogo e inventario
+del POS y permite carrito, pedido y pago contra entrega o recogida en tienda.
+Los pedidos se reservan del inventario y se administran desde las APIs:
+
+```text
+GET   /api/tienda/productos
+POST  /api/tienda/pedidos
+GET   /api/pedidos
+PATCH /api/pedidos/{id}/estado
+```
+
 ## CSV de importación
 
 Las columnas mínimas son `codigo_barras,nombre,precio_venta`. También acepta

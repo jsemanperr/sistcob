@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e14">
+  <title>{{ tienda_nombre }} | Tienda</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/tienda.css">
+</head>
+<body>
+  <header class="store-header">
+    <a class="logo" href="/tienda">◆ {{ tienda_nombre }}</a>
+    <div class="header-actions">
+      <a href="#categorias">Categorías</a>
+      <button id="open-cart" class="cart-button">Carrito <span id="cart-count">0</span></button>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div>
+        <span class="eyebrow">COMPRA FÁCIL · ENTREGA LOCAL</span>
+        <h1>Todo lo que necesitas,<br><span>sin complicaciones.</span></h1>
+        <p>Compra en línea y paga al recibir. Productos disponibles en tiempo real desde nuestra tienda.</p>
+        <a class="primary" href="#catalogo">Comprar ahora</a>
+      </div>
+      <div class="hero-card"><span>Entrega local</span><strong>Hoy mismo</strong><small>Consulta disponibilidad al finalizar</small></div>
+    </section>
+    <section id="categorias" class="categories">
+      <button class="category active" data-category="">Todo</button>
+      <div id="category-list"></div>
+    </section>
+    <section id="catalogo">
+      <div class="section-head"><div><span class="eyebrow">CATÁLOGO</span><h2>Compra tus favoritos</h2></div><input id="store-search" placeholder="Buscar productos..."></div>
+      <div id="products" class="products"><div class="loading">Cargando catálogo...</div></div>
+    </section>
+  </main>
+  <aside id="cart-drawer" class="cart-drawer">
+    <div class="drawer-head"><h2>Tu carrito</h2><button id="close-cart" class="close">×</button></div>
+    <div id="cart-lines"></div>
+    <div id="cart-summary"></div>
+    <button id="checkout" class="primary wide">Continuar pedido</button>
+  </aside>
+  <div id="overlay"></div>
+  <div id="checkout-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="drawer-head"><h2>Datos de entrega</h2><button class="close" data-close>×</button></div>
+      <p class="hint">Paga al recibir tu pedido. Confirmaremos por teléfono.</p>
+      <form id="order-form">
+        <input name="cliente_nombre" required placeholder="Nombre completo">
+        <input name="cliente_telefono" required placeholder="Teléfono / WhatsApp">
+        <input name="cliente_email" type="email" placeholder="Correo (opcional)">
+        <select name="entrega_tipo"><option value="entrega">Entrega a domicilio</option><option value="recoger">Recoger en tienda</option></select>
+        <textarea name="direccion" placeholder="Dirección de entrega"></textarea>
+        <textarea name="notas" placeholder="Notas del pedido (opcional)"></textarea>
+        <button class="primary wide" type="submit">Confirmar pedido</button>
+      </form>
+      <div id="order-result"></div>
+    </div>
+  </div>
+  <div id="toast"></div>
+  <script src="/static/tienda.js?v=20260917-store"></script>
+</body>
+</html>
