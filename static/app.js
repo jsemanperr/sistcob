@@ -121,7 +121,7 @@ async function cambiarEstadoPedido(id, estado) {
 }
 
 async function dashboard() {
-  const data = await api('/api/reportes/resumen');
+  const [data, caja] = await Promise.all([api('/api/reportes/resumen'), api('/api/cajas/actual')]);
   $('#view').innerHTML = `
     <div class="grid">
       <div class="card">
@@ -143,6 +143,13 @@ async function dashboard() {
         <span class="muted">Alertas de inventario</span>
         <div class="metric ${data.bajo_stock ? 'red' : 'green'}">${data.bajo_stock}</div>
         <span class="muted">Productos bajo mínimo</span>
+      </div>
+      <div class="card">
+        <span class="muted">Caja</span>
+        <div class="metric ${caja.abierta ? 'green' : 'red'}">${caja.abierta ? 'Abierta' : 'Cerrada'}</div>
+        ${caja.abierta
+          ? `<span class="muted">Efectivo esperado: ${money(caja.efectivo_esperado)}</span><button class="secondary full" onclick="cerrarCaja(${caja.id})">Cerrar caja</button>`
+          : '<button class="secondary full" onclick="abrirCaja()">Abrir caja</button>'}
       </div>
     </div>
     <div class="section-title">
@@ -170,6 +177,38 @@ async function dashboard() {
   document.querySelectorAll('[data-ticket-id]').forEach((button) => {
     button.addEventListener('click', () => verTicket(button.dataset.ticketId, button.dataset.ticketFolio));
   });
+}
+
+async function abrirCaja() {
+  const valor = prompt('Efectivo inicial en caja:', '0');
+  if (valor === null) return;
+  try {
+    await api('/api/cajas/abrir', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ efectivo_inicial: Number(valor) }),
+    });
+    toast('Caja abierta correctamente');
+    await dashboard();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function cerrarCaja(id) {
+  const valor = prompt('Efectivo final contado:', '0');
+  if (valor === null) return;
+  try {
+    const cierre = await api(`/api/cajas/${id}/cerrar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ efectivo_final: Number(valor) }),
+    });
+    toast(`Caja cerrada. Diferencia: ${money(cierre.diferencia)}`);
+    await dashboard();
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function pos() {

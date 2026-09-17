@@ -34,6 +34,18 @@ GET   /api/pedidos
 PATCH /api/pedidos/{id}/estado
 ```
 
+## Caja y cancelaciones
+
+El POS incluye apertura/cierre de caja y cancelación de ventas con devolución
+automática al inventario:
+
+```text
+POST /api/cajas/abrir
+GET  /api/cajas/actual
+POST /api/cajas/{id}/cerrar
+POST /api/ventas/{id}/cancelar
+```
+
 ## CSV de importación
 
 Las columnas mínimas son `codigo_barras,nombre,precio_venta`. También acepta

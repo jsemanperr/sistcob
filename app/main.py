@@ -159,6 +159,18 @@ class DetallePedido(Base):
     producto: Mapped[Producto] = relationship()
 
 
+class Caja(Base):
+    __tablename__ = "cajas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    fecha_apertura: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    fecha_cierre: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    efectivo_inicial: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    efectivo_final: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    estado: Mapped[str] = mapped_column(String(20), default="abierta")
+    usuario: Mapped[Usuario] = relationship()
+
+
 class ProductoIn(BaseModel):
     codigo_barras: str
     nombre: str
@@ -230,6 +242,14 @@ class PedidoIn(BaseModel):
 
 class EstadoPedidoIn(BaseModel):
     estado: str
+
+
+class CajaAbrirIn(BaseModel):
+    efectivo_inicial: Decimal = Field(default=0, ge=0)
+
+
+class CajaCerrarIn(BaseModel):
+    efectivo_final: Decimal = Field(ge=0)
 
 
 def db():
@@ -615,8 +635,8 @@ def crear_venta(data: VentaIn, session: Session = Depends(db), usuario: Usuario 
         cambio = Decimal("0")
     if data.metodo_pago == "efectivo" and efectivo < total:
         raise HTTPException(400, "El efectivo recibido es menor al total")
-    if data.metodo_pago == "mixto" and efectivo > total:
-        raise HTTPException(400, "En pago mixto, el efectivo no puede superar el total")
+    if data.metodo_pago == "mixto" and (efectivo <= 0 or efectivo >= total):
+        raise HTTPException(400, "En pago mixto, el efectivo debe ser mayor a cero y menor al total")
     venta = Venta(folio=f"V-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}", cajero_id=usuario.id, subtotal=subtotal, iva=iva, descuento=descuento, total=total, metodo_pago=data.metodo_pago, efectivo_recibido=efectivo, cambio=cambio, notas=data.notas)
     session.add(venta)
     session.flush()
@@ -628,10 +648,69 @@ def crear_venta(data: VentaIn, session: Session = Depends(db), usuario: Usuario 
     return {"id": venta.id, "folio": venta.folio, "subtotal": subtotal, "iva": iva, "descuento": descuento, "total": total, "cambio": cambio, "metodo_pago": venta.metodo_pago}
 
 
+@app.post("/api/ventas/{venta_id}/cancelar")
+def cancelar_venta(
+    venta_id: int,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    venta = session.get(Venta, venta_id)
+    if not venta:
+        raise HTTPException(404, "Venta no encontrada")
+    if venta.estado != "completada":
+        raise HTTPException(409, "La venta ya no está completada")
+    for detalle in venta.detalles:
+        producto = session.get(Producto, detalle.producto_id)
+        if producto:
+            producto.stock_actual += detalle.cantidad
+            session.add(MovimientoInventario(producto_id=producto.id, tipo="devolucion", cantidad=detalle.cantidad, motivo=f"Cancelación {venta.folio}", usuario_id=usuario.id))
+    venta.estado = "cancelada"
+    session.commit()
+    return {"id": venta.id, "folio": venta.folio, "estado": venta.estado}
+
+
 @app.get("/api/ventas")
 def listar_ventas(limite: int = 50, session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
     ventas = session.query(Venta).order_by(Venta.fecha.desc()).limit(min(limite, 200)).all()
     return [{"id": v.id, "folio": v.folio, "fecha": v.fecha, "total": v.total, "metodo_pago": v.metodo_pago, "cajero": v.cajero.nombre, "estado": v.estado} for v in ventas]
+
+
+@app.post("/api/cajas/abrir")
+def abrir_caja(data: CajaAbrirIn, session: Session = Depends(db), usuario: Usuario = Depends(exigir_roles("admin", "supervisor", "cajero"))):
+    abierta = session.query(Caja).filter_by(usuario_id=usuario.id, estado="abierta").first()
+    if abierta:
+        raise HTTPException(409, "Ya tienes una caja abierta")
+    caja = Caja(usuario_id=usuario.id, efectivo_inicial=dinero(data.efectivo_inicial))
+    session.add(caja)
+    session.commit()
+    session.refresh(caja)
+    return {"id": caja.id, "estado": caja.estado, "efectivo_inicial": caja.efectivo_inicial, "fecha_apertura": caja.fecha_apertura}
+
+
+@app.get("/api/cajas/actual")
+def caja_actual(session: Session = Depends(db), usuario: Usuario = Depends(usuario_actual)):
+    caja = session.query(Caja).filter_by(usuario_id=usuario.id, estado="abierta").first()
+    if not caja:
+        return {"abierta": False}
+    ventas = session.query(Venta).filter(Venta.cajero_id == usuario.id, Venta.fecha >= caja.fecha_apertura, Venta.estado == "completada").all()
+    efectivo = sum((v.efectivo_recibido - v.cambio for v in ventas if v.metodo_pago in {"efectivo", "mixto"}), Decimal("0"))
+    return {"abierta": True, "id": caja.id, "efectivo_inicial": caja.efectivo_inicial, "ventas": len(ventas), "efectivo_esperado": caja.efectivo_inicial + efectivo}
+
+
+@app.post("/api/cajas/{caja_id}/cerrar")
+def cerrar_caja(caja_id: int, data: CajaCerrarIn, session: Session = Depends(db), usuario: Usuario = Depends(exigir_roles("admin", "supervisor", "cajero"))):
+    caja = session.get(Caja, caja_id)
+    if not caja or caja.usuario_id != usuario.id:
+        raise HTTPException(404, "Caja no encontrada")
+    if caja.estado != "abierta":
+        raise HTTPException(409, "La caja ya está cerrada")
+    ventas = session.query(Venta).filter(Venta.cajero_id == usuario.id, Venta.fecha >= caja.fecha_apertura, Venta.estado == "completada").all()
+    efectivo_esperado = caja.efectivo_inicial + sum((v.efectivo_recibido - v.cambio for v in ventas if v.metodo_pago in {"efectivo", "mixto"}), Decimal("0"))
+    caja.efectivo_final = dinero(data.efectivo_final)
+    caja.fecha_cierre = datetime.now(timezone.utc)
+    caja.estado = "cerrada"
+    session.commit()
+    return {"id": caja.id, "estado": caja.estado, "efectivo_esperado": dinero(efectivo_esperado), "efectivo_final": caja.efectivo_final, "diferencia": dinero(caja.efectivo_final - efectivo_esperado)}
 
 
 @app.get("/api/ventas/{venta_id}/ticket", response_class=HTMLResponse)
