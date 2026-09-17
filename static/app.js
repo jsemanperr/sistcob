@@ -346,6 +346,10 @@ async function payment() {
       <div id="cash-field">
         <label>Monto recibido</label>
         <input id="cash" type="number" step="0.01" oninput="changeCalc()" placeholder="${total.toFixed(2)}">
+        <div id="card-field" style="display:none">
+          <label>Tarjeta (calculada)</label>
+          <input id="card-amount" type="number" step="0.01" readonly>
+        </div>
         <p id="change" class="green"></p>
       </div>
       <div class="modal-actions">
@@ -360,11 +364,15 @@ async function payment() {
 function toggleCash() {
   const method = $('#pay-method').value;
   $('#cash-field').style.display = method === 'efectivo' || method === 'mixto' ? 'block' : 'none';
+  $('#card-field').style.display = method === 'mixto' ? 'block' : 'none';
+  if (method === 'mixto') changeCalc();
 }
 
 function changeCalc() {
   const x = Number($('#cash').value || 0) - cartTotal();
   $('#change').textContent = x >= 0 ? `Cambio: ${money(x)}` : 'Falta efectivo';
+  const card = $('#card-amount');
+  if (card) card.value = Math.max(0, cartTotal() - Number($('#cash').value || 0)).toFixed(2);
 }
 
 async function finishPayment(btn) {
