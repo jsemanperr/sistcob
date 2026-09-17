@@ -36,10 +36,7 @@ class Configuracion(BaseSettings):
     jwt_secret_key: str = "cambia-esta-clave"
     jwt_algorithm: str = "HS256"
     jwt_expiration_minutes: int = 480
-    stripe_secret_key: str = ""
-    stripe_public_key: str = ""
     ticket_logo_url: str = ""
-    ticket_envio: str = "ninguno"
     public_url: str = ""
 
     model_config = {"env_file": ".env", "extra": "ignore"}

@@ -339,7 +339,7 @@ async function payment() {
       <p class="grand">${money(total)}</p>
       <select id="pay-method" onchange="toggleCash()">
         <option value="efectivo">Efectivo</option>
-        <option value="tarjeta">Tarjeta / Stripe</option>
+        <option value="tarjeta">Tarjeta</option>
         <option value="transferencia">Transferencia</option>
         <option value="mixto">Mixto</option>
       </select>
@@ -415,7 +415,6 @@ async function verTicket(ventaId, folio) {
         </div>
         <iframe class="ticket-frame" title="Ticket virtual"></iframe>
         <div class="modal-actions ticket-actions">
-          <button class="secondary" onclick="compartirTicket('${folio}')">Compartir</button>
           <button class="secondary" onclick="imprimirTicket()">Imprimir / Guardar PDF</button>
           <button onclick="descargarTicket(${ventaId}, '${folio}')">Descargar PDF</button>
         </div>
@@ -456,21 +455,6 @@ async function descargarTicket(ventaId, folio) {
   } catch (e) {
     toast(e.message.includes('GTK') ? 'El ticket HTML funciona, pero el PDF requiere configurar WeasyPrint en Windows.' : e.message);
   }
-}
-
-async function compartirTicket(folio) {
-  const texto = `Ticket virtual ${folio} de ${state.config.nombre}`;
-  try {
-    if (navigator.share) {
-      await navigator.share({ title: 'Ticket virtual', text: texto });
-      return;
-    }
-  } catch (error) {
-    if (error.name === 'AbortError') return;
-    toast('No se pudo abrir el menú de compartir');
-  }
-  const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
-  window.open(url, '_blank', 'noopener');
 }
 
 async function productos() {
