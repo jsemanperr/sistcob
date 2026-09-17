@@ -471,7 +471,7 @@ async function productos() {
     <div class="card">
       <table id="product-table">
         <thead>
-          <tr><th>Producto</th><th>Código</th><th>Precio</th><th>Stock</th><th>Estado</th></tr>
+          <tr><th>Producto</th><th>Código</th><th>Precio</th><th>Stock</th><th>Estado</th><th>Acciones</th></tr>
         </thead>
         <tbody>
           ${products.map((p) => `
@@ -481,12 +481,22 @@ async function productos() {
               <td>${money(p.precio_venta)}</td>
               <td>${p.stock_actual}</td>
               <td>${p.activo ? 'Activo' : 'Inactivo'}</td>
+              <td>
+                ${['admin', 'supervisor'].includes(state.user.rol) ? `<button class="secondary" data-edit-product="${p.id}">Editar</button>` : ''}
+                ${state.user.rol === 'admin' && p.activo ? `<button class="danger" data-delete-product="${p.id}" data-product-name="${encodeURIComponent(p.nombre)}">Eliminar</button>` : ''}
+              </td>
             </tr>
           `).join('')}
         </tbody>
       </table>
     </div>
   `;
+  document.querySelectorAll('[data-edit-product]').forEach((button) => {
+    button.onclick = () => editarProducto(products.find((p) => p.id === Number(button.dataset.editProduct)));
+  });
+  document.querySelectorAll('[data-delete-product]').forEach((button) => {
+    button.onclick = () => eliminarProducto(Number(button.dataset.deleteProduct), decodeURIComponent(button.dataset.productName));
+  });
 }
 
 function searchTable() {
@@ -520,6 +530,74 @@ function newProduct() {
     </div>
   `;
   document.body.append(modal);
+}
+
+function editarProducto(producto) {
+  if (!producto) return;
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `
+    <div class="modal-card product-form">
+      <h2>Editar producto</h2>
+      <div class="form-grid">
+        <label>Nombre *<input id="edit-name" value="${producto.nombre.replace(/"/g, '&quot;')}"></label>
+        <label>Código de barras *<input id="edit-code" value="${producto.codigo_barras.replace(/"/g, '&quot;')}"></label>
+        <label>Precio de venta *<input id="edit-sale" type="number" min="0" step="0.01" value="${producto.precio_venta}"></label>
+        <label>Precio de compra<input id="edit-cost" type="number" min="0" step="0.01" value="${producto.precio_compra || 0}"></label>
+        <label>Stock actual<input id="edit-stock" type="number" min="0" step="0.001" value="${producto.stock_actual}"></label>
+        <label>Stock mínimo<input id="edit-min" type="number" min="0" step="0.001" value="${producto.stock_minimo}"></label>
+        <label>Categoría<input id="edit-category" value="${producto.categoria || ''}"></label>
+        <label>Unidad<select id="edit-unit"><option value="pieza">Pieza</option><option value="kg">Kilogramo</option><option value="litro">Litro</option><option value="caja">Caja</option></select></label>
+      </div>
+      <div class="modal-actions">
+        <button class="secondary" onclick="this.closest('.modal').remove()">Cancelar</button>
+        <button onclick="guardarEdicionProducto(${producto.id}, this)">Guardar cambios</button>
+      </div>
+    </div>
+  `;
+  document.body.append(modal);
+  $('#edit-unit').value = producto.unidad_medida || 'pieza';
+}
+
+async function guardarEdicionProducto(id, btn) {
+  const data = {
+    nombre: $('#edit-name').value.trim(),
+    codigo_barras: $('#edit-code').value.trim(),
+    precio_venta: Number($('#edit-sale').value),
+    precio_compra: Number($('#edit-cost').value || 0),
+    stock_actual: Number($('#edit-stock').value || 0),
+    stock_minimo: Number($('#edit-min').value || 0),
+    categoria: $('#edit-category').value.trim() || null,
+    unidad_medida: $('#edit-unit').value,
+    activo: true,
+  };
+  if (!data.nombre || !data.codigo_barras || data.precio_venta <= 0) {
+    toast('Completa nombre, código y precio de venta');
+    return;
+  }
+  try {
+    await api(`/api/productos/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    btn.closest('.modal').remove();
+    toast('Producto actualizado');
+    await productos();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function eliminarProducto(id, nombre) {
+  if (!confirm(`¿Eliminar "${nombre}"? Se ocultará del POS, pero se conservará el historial.`)) return;
+  try {
+    await api(`/api/productos/${id}`, { method: 'DELETE' });
+    toast('Producto eliminado');
+    await productos();
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function saveProduct(btn) {

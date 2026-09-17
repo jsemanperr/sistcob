@@ -573,6 +573,12 @@ def editar_producto(producto_id: int, data: ProductoIn, session: Session = Depen
     producto = session.get(Producto, producto_id)
     if not producto:
         raise HTTPException(404, "Producto no encontrado")
+    duplicado = session.query(Producto).filter(
+        Producto.codigo_barras == data.codigo_barras,
+        Producto.id != producto_id,
+    ).first()
+    if duplicado:
+        raise HTTPException(409, "El código de barras ya existe")
     for clave, valor in data.model_dump().items():
         setattr(producto, clave, valor)
     session.commit()
