@@ -36,8 +36,10 @@ PATCH /api/pedidos/{id}/estado
 
 ## Caja y cancelaciones
 
-El POS incluye apertura/cierre de caja y cancelación de ventas con devolución
-automática al inventario:
+El POS incluye una pantalla de caja con apertura y corte físico mediante
+desglose de billetes y monedas mexicanas. El sistema calcula el efectivo
+contado, el efectivo esperado, la diferencia y conserva el corte. También
+permite cancelación de ventas con devolución automática al inventario:
 
 ```text
 POST /api/cajas/abrir

@@ -76,11 +76,12 @@ document.querySelectorAll('nav button').forEach((b) => {
 
 async function loadView(view) {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-  $('#view-title').textContent = { dashboard: 'Dashboard', pos: 'Punto de venta', productos: 'Productos', inventario: 'Inventario', pedidos: 'Pedidos web', reportes: 'Reportes' }[view];
+  $('#view-title').textContent = { dashboard: 'Dashboard', pos: 'Punto de venta', caja: 'Caja y corte', productos: 'Productos', inventario: 'Inventario', pedidos: 'Pedidos web', reportes: 'Reportes' }[view];
 
   try {
     if (view === 'dashboard') await dashboard();
     if (view === 'pos') await pos();
+    if (view === 'caja') await caja();
     if (view === 'productos') await productos();
     if (view === 'inventario') await inventario();
     if (view === 'pedidos') await pedidosWeb();
@@ -180,35 +181,94 @@ async function dashboard() {
 }
 
 async function abrirCaja() {
-  const valor = prompt('Efectivo inicial en caja:', '0');
-  if (valor === null) return;
+  const modal = conteoModal('Abrir caja', 'efectivo inicial', 'abrir');
+  document.body.append(modal);
+}
+
+function denominacionInputs(prefix) {
+  return [1000, 500, 200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1].map((value) => `
+    <label class="cash-denom"><span>${money(value)}</span><input data-denom="${prefix}-${value}" type="number" min="0" step="1" value="0"></label>
+  `).join('');
+}
+
+function conteoModal(titulo, etiqueta, tipo) {
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `<div class="modal-card cash-modal">
+    <h2>${titulo}</h2><p class="muted">Cuenta billetes y monedas. El sistema calculará el total.</p>
+    <div class="cash-grid">${denominacionInputs(tipo)}</div>
+    <div class="total-box"><div class="total-row"><span>${etiqueta}</span><b id="cash-count-total">${money(0)}</b></div></div>
+    <div class="modal-actions"><button class="secondary" onclick="this.closest('.modal').remove()">Cancelar</button><button onclick="confirmarConteo(this,'${tipo}')">Confirmar</button></div>
+  </div>`;
+  modal.querySelectorAll('input[data-denom]').forEach((input) => input.addEventListener('input', () => actualizarConteo(modal, tipo)));
+  return modal;
+}
+
+function actualizarConteo(modal, tipo) {
+  const total = [...modal.querySelectorAll(`[data-denom^="${tipo}-"]`)].reduce((sum, input) => sum + Number(input.dataset.denom.slice(tipo.length + 1)) * Number(input.value || 0), 0);
+  modal.querySelector('#cash-count-total').textContent = money(total);
+  return total;
+}
+
+async function confirmarConteo(btn, tipo) {
+  const modal = btn.closest('.modal');
+  const denominaciones = {};
+  modal.querySelectorAll(`[data-denom^="${tipo}-"]`).forEach((input) => {
+    const cantidad = Number(input.value || 0);
+    if (cantidad > 0) denominaciones[input.dataset.denom.slice(tipo.length + 1)] = cantidad;
+  });
+  const total = actualizarConteo(modal, tipo);
   try {
     await api('/api/cajas/abrir', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ efectivo_inicial: Number(valor) }),
+      body: JSON.stringify({ efectivo_inicial: total, denominaciones }),
     });
+    modal.remove();
     toast('Caja abierta correctamente');
-    await dashboard();
+    await caja();
   } catch (e) {
     toast(e.message);
   }
 }
 
 async function cerrarCaja(id) {
-  const valor = prompt('Efectivo final contado:', '0');
-  if (valor === null) return;
+  const modal = conteoModal('Corte de caja', 'efectivo contado', 'cierre');
+  modal.querySelector('button:not(.secondary)').onclick = () => confirmarCierre(modal, id);
+  document.body.append(modal);
+}
+
+async function confirmarCierre(modal, id) {
+  const denominaciones = {};
+  modal.querySelectorAll('[data-denom^="cierre-"]').forEach((input) => {
+    const cantidad = Number(input.value || 0);
+    if (cantidad > 0) denominaciones[input.dataset.denom.slice(7)] = cantidad;
+  });
+  const total = actualizarConteo(modal, 'cierre');
   try {
     const cierre = await api(`/api/cajas/${id}/cerrar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ efectivo_final: Number(valor) }),
+      body: JSON.stringify({ efectivo_final: total, denominaciones }),
     });
+    modal.remove();
     toast(`Caja cerrada. Diferencia: ${money(cierre.diferencia)}`);
-    await dashboard();
+    await caja();
   } catch (e) {
     toast(e.message);
   }
+}
+
+async function caja() {
+  const actual = await api('/api/cajas/actual');
+  $('#view').innerHTML = `<div class="section-title"><div><h2>Control de caja</h2><span class="muted">Apertura, efectivo esperado y corte</span></div></div>
+    <div class="grid">
+      <div class="card"><span class="muted">Estado</span><div class="metric ${actual.abierta ? 'green' : 'red'}">${actual.abierta ? 'Abierta' : 'Cerrada'}</div></div>
+      <div class="card"><span class="muted">Efectivo inicial</span><div class="metric">${actual.abierta ? money(actual.efectivo_inicial) : money(0)}</div></div>
+      <div class="card"><span class="muted">Efectivo esperado</span><div class="metric cyan">${actual.abierta ? money(actual.efectivo_esperado) : money(0)}</div></div>
+      <div class="card"><span class="muted">Ventas en turno</span><div class="metric">${actual.abierta ? actual.ventas : 0}</div></div>
+    </div>
+    <div class="card cash-actions">${actual.abierta ? `<button onclick="cerrarCaja(${actual.id})">Hacer corte y cerrar caja</button>` : '<button onclick="abrirCaja()">Abrir caja con conteo de efectivo</button>'}</div>`;
 }
 
 async function pos() {

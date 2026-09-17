@@ -1,6 +1,7 @@
 import csv
 import base64
 import io
+import json
 import os
 import secrets
 from datetime import date, datetime, timedelta, timezone
@@ -168,6 +169,15 @@ class Caja(Base):
     usuario: Mapped[Usuario] = relationship()
 
 
+class ConteoCaja(Base):
+    __tablename__ = "conteos_caja"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    caja_id: Mapped[int] = mapped_column(ForeignKey("cajas.id"), unique=True)
+    apertura: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    cierre: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    caja: Mapped[Caja] = relationship()
+
+
 class ProductoIn(BaseModel):
     codigo_barras: str
     nombre: str
@@ -243,10 +253,12 @@ class EstadoPedidoIn(BaseModel):
 
 class CajaAbrirIn(BaseModel):
     efectivo_inicial: Decimal = Field(default=0, ge=0)
+    denominaciones: dict[str, int] = Field(default_factory=dict)
 
 
 class CajaCerrarIn(BaseModel):
     efectivo_final: Decimal = Field(ge=0)
+    denominaciones: dict[str, int] = Field(default_factory=dict)
 
 
 def db():
@@ -259,6 +271,23 @@ def db():
 
 def dinero(valor: Decimal) -> Decimal:
     return Decimal(valor).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+DENOMINACIONES = (1000, 500, 200, 100, 50, 20, 10, 5, 2, 1, 0.50, 0.20, 0.10)
+
+
+def contar_denominaciones(conteo: dict[str, int]) -> Decimal:
+    total = Decimal("0")
+    for valor, cantidad in conteo.items():
+        try:
+            denominacion = Decimal(str(valor))
+            piezas = int(cantidad)
+        except (ArithmeticError, TypeError, ValueError):
+            raise HTTPException(400, f"Denominación inválida: {valor}")
+        if denominacion not in {Decimal(str(d)) for d in DENOMINACIONES} or piezas < 0:
+            raise HTTPException(400, "El conteo de billetes y monedas no es válido")
+        total += denominacion * piezas
+    return dinero(total)
 
 
 def qr_ticket(folio: str) -> str:
@@ -683,11 +712,17 @@ def abrir_caja(data: CajaAbrirIn, session: Session = Depends(db), usuario: Usuar
     abierta = session.query(Caja).filter_by(usuario_id=usuario.id, estado="abierta").first()
     if abierta:
         raise HTTPException(409, "Ya tienes una caja abierta")
-    caja = Caja(usuario_id=usuario.id, efectivo_inicial=dinero(data.efectivo_inicial))
+    contado = contar_denominaciones(data.denominaciones) if data.denominaciones else dinero(data.efectivo_inicial)
+    if data.denominaciones and contado != dinero(data.efectivo_inicial):
+        raise HTTPException(400, "El efectivo inicial no coincide con el desglose")
+    caja = Caja(usuario_id=usuario.id, efectivo_inicial=contado)
     session.add(caja)
     session.commit()
     session.refresh(caja)
-    return {"id": caja.id, "estado": caja.estado, "efectivo_inicial": caja.efectivo_inicial, "fecha_apertura": caja.fecha_apertura}
+    if data.denominaciones:
+        session.add(ConteoCaja(caja_id=caja.id, apertura=json.dumps(data.denominaciones)))
+        session.commit()
+    return {"id": caja.id, "estado": caja.estado, "efectivo_inicial": caja.efectivo_inicial, "denominaciones": data.denominaciones, "fecha_apertura": caja.fecha_apertura}
 
 
 @app.get("/api/cajas/actual")
@@ -697,7 +732,8 @@ def caja_actual(session: Session = Depends(db), usuario: Usuario = Depends(usuar
         return {"abierta": False}
     ventas = session.query(Venta).filter(Venta.cajero_id == usuario.id, Venta.fecha >= caja.fecha_apertura, Venta.estado == "completada").all()
     efectivo = sum((v.efectivo_recibido - v.cambio for v in ventas if v.metodo_pago in {"efectivo", "mixto"}), Decimal("0"))
-    return {"abierta": True, "id": caja.id, "efectivo_inicial": caja.efectivo_inicial, "ventas": len(ventas), "efectivo_esperado": caja.efectivo_inicial + efectivo}
+    conteo = session.query(ConteoCaja).filter_by(caja_id=caja.id).first()
+    return {"abierta": True, "id": caja.id, "efectivo_inicial": caja.efectivo_inicial, "denominaciones_apertura": json.loads(conteo.apertura) if conteo and conteo.apertura else {}, "ventas": len(ventas), "efectivo_esperado": dinero(caja.efectivo_inicial + efectivo)}
 
 
 @app.post("/api/cajas/{caja_id}/cerrar")
@@ -709,11 +745,19 @@ def cerrar_caja(caja_id: int, data: CajaCerrarIn, session: Session = Depends(db)
         raise HTTPException(409, "La caja ya está cerrada")
     ventas = session.query(Venta).filter(Venta.cajero_id == usuario.id, Venta.fecha >= caja.fecha_apertura, Venta.estado == "completada").all()
     efectivo_esperado = caja.efectivo_inicial + sum((v.efectivo_recibido - v.cambio for v in ventas if v.metodo_pago in {"efectivo", "mixto"}), Decimal("0"))
-    caja.efectivo_final = dinero(data.efectivo_final)
+    contado = contar_denominaciones(data.denominaciones) if data.denominaciones else dinero(data.efectivo_final)
+    if data.denominaciones and contado != dinero(data.efectivo_final):
+        raise HTTPException(400, "El efectivo final no coincide con el desglose")
+    caja.efectivo_final = contado
     caja.fecha_cierre = datetime.now(timezone.utc)
     caja.estado = "cerrada"
+    conteo = session.query(ConteoCaja).filter_by(caja_id=caja.id).first()
+    if not conteo:
+        conteo = ConteoCaja(caja_id=caja.id)
+        session.add(conteo)
+    conteo.cierre = json.dumps(data.denominaciones) if data.denominaciones else None
     session.commit()
-    return {"id": caja.id, "estado": caja.estado, "efectivo_esperado": dinero(efectivo_esperado), "efectivo_final": caja.efectivo_final, "diferencia": dinero(caja.efectivo_final - efectivo_esperado)}
+    return {"id": caja.id, "estado": caja.estado, "efectivo_esperado": dinero(efectivo_esperado), "efectivo_final": caja.efectivo_final, "diferencia": dinero(caja.efectivo_final - efectivo_esperado), "ventas": len(ventas)}
 
 
 @app.get("/api/ventas/{venta_id}/ticket", response_class=HTMLResponse)
