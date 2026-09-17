@@ -40,6 +40,7 @@ class Configuracion(BaseSettings):
     stripe_public_key: str = ""
     ticket_logo_url: str = ""
     ticket_envio: str = "ninguno"
+    public_url: str = ""
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 
@@ -198,6 +199,14 @@ class UsuarioIn(BaseModel):
     rol: str = "cajero"
 
 
+class UsuarioUpdate(BaseModel):
+    nombre: Optional[str] = None
+    telefono: Optional[str] = None
+    rol: Optional[str] = None
+    activo: Optional[bool] = None
+    password: Optional[str] = Field(default=None, min_length=6)
+
+
 class MovimientoIn(BaseModel):
     tipo: str = "entrada"
     cantidad: Decimal = Field(gt=0)
@@ -237,7 +246,7 @@ def dinero(valor: Decimal) -> Decimal:
 
 def qr_ticket(folio: str) -> str:
     qr = qrcode.QRCode(box_size=4, border=1)
-    qr.add_data(f"{settings.tienda_nombre}|{folio}")
+    qr.add_data(f"{settings.public_url.rstrip('/')}/verificar/{folio}" if settings.public_url else f"{settings.tienda_nombre}|{folio}")
     qr.make(fit=True)
     svg = qr.make_image(image_factory=SvgPathImage).to_string()
     return base64.b64encode(svg).decode("ascii")
@@ -443,6 +452,81 @@ def me(usuario: Usuario = Depends(usuario_actual)):
     return {"id": usuario.id, "nombre": usuario.nombre, "email": usuario.email, "rol": usuario.rol}
 
 
+@app.get("/api/usuarios")
+def listar_usuarios(
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin")),
+):
+    return [{
+        "id": usuario.id,
+        "nombre": usuario.nombre,
+        "email": usuario.email,
+        "telefono": usuario.telefono,
+        "rol": usuario.rol,
+        "activo": usuario.activo,
+    } for usuario in session.query(Usuario).order_by(Usuario.nombre).all()]
+
+
+@app.post("/api/usuarios")
+def crear_usuario(
+    data: UsuarioIn,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin")),
+):
+    if data.rol not in {"admin", "supervisor", "cajero"}:
+        raise HTTPException(400, "Rol inválido")
+    if session.query(Usuario).filter_by(email=data.email.lower().strip()).first():
+        raise HTTPException(409, "El correo ya está registrado")
+    usuario = Usuario(
+        nombre=data.nombre.strip(),
+        email=data.email.lower().strip(),
+        rol=data.rol,
+        password_hash=pwd_context.hash(data.password),
+        activo=True,
+    )
+    session.add(usuario)
+    session.commit()
+    session.refresh(usuario)
+    return {"id": usuario.id, "nombre": usuario.nombre, "email": usuario.email, "rol": usuario.rol, "activo": usuario.activo}
+
+
+@app.patch("/api/usuarios/{usuario_id}")
+def editar_usuario(
+    usuario_id: int,
+    data: UsuarioUpdate,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin")),
+):
+    usuario = session.get(Usuario, usuario_id)
+    if not usuario:
+        raise HTTPException(404, "Usuario no encontrado")
+    cambios = data.model_dump(exclude_unset=True)
+    if "rol" in cambios and cambios["rol"] not in {"admin", "supervisor", "cajero"}:
+        raise HTTPException(400, "Rol inválido")
+    if "password" in cambios:
+        usuario.password_hash = pwd_context.hash(cambios.pop("password"))
+    for clave, valor in cambios.items():
+        setattr(usuario, clave, valor.strip() if isinstance(valor, str) else valor)
+    session.commit()
+    return {"id": usuario.id, "nombre": usuario.nombre, "email": usuario.email, "rol": usuario.rol, "activo": usuario.activo}
+
+
+@app.delete("/api/usuarios/{usuario_id}")
+def desactivar_usuario(
+    usuario_id: int,
+    session: Session = Depends(db),
+    actual: Usuario = Depends(exigir_roles("admin")),
+):
+    if usuario_id == actual.id:
+        raise HTTPException(400, "No puedes desactivar tu propio usuario")
+    usuario = session.get(Usuario, usuario_id)
+    if not usuario:
+        raise HTTPException(404, "Usuario no encontrado")
+    usuario.activo = False
+    session.commit()
+    return {"ok": True}
+
+
 @app.get("/api/productos", response_model=list[ProductoOut])
 def productos(q: str = "", activos: bool = True, session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
     consulta = session.query(Producto)
@@ -622,6 +706,81 @@ def exportar_inventario(session: Session = Depends(db), _: Usuario = Depends(exi
     for p in session.query(Producto).filter_by(activo=True).all():
         escritor.writerow([p.codigo_barras, p.nombre, p.categoria or "", p.stock_actual, p.stock_minimo, p.precio_venta])
     return StreamingResponse(iter([salida.getvalue().encode("utf-8-sig")]), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=inventario.csv"})
+
+
+@app.get("/api/reportes/ventas")
+def reporte_ventas(
+    desde: Optional[date] = None,
+    hasta: Optional[date] = None,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    inicio = datetime.combine(desde or date.today(), datetime.min.time(), tzinfo=timezone.utc)
+    fin = datetime.combine(hasta or (desde or date.today()), datetime.max.time(), tzinfo=timezone.utc)
+    ventas = session.query(Venta).filter(
+        Venta.fecha >= inicio,
+        Venta.fecha <= fin,
+        Venta.estado == "completada",
+    ).order_by(Venta.fecha).all()
+    return {
+        "desde": inicio.date(),
+        "hasta": fin.date(),
+        "ventas": len(ventas),
+        "subtotal": sum((v.subtotal for v in ventas), Decimal("0")),
+        "iva": sum((v.iva for v in ventas), Decimal("0")),
+        "total": sum((v.total for v in ventas), Decimal("0")),
+        "detalle": [{"id": v.id, "folio": v.folio, "fecha": v.fecha, "total": v.total, "metodo_pago": v.metodo_pago, "cajero": v.cajero.nombre} for v in ventas],
+    }
+
+
+@app.get("/api/reportes/productos-mas-vendidos")
+def productos_mas_vendidos(
+    limite: int = 10,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    filas = session.query(
+        Producto.id,
+        Producto.nombre,
+        func.sum(DetalleVenta.cantidad).label("cantidad"),
+        func.sum(DetalleVenta.subtotal).label("importe"),
+    ).join(DetalleVenta, DetalleVenta.producto_id == Producto.id).join(
+        Venta, Venta.id == DetalleVenta.venta_id
+    ).filter(Venta.estado == "completada").group_by(
+        Producto.id, Producto.nombre
+    ).order_by(func.sum(DetalleVenta.cantidad).desc()).limit(min(limite, 100)).all()
+    return [{"producto_id": id_, "nombre": nombre, "cantidad": cantidad, "importe": importe} for id_, nombre, cantidad, importe in filas]
+
+
+@app.get("/api/reportes/ventas-por-cajero")
+def ventas_por_cajero(
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    filas = session.query(
+        Usuario.id,
+        Usuario.nombre,
+        func.count(Venta.id).label("ventas"),
+        func.sum(Venta.total).label("total"),
+    ).join(Venta, Venta.cajero_id == Usuario.id).filter(
+        Venta.estado == "completada"
+    ).group_by(Usuario.id, Usuario.nombre).order_by(func.sum(Venta.total).desc()).all()
+    return [{"usuario_id": id_, "nombre": nombre, "ventas": ventas, "total": total or Decimal("0")} for id_, nombre, ventas, total in filas]
+
+
+@app.get("/verificar/{folio}", response_class=HTMLResponse)
+def verificar_ticket(folio: str, session: Session = Depends(db)):
+    venta = session.query(Venta).filter_by(folio=folio).first()
+    if not venta:
+        raise HTTPException(404, "Ticket no encontrado")
+    estado = "Válido" if venta.estado == "completada" else venta.estado.capitalize()
+    return HTMLResponse(
+        f"""<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Verificación {venta.folio}</title><body style="font-family:Arial;max-width:560px;margin:40px auto;padding:20px;color:#17202a">
+        <h1 style="color:#078dad">{settings.tienda_nombre}</h1><h2>Ticket {venta.folio}</h2>
+        <p><b>Estado:</b> {estado}<br><b>Fecha:</b> {venta.fecha.astimezone().strftime('%d/%m/%Y %H:%M')}<br><b>Total:</b> ${venta.total:.2f}</p>
+        <p>Este comprobante fue generado por el sistema POS.</p></body></html>"""
+    )
 
 
 @app.get("/api/configuracion")
