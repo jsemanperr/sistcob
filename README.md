@@ -24,6 +24,7 @@ Abre `http://localhost:8000`. El usuario inicial es `admin@mitienda.mx` con cont
 
 La tienda pública está disponible en `/tienda`. Usa el mismo catálogo e inventario
 del POS y permite carrito, pedido y pago contra entrega o recogida en tienda.
+En celular se puede instalar como aplicación desde el menú del navegador.
 Los pedidos se reservan del inventario y se administran desde las APIs:
 
 ```text
