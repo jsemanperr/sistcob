@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1826">
+  <title>Generador de datos de prueba | POS Virtual</title>
+  <link rel="stylesheet" href="/static/faker-tool.css">
+  <script src="/static/faker-tool.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/">◆ POS <span>TOOLS</span></a>
+      <a class="back-link" href="/">Volver al POS</a>
+    </header>
+    <section class="intro">
+      <p class="eyebrow">HERRAMIENTA DE DESARROLLO</p>
+      <h1>Generador de datos Faker</h1>
+      <p>Crea conjuntos ficticios para probar formularios, importaciones y reportes. Los correos usan <code>example.test</code> y no reciben mensajes.</p>
+    </section>
+    <section class="panel">
+      <form id="generator-form">
+        <div class="form-grid">
+          <label>Tipo de datos
+            <select id="tipo" name="tipo">
+              <option value="clientes">Clientes</option>
+              <option value="productos">Productos</option>
+              <option value="ventas">Ventas</option>
+              <option value="empleados">Empleados</option>
+              <option value="proveedores">Proveedores</option>
+              <option value="direcciones">Direcciones</option>
+              <option value="tarjetas">Tarjetas de prueba</option>
+              <option value="usuarios">Usuarios ficticios</option>
+            </select>
+          </label>
+          <label>Cantidad
+            <select id="cantidad" name="cantidad">
+              <option>10</option><option>100</option><option>1000</option><option value="10000">10,000</option>
+            </select>
+          </label>
+          <label>País / idioma
+            <select id="locale" name="locale">
+              <option value="es_MX">Español (México)</option>
+              <option value="en_US">English (United States)</option>
+              <option value="es_ES">Español (España)</option>
+            </select>
+          </label>
+          <label>Formato
+            <select id="formato" name="formato">
+              <option value="json">JSON</option><option value="csv">CSV</option>
+              <option value="xlsx">Excel (.xlsx)</option><option value="sql">SQL</option>
+            </select>
+          </label>
+        </div>
+        <div class="actions">
+          <button id="generate" type="submit">Generar y descargar</button>
+          <span id="status" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </section>
+    <p id="safety-note" class="notice" hidden></p>
+    <section class="panel preview-panel" aria-labelledby="preview-title">
+      <div class="preview-heading">
+        <div><p class="eyebrow">VISTA PREVIA</p><h2 id="preview-title">Sin datos generados</h2></div>
+        <span id="count" class="count"></span>
+      </div>
+      <div class="table-wrap">
+        <table><thead id="preview-head"></thead><tbody id="preview-body"><tr><td class="empty">Elige las opciones y genera tu primer conjunto.</td></tr></tbody></table>
+      </div>
+    </section>
+    <footer>Los registros son sintéticos y solo para pruebas. Los marcadores de tarjeta son inválidos y no sirven para pagos.</footer>
+  </main>
+</body>
+</html>

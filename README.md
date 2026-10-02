@@ -107,11 +107,16 @@ para descargarlas en cada dispositivo.
 
 ### Notificaciones en laptop y celular
 
-En cada dispositivo, abre `/`, inicia sesión con un usuario del POS, pulsa
-**Activar alertas** y autoriza las notificaciones. El servidor guarda un par
+En cada dispositivo, abre `/`, inicia sesión con un usuario del POS, activa el
+interruptor **Alertas apagadas** y autoriza las notificaciones. El servidor guarda un par
 VAPID persistente en la base de datos; las compras web, ventas, movimientos de
 inventario y registros envían Web Push aunque la pestaña esté en segundo plano.
 Cada dispositivo registra su propia suscripción. La conexión debe ser HTTPS.
+Al apagar el interruptor, el servidor elimina la suscripción del dispositivo,
+el navegador la cancela, se cierran las alertas POS visibles y se detiene el
+sondeo de avisos en la página. El interruptor no modifica el permiso global
+configurado en el navegador ni las preferencias de notificación de Windows,
+iOS o Android.
 
 Para recibirlas en iPhone/iPad, abre el POS en Safari, añádelo a la pantalla de
 inicio, inicia sesión desde la aplicación instalada y activa las alertas. En
@@ -249,3 +254,146 @@ Para apuntarla a otro servidor:
 $env:POS_URL="https://tu-dominio.example/"
 npm run app
 ```
+
+## Dominios propios, API REST y generador web
+
+### Estructura del proyecto
+
+```text
+app/
+  main.py          Backend FastAPI, modelos SQLAlchemy, login, POS, clientes y ventas
+  faker_tool.py    API Faker, generadores y exportación JSON/CSV/Excel/SQL
+scripts/
+  importar_clientes.py  Importador transaccional con avance cada 1,000 filas
+templates/
+  index.html       Login y dashboard del POS
+  tienda.html      Tienda pública
+  faker.html       Formulario web del generador
+static/
+  app.js           POS, dashboard, clientes e importación CSV
+  faker-tool.js    Generación, vista previa y descargas
+  style.css        Estilos del POS
+  faker-tool.css   Estilos de la herramienta Faker
+pos.db             SQLite local de desarrollo; no se comparte con Railway
+```
+
+El POS ya contiene los modelos SQLAlchemy de usuarios, clientes, productos,
+ventas y detalle de venta, además de inventario, caja y pedidos de tienda. Se
+reutiliza ese esquema para evitar una segunda base desconectada. El importador
+de perfiles está en `scripts/importar_clientes.py`; valida las columnas,
+normaliza el correo, omite duplicados y usa una sola transacción.
+
+La herramienta Faker está en `/faker`. Genera clientes, productos, ventas,
+empleados, proveedores, direcciones, usuarios y marcadores de tarjetas de
+prueba en JSON, CSV UTF-8, Excel o SQL. Admite `es_MX`, `en_US` y `es_ES`,
+hasta 10,000 registros por solicitud, y su semilla permite repetir los datos.
+Sus endpoints son `GET /api/faker/tipos` y
+`POST /api/faker/generar`; también se publican como `GET /tipos` y
+`POST /generar` para el host `api.tools.jose.win`. `/docs` muestra Swagger.
+Los números/CVV de tarjeta son marcadores inválidos y no sirven para pagos.
+Los correos sintéticos usan `example.test`, dominio reservado para pruebas.
+
+El API del POS agrega estas rutas, protegidas con el encabezado `X-API-Key`:
+
+```text
+GET    /productos?q=arroz
+POST   /productos
+PUT    /productos/{id}
+DELETE /productos/{id}
+GET    /clientes?q=ana&limite=100&offset=0
+POST   /clientes
+PUT    /clientes/{id}
+DELETE /clientes/{id}
+POST   /venta
+GET    /ventas/hoy
+GET    /reportes
+```
+
+También siguen disponibles las rutas autenticadas del POS bajo `/api`, incluida
+la interfaz de administración `/dashboard`. En **Clientes** puedes buscar,
+crear, editar, eliminar perfiles sin historial e importar el CSV desde el
+navegador. La carga limita el archivo a 20 MB y 20,000 filas, valida encabezados,
+normaliza correos y omite duplicados dentro del CSV o de la base. Todos los
+registros importados se marcan como prueba. La herramienta de línea de comandos
+`scripts/importar_clientes.py` también se conserva y muestra avance cada 1,000
+filas. El borrado de clientes con historial de pedidos se rechaza para
+conservar el registro de compras. La ruta `/api/clientes` del dashboard mantiene
+la autenticación normal por sesión; nunca insertes `POS_API_KEY` en el navegador.
+
+Configura `POS_API_KEY` en Railway y localmente en `.env` con una clave aleatoria.
+En PowerShell puedes generarla sin instalar herramientas adicionales:
+
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Guárdala únicamente en las variables privadas de Railway o en `.env` local
+(archivo que no se sube a Git). No la pongas en JavaScript del navegador ni la
+compartas en enlaces. El API responde `503` hasta que la clave esté configurada.
+La venta REST se registra a nombre de la cuenta admin configurada y aplica las
+mismas reglas de inventario y notificaciones que la venta del dashboard.
+
+### Asignar los subdominios en Railway y Cloudflare
+
+Para que la aplicación esté disponible aunque la laptop esté apagada, usa el
+servicio web de Railway como servidor. Cloudflare Tunnel a `localhost` no es un
+reemplazo de hosting: el equipo que ejecuta `cloudflared` debe permanecer
+encendido y conectado. Railway proporciona HTTPS y SSL para los dominios
+personalizados; no hace falta instalar un certificado en la laptop.
+
+1. En Railway configura `POS_API_KEY` con una clave aleatoria y
+   `PUBLIC_URL=https://pos.jose.win`; enlaza `DATABASE_URL` a la PostgreSQL
+   persistente adjunta. Luego publica los cambios del repositorio y espera a que
+   termine el deployment del servicio `web`.
+2. En Railway abre `web` → **Settings** → **Networking / Public Networking** →
+   **Custom Domain**. Agrega los hosts disponibles en tu plan:
+   `pos.jose.win`, `api.pos.jose.win`, `admin.pos.jose.win`,
+   `tools.jose.win` y `api.tools.jose.win`.
+3. Para cada host Railway muestra los valores exactos de un registro **CNAME**
+   y un registro **TXT** de verificación. Copia ambos a Cloudflare → `jose.win`
+   → **DNS**. No inventes el destino CNAME ni omitas el TXT: el dominio no se
+   enrutará hasta que Railway verifique los dos. Empieza con proxy de Cloudflare
+   desactivado para que Railway pueda comprobar el DNS; después de la
+   verificación puedes habilitarlo si quieres usar la capa de Cloudflare.
+4. Espera a que Railway indique que el certificado SSL está listo. Prueba las
+   cinco URLs de abajo desde el navegador:
+
+```text
+https://pos.jose.win/             POS e inicio de sesión
+https://admin.pos.jose.win/       Dashboard de administración
+https://api.pos.jose.win/docs     Swagger del POS
+https://tools.jose.win/faker      Generador web
+https://api.tools.jose.win/docs   Swagger del generador
+```
+
+Los cinco hosts llegan al mismo servicio FastAPI, pero cambian la página de
+entrada y conservan una sola base de datos. En planes de Railway con límite de
+dominios personalizados, puedes agregar solo `pos.jose.win` y `tools.jose.win`:
+el API del POS sigue disponible en `https://pos.jose.win/productos` y
+`https://pos.jose.win/docs`; el generador sigue en
+`https://tools.jose.win/api/faker/...` y sus docs en `/docs`. `admin.pos.jose.win`
+no es necesario para entrar al dashboard, porque también está en
+`https://pos.jose.win/dashboard`. Revisa el límite actual del plan de Railway
+antes de agregar los hosts.
+
+**Persistencia:** la instancia productiva debe tener PostgreSQL adjunto y
+`DATABASE_URL` enlazado a su variable de conexión. La base `pos.db` local no se
+sincroniza con Railway y el SQLite del contenedor no garantiza conservar
+registros después de reiniciar. Antes de importar clientes o registrar ventas en
+producción, comprueba `https://pos.jose.win/api/salud`: debe informar
+`"persistencia":"postgresql"` y `"persistente":true`.
+
+### Desarrollo local y Cloudflare Tunnel opcional
+
+En la laptop, el servidor local se inicia así:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Si necesitas probar desde otro dispositivo antes de publicar cambios, crea un
+túnel administrado en Cloudflare Zero Trust y enrútalo a `http://localhost:8000`.
+Los nombres del túnel apuntan todos al mismo origen. No publiques un archivo de
+credenciales del túnel en Git. Esta alternativa solo está disponible mientras
+la laptop y el proceso `cloudflared` estén encendidos; para uso permanente
+desde cualquier dispositivo se recomienda Railway con PostgreSQL.

@@ -1,4 +1,4 @@
-const state = { token: localStorage.getItem('pos_token'), user: null, cart: [], config: null, pushEnabled: false };
+const state = { token: localStorage.getItem('pos_token'), user: null, cart: [], config: null, pushEnabled: false, notificationsEnabled: false };
 const $ = (s) => document.querySelector(s);
 const money = (n) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n || 0));
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -10,8 +10,11 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character
 })[character]);
 let notificationTimer = null;
 let notificationCursorKey = null;
+let notificationPreferenceKey = null;
 let notificationCursor = 0;
 let notificationPollRunning = false;
+let notificationPollRequested = false;
+let notificationVisibilityHandler = null;
 let pedidosRefreshTimer = null;
 let pedidosRefreshRunning = false;
 let clientesRefreshTimer = null;
@@ -116,23 +119,34 @@ $('#login-form').addEventListener('submit', async (e) => {
 });
 
 $('#logout').onclick = () => {
-  if (notificationTimer) clearInterval(notificationTimer);
+  detenerConsultaNotificaciones();
   localStorage.removeItem('pos_token');
   location.reload();
 };
 
 $('#enable-notifications').addEventListener('click', async () => {
-  if (!('Notification' in window) || !('serviceWorker' in navigator) || !window.isSecureContext) {
-    toast('Las alertas del dispositivo requieren HTTPS y un navegador compatible.');
+  if (state.notificationsEnabled) {
+    await desactivarNotificaciones();
     return;
   }
+  await activarNotificaciones();
+});
+
+async function activarNotificaciones() {
+  const button = $('#enable-notifications');
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !window.isSecureContext) {
+    toast('Las alertas del dispositivo requieren HTTPS y un navegador compatible.');
+    return false;
+  }
+  button.disabled = true;
   try {
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') {
       toast('Permite las notificaciones del navegador para recibir alertas.');
       updateNotificationButton();
-      return;
+      return false;
     }
+    await prepararCursorNotificaciones();
     const registration = await navigator.serviceWorker.ready;
     const config = await api('/api/notificaciones/push/configuracion');
     if (config.habilitadas && registration.pushManager) {
@@ -152,16 +166,85 @@ $('#enable-notifications').addEventListener('click', async () => {
     } else {
       state.pushEnabled = false;
     }
+    state.notificationsEnabled = true;
+    guardarPreferenciaNotificaciones();
     updateNotificationButton();
+    iniciarConsultaNotificaciones();
     await pollNotifications();
     toast(state.pushEnabled
       ? 'Alertas activadas en este dispositivo, incluso en segundo plano.'
-      : 'El servidor aún no tiene push configurado; las alertas requieren mantener el POS abierto.');
+      : 'Alertas activadas mientras el POS permanezca abierto.');
+    return true;
   } catch (error) {
     console.error('No se pudieron activar las notificaciones del dispositivo.', error);
     toast(error.message || 'No se pudieron activar las alertas en este navegador.');
+    return false;
+  } finally {
+    button.disabled = false;
   }
-});
+}
+
+async function desactivarNotificaciones() {
+  const button = $('#enable-notifications');
+  button.disabled = true;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = registration.pushManager
+      ? await registration.pushManager.getSubscription()
+      : null;
+    if (subscription) {
+      await api('/api/notificaciones/push/suscripciones', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(subscription),
+      });
+      const cancelada = await subscription.unsubscribe();
+      if (!cancelada && await registration.pushManager.getSubscription()) {
+        throw new Error('El navegador no pudo cancelar la suscripción push.');
+      }
+    }
+    const avisosPendientes = await registration.getNotifications();
+    avisosPendientes
+      .filter((aviso) => aviso.title === 'POS Virtual')
+      .forEach((aviso) => aviso.close());
+    state.notificationsEnabled = false;
+    state.pushEnabled = false;
+    guardarPreferenciaNotificaciones();
+    detenerConsultaNotificaciones();
+    updateNotificationButton();
+    toast('Notificaciones apagadas en este dispositivo.');
+  } catch (error) {
+    console.error('No se pudieron desactivar las notificaciones del dispositivo.', error);
+    toast(error.message || 'No se pudieron apagar las notificaciones. Intenta otra vez.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function guardarPreferenciaNotificaciones() {
+  if (notificationPreferenceKey) {
+    localStorage.setItem(notificationPreferenceKey, String(state.notificationsEnabled));
+  }
+}
+
+function iniciarConsultaNotificaciones() {
+  if (!state.notificationsEnabled || notificationTimer) return;
+  notificationTimer = setInterval(pollNotifications, 12000);
+  notificationVisibilityHandler = () => {
+    if (!document.hidden && state.notificationsEnabled) pollNotifications();
+  };
+  document.addEventListener('visibilitychange', notificationVisibilityHandler);
+}
+
+function detenerConsultaNotificaciones() {
+  if (notificationTimer) clearInterval(notificationTimer);
+  notificationTimer = null;
+  notificationPollRequested = false;
+  if (notificationVisibilityHandler) {
+    document.removeEventListener('visibilitychange', notificationVisibilityHandler);
+    notificationVisibilityHandler = null;
+  }
+}
 
 function decodeVapidKey(key) {
   const padding = '='.repeat((4 - key.length % 4) % 4);
@@ -171,12 +254,21 @@ function decodeVapidKey(key) {
 
 function updateNotificationButton() {
   const button = $('#enable-notifications');
-  if (!button || !('Notification' in window)) return;
-  button.textContent = state.pushEnabled ? '♧ Push activo' : '♧ Activar alertas';
+  if (!button) return;
+  button.classList.toggle('is-on', state.notificationsEnabled);
+  button.setAttribute('aria-checked', String(state.notificationsEnabled));
+  button.setAttribute(
+    'aria-label',
+    state.notificationsEnabled ? 'Notificaciones activadas' : 'Notificaciones apagadas',
+  );
+  $('#notification-label').textContent = state.notificationsEnabled
+    ? (state.pushEnabled ? 'Alertas activadas' : 'Alertas activas aquí')
+    : 'Alertas apagadas';
   button.title = state.pushEnabled
-    ? 'Este dispositivo recibe avisos aunque el POS esté en segundo plano.'
-    : 'Activa las notificaciones en este dispositivo.';
-  button.setAttribute('aria-pressed', String(state.pushEnabled));
+    ? 'Las alertas push llegan aunque el POS esté en segundo plano. Pulsa para apagarlas en este dispositivo.'
+    : state.notificationsEnabled
+      ? 'Las alertas se muestran mientras el POS permanezca abierto. Pulsa para apagarlas.'
+      : 'Pulsa para activar o apagar las notificaciones de este dispositivo.';
 }
 
 async function startNotifications() {
@@ -185,28 +277,54 @@ async function startNotifications() {
     if (button) button.hidden = true;
     return;
   }
+  notificationPreferenceKey = `pos_notifications_enabled_${state.user.id}`;
+  const preferidas = localStorage.getItem(notificationPreferenceKey) === 'true';
   if (!('Notification' in window) || !('serviceWorker' in navigator) || !window.isSecureContext) {
+    state.notificationsEnabled = false;
     button.disabled = true;
     button.title = 'Las alertas del dispositivo requieren HTTPS y un navegador compatible.';
-    button.textContent = 'Alertas no disponibles';
+    $('#notification-label').textContent = 'Alertas no disponibles';
+    button.setAttribute('aria-label', 'Alertas no disponibles');
     return;
   }
   try {
     const config = await api('/api/notificaciones/push/configuracion');
     const registration = await navigator.serviceWorker.ready;
-    const subscription = await registration.pushManager.getSubscription();
-    if (config.habilitadas && registration.pushManager && subscription) {
+    const subscription = registration.pushManager
+      ? await registration.pushManager.getSubscription()
+      : null;
+    if (config.habilitadas && subscription) {
       await api('/api/notificaciones/push/suscripciones', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(subscription),
       });
       state.pushEnabled = true;
+      state.notificationsEnabled = true;
+      guardarPreferenciaNotificaciones();
+    } else if (preferidas && Notification.permission === 'granted') {
+      state.notificationsEnabled = true;
     }
   } catch (error) {
     console.error('No se pudo restaurar la suscripción de notificaciones.', error);
+    if (!preferidas) state.notificationsEnabled = false;
   }
   updateNotificationButton();
+  if (!state.notificationsEnabled) return;
+  try {
+    await prepararCursorNotificaciones();
+    iniciarConsultaNotificaciones();
+  } catch (error) {
+    console.error('No se pudo iniciar el sondeo de notificaciones.', error);
+    if (!state.pushEnabled) {
+      state.notificationsEnabled = false;
+      guardarPreferenciaNotificaciones();
+      updateNotificationButton();
+    }
+  }
+}
+
+async function prepararCursorNotificaciones() {
   notificationCursorKey = `pos_notification_cursor_${state.user.id}`;
   const savedCursor = localStorage.getItem(notificationCursorKey);
   if (savedCursor === null) {
@@ -216,28 +334,29 @@ async function startNotifications() {
       localStorage.setItem(notificationCursorKey, String(notificationCursor));
     } catch (error) {
       console.error('No se pudo iniciar el cursor de notificaciones.', error);
-      return;
+      throw error;
     }
   } else {
     notificationCursor = Number(savedCursor) || 0;
   }
 
-  if (notificationTimer) clearInterval(notificationTimer);
-  notificationTimer = setInterval(pollNotifications, 12000);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) pollNotifications();
-  }, { once: true });
 }
 
 async function pollNotifications() {
-  if (!notificationCursorKey || notificationPollRunning || !state.token) return;
+  if (!state.notificationsEnabled || !notificationCursorKey || !state.token) return;
+  if (notificationPollRunning) {
+    notificationPollRequested = true;
+    return;
+  }
   notificationPollRunning = true;
   try {
     const events = await api(`/api/notificaciones?despues=${notificationCursor}`);
     for (const event of events) {
       notificationCursor = Math.max(notificationCursor, Number(event.id));
+      if (!state.notificationsEnabled) continue;
       if (Notification.permission === 'granted' && !state.pushEnabled) {
         const registration = await navigator.serviceWorker.ready;
+        if (!state.notificationsEnabled) continue;
         await registration.showNotification('POS Virtual', {
           body: event.mensaje,
           icon: '/static/icon.svg',
@@ -254,6 +373,10 @@ async function pollNotifications() {
     console.error('No se pudieron consultar las notificaciones del POS.', error);
   } finally {
     notificationPollRunning = false;
+    if (notificationPollRequested) {
+      notificationPollRequested = false;
+      if (state.notificationsEnabled) pollNotifications();
+    }
   }
 }
 
@@ -323,16 +446,17 @@ async function cargarClientes(search = '') {
   });
   const data = await api(`/api/clientes?${params}`);
   $('#view').innerHTML = `
-    <div class="section-title"><div><h2>Directorio de compradores</h2><span class="muted">${Number(data.total).toLocaleString('es-MX')} perfiles guardados en la base de datos</span></div></div>
-    <div class="toolbar"><input id="customer-search" type="search" placeholder="Buscar por nombre, correo o teléfono" value="${escapeHtml(search)}" aria-label="Buscar compradores"></div>
-    <div class="card"><table><thead><tr><th>Comprador</th><th>Correo</th><th>Teléfono</th><th>Dirección</th><th>Datos de perfil</th><th>Pedidos</th><th>Última compra</th></tr></thead>
+    <div class="section-title"><div><h2>Directorio de compradores</h2><span class="muted">${Number(data.total).toLocaleString('es-MX')} perfiles guardados en la base de datos</span></div><button id="client-add">Nuevo cliente</button></div>
+    <div class="toolbar"><input id="customer-search" type="search" placeholder="Buscar por nombre, correo, RFC o teléfono" value="${escapeHtml(search)}" aria-label="Buscar compradores"><label class="secondary file-button">Importar CSV<input id="customer-csv" type="file" accept=".csv,text/csv" hidden></label></div>
+    <div class="card"><table><thead><tr><th>Comprador</th><th>Correo</th><th>Teléfono</th><th>Dirección</th><th>Datos de perfil</th><th>Pedidos</th><th>Última compra</th><th>Acciones</th></tr></thead>
     <tbody>${data.clientes.map((cliente) => `
       <tr><td><b>${escapeHtml(cliente.nombre)}</b>${cliente.es_prueba ? '<br><small class="cyan">Perfil de prueba</small>' : ''}</td>
       <td>${escapeHtml(cliente.email || '—')}</td><td>${escapeHtml(cliente.telefono || '—')}</td>
       <td>${escapeHtml(cliente.direccion || '—')}</td><td><details><summary>Ver perfil</summary><small>RFC: ${escapeHtml(cliente.rfc || '—')}<br>CURP: ${escapeHtml(cliente.curp || '—')}<br>Nacimiento: ${cliente.fecha_nacimiento ? new Date(`${cliente.fecha_nacimiento}T00:00:00`).toLocaleDateString('es-MX') : '—'}</small></details></td>
       <td>${Number(cliente.compras).toLocaleString('es-MX')} · ${money(cliente.total_compras)}</td>
-      <td>${cliente.ultima_compra ? new Date(cliente.ultima_compra).toLocaleString('es-MX') : 'Sin compras todavía'}</td></tr>
-    `).join('') || '<tr><td colspan="7" class="empty">No hay compradores con esos datos.</td></tr>'}</tbody></table></div>
+      <td>${cliente.ultima_compra ? new Date(cliente.ultima_compra).toLocaleString('es-MX') : 'Sin compras todavía'}</td>
+      <td><button class="secondary mini" data-edit-client="${cliente.id}">Editar</button><button class="danger mini" data-delete-client="${cliente.id}">Eliminar</button></td></tr>
+    `).join('') || '<tr><td colspan="8" class="empty">No hay compradores con esos datos.</td></tr>'}</tbody></table></div>
     ${data.total_sin_correo ? `
       <div class="section-title"><div><h2>Compradores que no compartieron correo</h2><span class="muted">${data.total_sin_correo} registros</span></div></div>
       <div class="card"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th>Pedidos</th><th>Total</th><th>Última compra</th></tr></thead><tbody>
@@ -341,6 +465,20 @@ async function cargarClientes(search = '') {
       <div class="section-title"><span class="muted">Mostrando ${Math.min(data.offset_sin_correo + 1, data.total_sin_correo)}–${Math.min(data.offset_sin_correo + data.compradores_sin_correo.length, data.total_sin_correo)} de ${data.total_sin_correo}</span><div class="toolbar"><button class="secondary" id="no-email-prev" ${data.offset_sin_correo <= 0 ? 'disabled' : ''}>Anterior</button><button class="secondary" id="no-email-next" ${data.offset_sin_correo + data.limite >= data.total_sin_correo ? 'disabled' : ''}>Siguiente</button></div></div>` : ''}
     <div class="section-title"><span class="muted">Mostrando ${Math.min(data.offset + 1, data.total)}–${Math.min(data.offset + data.clientes.length, data.total)} de ${data.total}</span><div class="toolbar"><button class="secondary" id="clients-prev" ${data.offset <= 0 ? 'disabled' : ''}>Anterior</button><button class="secondary" id="clients-next" ${data.offset + data.limite >= data.total ? 'disabled' : ''}>Siguiente</button></div></div>
     <p class="muted">Los datos de contacto e historial se guardan en la base del POS. Los perfiles Faker están marcados como prueba. RFC, CURP y fecha de nacimiento solo aparecen si ya están cargados en el perfil.</p>`;
+  $('#client-add').addEventListener('click', () => editarCliente());
+  document.querySelectorAll('[data-edit-client]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const cliente = data.clientes.find((item) => item.id === Number(button.dataset.editClient));
+      if (cliente) editarCliente(cliente);
+    });
+  });
+  document.querySelectorAll('[data-delete-client]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const cliente = data.clientes.find((item) => item.id === Number(button.dataset.deleteClient));
+      if (cliente) eliminarCliente(cliente, search);
+    });
+  });
+  $('#customer-csv').addEventListener('change', (event) => importarClientesCsv(event.currentTarget));
   let searchTimer;
   $('#customer-search').addEventListener('input', (event) => {
     clearTimeout(searchTimer);
@@ -367,6 +505,90 @@ async function cargarClientes(search = '') {
       clientesSinCorreoOffset = data.offset_sin_correo + data.limite;
       cargarClientes(search);
     });
+  }
+}
+
+function editarCliente(cliente = null) {
+  const editando = Boolean(cliente);
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `
+    <div class="modal-card client-form">
+      <h2>${editando ? 'Editar cliente' : 'Nuevo cliente'}</h2>
+      <p class="muted">Los perfiles importados desde el CSV quedan marcados como datos de prueba.</p>
+      <div class="form-grid">
+        <label>Nombre *<input id="client-name" maxlength="180" value="${escapeHtml(cliente?.nombre || '')}" required></label>
+        <label>Correo *<input id="client-email" type="email" maxlength="180" value="${escapeHtml(cliente?.email || '')}" required></label>
+        <label>Teléfono<input id="client-phone" maxlength="30" value="${escapeHtml(cliente?.telefono || '')}"></label>
+        <label>Dirección<input id="client-address" maxlength="300" value="${escapeHtml(cliente?.direccion || '')}"></label>
+        <label>RFC<input id="client-rfc" maxlength="13" value="${escapeHtml(cliente?.rfc || '')}"></label>
+        <label>CURP<input id="client-curp" maxlength="18" value="${escapeHtml(cliente?.curp || '')}"></label>
+        <label>Fecha de nacimiento<input id="client-birth" type="date" value="${escapeHtml(cliente?.fecha_nacimiento || '')}"></label>
+      </div>
+      <div class="modal-actions">
+        <button class="secondary" onclick="this.closest('.modal').remove()">Cancelar</button>
+        <button onclick="guardarCliente(${cliente?.id ?? 'null'}, this)">Guardar cliente</button>
+      </div>
+    </div>`;
+  document.body.append(modal);
+  $('#client-name').focus();
+}
+
+async function guardarCliente(id, button) {
+  const data = {
+    nombre: $('#client-name').value.trim(),
+    email: $('#client-email').value.trim(),
+    telefono: $('#client-phone').value.trim() || null,
+    direccion: $('#client-address').value.trim() || null,
+    rfc: $('#client-rfc').value.trim() || null,
+    curp: $('#client-curp').value.trim() || null,
+    fecha_nacimiento: $('#client-birth').value || null,
+  };
+  if (!data.nombre || !data.email || !$('#client-email').validity.valid) {
+    toast('Escribe un nombre y un correo válido.');
+    return;
+  }
+  try {
+    await api(id ? `/api/clientes/${id}` : '/api/clientes', {
+      method: id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    button.closest('.modal').remove();
+    toast(id ? 'Cliente actualizado.' : 'Cliente registrado.');
+    await cargarClientes($('#customer-search')?.value.trim() || '');
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function eliminarCliente(cliente, busqueda) {
+  if (!confirm(`¿Eliminar a ${cliente.nombre}? El historial de compras no se borra.`)) return;
+  try {
+    await api(`/api/clientes/${cliente.id}`, { method: 'DELETE' });
+    toast('Cliente eliminado.');
+    await cargarClientes(busqueda);
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function importarClientesCsv(input) {
+  const archivo = input.files?.[0];
+  if (!archivo) return;
+  const formulario = new FormData();
+  formulario.append('archivo', archivo);
+  try {
+    const resultado = await api('/api/clientes/importar', {
+      method: 'POST',
+      body: formulario,
+    });
+    toast(`Importación lista: ${resultado.insertados.toLocaleString('es-MX')} nuevos; ${resultado.duplicados_omitidos.toLocaleString('es-MX')} duplicados omitidos.`);
+    await cargarClientes('');
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    input.value = '';
   }
 }
 

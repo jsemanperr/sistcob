@@ -13,24 +13,28 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import qrcode
 from qrcode.image.svg import SvgPathImage
 from py_vapid import Vapid
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, status
-from fastapi.responses import HTMLResponse, Response, StreamingResponse
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, create_engine, event, func, inspect as sqlalchemy_inspect, or_, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 from pywebpush import WebPushException, webpush
 from cryptography.hazmat.primitives import serialization
+from app.faker_tool import router as faker_router
 try:
     from weasyprint import HTML
 except (ImportError, OSError):
@@ -55,6 +59,7 @@ class Configuracion(BaseSettings):
     push_vapid_public_key: str = ""
     push_vapid_private_key: str = ""
     push_vapid_subject: str = "mailto:admin@mitienda.mx"
+    pos_api_key: str = ""
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 
@@ -104,6 +109,29 @@ class Cliente(Base):
     curp: Mapped[Optional[str]] = mapped_column(String(18), nullable=True)
     fecha_nacimiento: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     es_prueba: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class ClienteApiIn(BaseModel):
+    nombre: str = Field(min_length=2, max_length=180)
+    email: str = Field(min_length=3, max_length=180)
+    direccion: Optional[str] = Field(default=None, max_length=300)
+    telefono: Optional[str] = Field(default=None, max_length=30)
+    rfc: Optional[str] = Field(default=None, max_length=13)
+    curp: Optional[str] = Field(default=None, max_length=18)
+    fecha_nacimiento: Optional[date] = None
+
+    @field_validator("email")
+    @classmethod
+    def normalizar_correo(cls, valor: str) -> str:
+        correo = valor.strip().lower()
+        if correo.count("@") != 1 or "." not in correo.rsplit("@", 1)[1]:
+            raise ValueError("El correo no tiene un formato válido")
+        return correo
+
+    @field_validator("nombre")
+    @classmethod
+    def normalizar_nombre(cls, valor: str) -> str:
+        return valor.strip()
 
 
 class Notificacion(Base):
@@ -580,8 +608,39 @@ def exigir_roles(*roles: str):
 
 
 app = FastAPI(title="POS Virtual México", version="1.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://pos.jose.win",
+        "https://api.pos.jose.win",
+        "https://admin.pos.jose.win",
+        "https://tools.jose.win",
+        "https://api.tools.jose.win",
+    ],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+    expose_headers=["Content-Disposition"],
+)
 app.mount("/static", StaticFiles(directory="static"), name="static")
+app.include_router(faker_router)
 _SIMULADOR_COMPRAS: Optional[asyncio.Task] = None
+
+
+@app.middleware("http")
+async def direccionar_subdominios(request, call_next):
+    host = request.headers.get("host", "").split(":", 1)[0].lower()
+    path = request.url.path
+    destino = None
+    if host == "tools.jose.win" and path == "/":
+        destino = "/faker"
+    elif host in {"admin.pos.jose.win", "api.pos.jose.win"} and path == "/":
+        destino = "/dashboard" if host.startswith("admin.") else "/docs"
+    elif host == "api.tools.jose.win" and path == "/":
+        destino = "/docs"
+    if destino:
+        return RedirectResponse(destino, status_code=307)
+    return await call_next(request)
 
 
 def migrar_token_comprobante(database_engine=None) -> None:
@@ -821,6 +880,12 @@ def asegurar_claves_push() -> None:
 @app.get("/dashboard", response_class=HTMLResponse)
 def inicio():
     with open("templates/index.html", encoding="utf-8") as archivo:
+        return archivo.read()
+
+
+@app.get("/faker", response_class=HTMLResponse)
+def herramienta_faker():
+    with open("templates/faker.html", encoding="utf-8") as archivo:
         return archivo.read()
 
 
@@ -1196,6 +1261,140 @@ def listar_clientes(
             "total_compras": importe,
             "ultima_compra": ultima,
         } for nombre, telefono, direccion, cantidad, importe, ultima in compradores_sin_correo],
+    }
+
+
+@app.post("/api/clientes", status_code=201)
+def crear_cliente(
+    data: ClienteApiIn,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    if session.query(Cliente).filter_by(email=data.email).first():
+        raise HTTPException(409, "El correo ya está registrado")
+    cliente = Cliente(**data.model_dump(), es_prueba=False)
+    session.add(cliente)
+    registrar_notificacion(session, "registro", f"Cliente registrado: {cliente.nombre}.")
+    session.commit()
+    session.refresh(cliente)
+    return {"id": cliente.id, "nombre": cliente.nombre, "email": cliente.email}
+
+
+@app.put("/api/clientes/{cliente_id}")
+def editar_cliente(
+    cliente_id: int,
+    data: ClienteApiIn,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    cliente = session.get(Cliente, cliente_id)
+    if not cliente:
+        raise HTTPException(404, "Cliente no encontrado")
+    duplicado = session.query(Cliente).filter(
+        Cliente.email == data.email,
+        Cliente.id != cliente_id,
+    ).first()
+    if duplicado:
+        raise HTTPException(409, "El correo ya está registrado")
+    for campo, valor in data.model_dump().items():
+        setattr(cliente, campo, valor)
+    registrar_notificacion(session, "registro", f"Cliente actualizado: {cliente.nombre}.")
+    session.commit()
+    return {"id": cliente.id, "nombre": cliente.nombre, "email": cliente.email}
+
+
+@app.delete("/api/clientes/{cliente_id}")
+def borrar_cliente(
+    cliente_id: int,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    cliente = session.get(Cliente, cliente_id)
+    if not cliente:
+        raise HTTPException(404, "Cliente no encontrado")
+    if session.query(Pedido.id).filter_by(cliente_email=cliente.email).first():
+        raise HTTPException(409, "No se puede borrar un cliente con historial de compras")
+    session.delete(cliente)
+    registrar_notificacion(session, "registro", f"Cliente eliminado: {cliente.nombre}.")
+    session.commit()
+    return {"eliminado": True}
+
+
+@app.post("/api/clientes/importar")
+async def importar_clientes_csv(
+    archivo: UploadFile = File(...),
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    contenido = await archivo.read(20 * 1024 * 1024 + 1)
+    if len(contenido) > 20 * 1024 * 1024:
+        raise HTTPException(413, "El CSV supera el límite de 20 MB")
+    try:
+        lector = csv.DictReader(io.StringIO(contenido.decode("utf-8-sig")))
+    except UnicodeDecodeError as error:
+        raise HTTPException(400, "El CSV debe estar codificado en UTF-8") from error
+
+    columnas_requeridas = {
+        "Nombre", "Correo", "Direccion", "Telefono",
+        "RFC", "CURP", "Fecha_Nacimiento",
+    }
+    columnas = set(lector.fieldnames or [])
+    faltantes = columnas_requeridas - columnas
+    if faltantes:
+        raise HTTPException(
+            400,
+            "Faltan columnas requeridas: " + ", ".join(sorted(faltantes)),
+        )
+
+    correos = {
+        correo.strip().lower()
+        for (correo,) in session.query(Cliente.email).all()
+        if correo and correo.strip()
+    }
+    nuevos = []
+    duplicados = 0
+    for numero_fila, fila in enumerate(lector, start=2):
+        if numero_fila > 20_001:
+            raise HTTPException(413, "El CSV no puede contener más de 20,000 perfiles")
+        try:
+            data = ClienteApiIn.model_validate({
+                "nombre": (fila.get("Nombre") or "").strip(),
+                "email": (fila.get("Correo") or "").strip(),
+                "direccion": (fila.get("Direccion") or "").strip() or None,
+                "telefono": (fila.get("Telefono") or "").strip() or None,
+                "rfc": (fila.get("RFC") or "").strip() or None,
+                "curp": (fila.get("CURP") or "").strip() or None,
+                "fecha_nacimiento": (fila.get("Fecha_Nacimiento") or "").strip() or None,
+            })
+        except ValidationError as error:
+            detalle = error.errors()[0]["msg"]
+            raise HTTPException(400, f"Fila {numero_fila}: {detalle}") from error
+
+        if data.email in correos:
+            duplicados += 1
+            continue
+        correos.add(data.email)
+        nuevos.append(Cliente(**data.model_dump(), es_prueba=True))
+
+    session.add_all(nuevos)
+    if nuevos:
+        registrar_notificacion(
+            session,
+            "registro",
+            f"Importación CSV: {len(nuevos):,} perfiles de prueba.",
+        )
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(
+            409,
+            "Un correo se registró simultáneamente; vuelve a importar para omitir duplicados",
+        ) from error
+    return {
+        "insertados": len(nuevos),
+        "duplicados_omitidos": duplicados,
+        "filas_procesadas": len(nuevos) + duplicados,
     }
 
 
@@ -1759,3 +1958,254 @@ def verificar_ticket(folio: str, session: Session = Depends(db)):
 @app.get("/api/configuracion")
 def configuracion(_: Usuario = Depends(usuario_actual)):
     return {"nombre": settings.tienda_nombre, "direccion": settings.tienda_direccion, "telefono": settings.tienda_telefono, "rfc": settings.tienda_rfc, "moneda": settings.tienda_moneda, "iva": settings.tienda_iva}
+
+
+def validar_pos_api_key(x_api_key: str = Header(default="")) -> bool:
+    if not settings.pos_api_key:
+        raise HTTPException(503, "La API requiere configurar POS_API_KEY en el servidor")
+    if not secrets.compare_digest(
+        settings.pos_api_key.encode("utf-8"),
+        x_api_key.encode("utf-8"),
+    ):
+        raise HTTPException(401, "API key inválida")
+    return True
+
+
+def usuario_api(session: Session) -> Usuario:
+    usuario = session.query(Usuario).filter_by(
+        email=settings.admin_email.strip().lower(),
+        activo=True,
+    ).first()
+    if not usuario:
+        raise HTTPException(503, "No hay un usuario administrador activo para operar la API")
+    return usuario
+
+
+def inicio_fin_hoy_mexico() -> tuple[datetime, datetime]:
+    hoy_mexico = datetime.now(ZoneInfo("America/Mexico_City")).date()
+    inicio_local = datetime.combine(hoy_mexico, datetime.min.time(), tzinfo=ZoneInfo("America/Mexico_City"))
+    fin_local = inicio_local + timedelta(days=1)
+    return (
+        inicio_local.astimezone(timezone.utc).replace(tzinfo=None),
+        fin_local.astimezone(timezone.utc).replace(tzinfo=None),
+    )
+
+
+@app.get("/productos", response_model=list[ProductoOut])
+def api_productos(
+    q: str = "",
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    consulta = session.query(Producto).filter(Producto.activo.is_(True))
+    if q.strip():
+        patron = f"%{q.strip()[:100]}%"
+        consulta = consulta.filter(or_(
+            Producto.nombre.ilike(patron),
+            Producto.codigo_barras.ilike(patron),
+        ))
+    return consulta.order_by(Producto.nombre).limit(500).all()
+
+
+@app.post("/productos", response_model=ProductoOut)
+def api_crear_producto(
+    data: ProductoIn,
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    return crear_producto(data, session, usuario_api(session))
+
+
+@app.put("/productos/{producto_id}", response_model=ProductoOut)
+def api_editar_producto(
+    producto_id: int,
+    data: ProductoIn,
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    return editar_producto(producto_id, data, session, usuario_api(session))
+
+
+@app.delete("/productos/{producto_id}")
+def api_eliminar_producto(
+    producto_id: int,
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    return eliminar_producto(producto_id, session, usuario_api(session))
+
+
+@app.get("/clientes")
+def api_clientes(
+    q: str = "",
+    limite: int = 100,
+    offset: int = 0,
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    consulta = session.query(Cliente)
+    if q.strip():
+        patron = f"%{q.strip()[:100]}%"
+        consulta = consulta.filter(or_(
+            Cliente.nombre.ilike(patron),
+            Cliente.email.ilike(patron),
+            Cliente.telefono.ilike(patron),
+            Cliente.rfc.ilike(patron),
+        ))
+    limite = max(1, min(limite, 200))
+    offset = max(0, offset)
+    total = consulta.count()
+    filas = consulta.order_by(Cliente.nombre).offset(offset).limit(limite).all()
+    return {
+        "total": total,
+        "limite": limite,
+        "offset": offset,
+        "clientes": [{
+            "id": cliente.id,
+            "nombre": cliente.nombre,
+            "correo": cliente.email,
+            "direccion": cliente.direccion,
+            "telefono": cliente.telefono,
+            "rfc": cliente.rfc,
+            "curp": cliente.curp,
+            "fecha_nacimiento": cliente.fecha_nacimiento,
+        } for cliente in filas],
+    }
+
+
+@app.post("/clientes", status_code=201)
+def api_crear_cliente(
+    data: ClienteApiIn,
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    if session.query(Cliente).filter_by(email=data.email).first():
+        raise HTTPException(409, "El correo ya está registrado")
+    cliente = Cliente(**data.model_dump(), es_prueba=False)
+    session.add(cliente)
+    registrar_notificacion(session, "registro", f"Cliente registrado: {cliente.nombre}.")
+    session.commit()
+    session.refresh(cliente)
+    return {"id": cliente.id, "nombre": cliente.nombre, "correo": cliente.email}
+
+
+@app.put("/clientes/{cliente_id}")
+def api_editar_cliente(
+    cliente_id: int,
+    data: ClienteApiIn,
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    cliente = session.get(Cliente, cliente_id)
+    if not cliente:
+        raise HTTPException(404, "Cliente no encontrado")
+    duplicado = session.query(Cliente).filter(
+        Cliente.email == data.email,
+        Cliente.id != cliente_id,
+    ).first()
+    if duplicado:
+        raise HTTPException(409, "El correo ya está registrado")
+    for campo, valor in data.model_dump().items():
+        setattr(cliente, campo, valor)
+    registrar_notificacion(session, "registro", f"Cliente actualizado: {cliente.nombre}.")
+    session.commit()
+    return {"id": cliente.id, "nombre": cliente.nombre, "correo": cliente.email}
+
+
+@app.delete("/clientes/{cliente_id}")
+def api_eliminar_cliente(
+    cliente_id: int,
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    cliente = session.get(Cliente, cliente_id)
+    if not cliente:
+        raise HTTPException(404, "Cliente no encontrado")
+    if session.query(Pedido.id).filter_by(cliente_email=cliente.email).first():
+        raise HTTPException(409, "No se puede borrar un cliente con historial de compras")
+    session.delete(cliente)
+    registrar_notificacion(session, "registro", f"Cliente eliminado: {cliente.nombre}.")
+    session.commit()
+    return {"eliminado": True}
+
+
+@app.post("/venta")
+def api_venta(
+    data: VentaIn,
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    return crear_venta(data, session, usuario_api(session))
+
+
+@app.get("/ventas/hoy")
+def api_ventas_hoy(
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    inicio, fin = inicio_fin_hoy_mexico()
+    ventas = session.query(Venta).filter(
+        Venta.fecha >= inicio,
+        Venta.fecha < fin,
+        Venta.estado == "completada",
+    ).order_by(Venta.fecha.desc()).all()
+    return {
+        "fecha": datetime.now(ZoneInfo("America/Mexico_City")).date().isoformat(),
+        "cantidad": len(ventas),
+        "total": sum((venta.total for venta in ventas), Decimal("0")),
+        "ventas": [{
+            "id": venta.id,
+            "folio": venta.folio,
+            "fecha": venta.fecha,
+            "total": venta.total,
+            "metodo_pago": venta.metodo_pago,
+            "cajero": venta.cajero.nombre,
+        } for venta in ventas],
+    }
+
+
+@app.get("/reportes")
+def api_reportes(
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    _, manana_inicio = inicio_fin_hoy_mexico()
+    ahora_local = datetime.now(ZoneInfo("America/Mexico_City"))
+    mes_local = ahora_local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    semana_local = ahora_local - timedelta(days=ahora_local.weekday())
+    semana_local = semana_local.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    def total_ventas(desde_local: datetime, hasta_utc: datetime | None = None):
+        desde_utc = desde_local.astimezone(timezone.utc).replace(tzinfo=None)
+        consulta = session.query(func.coalesce(func.sum(Venta.total), 0)).filter(
+            Venta.fecha >= desde_utc,
+            Venta.estado == "completada",
+        )
+        if hasta_utc:
+            consulta = consulta.filter(Venta.fecha < hasta_utc)
+        return consulta.scalar()
+
+    top_productos = session.query(
+        Producto.nombre,
+        func.sum(DetalleVenta.cantidad).label("unidades"),
+        func.sum(DetalleVenta.subtotal).label("importe"),
+    ).join(
+        DetalleVenta, DetalleVenta.producto_id == Producto.id
+    ).join(
+        Venta, Venta.id == DetalleVenta.venta_id
+    ).filter(
+        Venta.estado == "completada",
+    ).group_by(
+        Producto.id, Producto.nombre,
+    ).order_by(
+        func.sum(DetalleVenta.cantidad).desc(),
+    ).limit(10).all()
+    return {
+        "hoy": total_ventas(datetime.combine(ahora_local.date(), datetime.min.time(), tzinfo=ZoneInfo("America/Mexico_City")), manana_inicio),
+        "semana": total_ventas(semana_local),
+        "mes": total_ventas(mes_local),
+        "top_productos": [
+            {"producto": nombre, "unidades": unidades, "importe": importe}
+            for nombre, unidades, importe in top_productos
+        ],
+    }
