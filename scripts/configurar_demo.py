@@ -278,8 +278,13 @@ def main() -> None:
     )
     parser.add_argument(
         "--database-url",
-        default="sqlite:///./pos.db",
-        help="Base SQLite local por defecto; PostgreSQL requiere confirmación explícita.",
+        default=settings.database_url,
+        help="Base configurada en DATABASE_URL; PostgreSQL requiere confirmación explícita.",
+    )
+    parser.add_argument(
+        "--require-postgres",
+        action="store_true",
+        help="Falla si DATABASE_URL no apunta a PostgreSQL, para evitar persistencia efímera.",
     )
     parser.add_argument(
         "--clientes-csv",
@@ -308,6 +313,13 @@ def main() -> None:
     argumentos = parser.parse_args()
     if argumentos.compras < 0 or argumentos.clientes_faker < 0:
         parser.error("--compras y --clientes-faker no pueden ser negativos.")
+    if argumentos.require_postgres and not argumentos.database_url.startswith(
+        ("postgres://", "postgresql://", "postgresql+psycopg://")
+    ):
+        parser.error(
+            "Railway necesita DATABASE_URL de PostgreSQL para guardar datos "
+            "permanentemente; conecta una base PostgreSQL y revisa sus variables."
+        )
     if not argumentos.database_url.startswith("sqlite") and not argumentos.confirmar_base_remota:
         parser.error(
             "La URL no es SQLite. Añade --confirmar-base-remota si confirmas "

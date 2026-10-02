@@ -13,3 +13,4 @@ qrcode[pil]>=8.0
 pillow>=11.1.0
 openpyxl>=3.1.5
 Faker>=37.0.0
+pywebpush>=2.0.3

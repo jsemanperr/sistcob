@@ -1,7 +1,8 @@
 {
   "$schema": "https://railway.app/railway.schema.json",
   "deploy": {
-    "startCommand": "python scripts/configurar_demo.py --database-url \"$DATABASE_URL\" --confirmar-base-remota --clientes-faker 10000 && uvicorn app.main:app --host 0.0.0.0 --port $PORT",
+    "startCommand": "python scripts/configurar_demo.py --confirmar-base-remota --require-postgres --clientes-faker 10000 && uvicorn app.main:app --host 0.0.0.0 --port $PORT",
+    "healthcheckPath": "/api/salud",
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 10
   }

@@ -17,8 +17,9 @@ Sistema POS digital para celular y laptop, sin impresora, lector ni cajón físi
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Abre `http://localhost:8000`. El usuario inicial es `admin@mitienda.mx` con contraseña
-`Admin123!`; cámbialo antes de usar el sistema en producción.
+Abre `http://localhost:8000`. En SQLite local, si no defines `ADMIN_EMAIL` y
+`ADMIN_PASSWORD`, el usuario inicial es `admin@mitienda.mx` con contraseña
+`Admin123!`; cambia esa contraseña antes de exponer el sistema.
 
 ## Tienda pública
 
@@ -103,13 +104,17 @@ para descargarlas en cada dispositivo.
 
 ### Notificaciones en laptop y celular
 
-En cada dispositivo, abre el POS, inicia sesión con rol administrador o
-supervisor y pulsa **Activar alertas**. Autoriza las notificaciones del sitio en
-el navegador. Se avisa sobre compras web, ventas, movimientos de inventario,
-altas/cambios de productos y usuarios, caja y altas de nuevos clientes. La
-conexión debe ser HTTPS (o localhost para probar) y la pestaña del POS debe
-permanecer abierta con sesión iniciada en cada dispositivo. Esas alertas no son
-push en segundo plano cuando el navegador está cerrado.
+En cada dispositivo, abre `/`, inicia sesión con un usuario del POS, pulsa
+**Activar alertas** y autoriza las notificaciones. El servidor guarda un par
+VAPID persistente en la base de datos; las compras web, ventas, movimientos de
+inventario y registros envían Web Push aunque la pestaña esté en segundo plano.
+Cada dispositivo registra su propia suscripción. La conexión debe ser HTTPS.
+
+Para recibirlas en iPhone/iPad, abre el POS en Safari, añádelo a la pantalla de
+inicio, inicia sesión desde la aplicación instalada y activa las alertas. En
+Android se puede autorizar desde Chrome y opcionalmente instalar la aplicación.
+Las notificaciones del teléfono requieren permitirlas tanto en el navegador
+como en la configuración del sistema operativo.
 
 El importador independiente acepta columnas `Nombre,Correo,Direccion,Telefono,
 RFC,CURP,Fecha_Nacimiento`; normaliza correos, omite duplicados y confirma la
@@ -169,20 +174,41 @@ principales y los importes mensual e histórico sin mezclarlos con ventas de caj
 ## Railway
 
 El repositorio incluye `railway.json` con el comando de inicio. En Railway,
-conecta este repositorio y configura las variables de `.env.example` desde
-**Variables**. Nunca subas un archivo `.env` ni `pos.db` al repositorio.
-Antes de iniciar el servidor, el comando prepara de forma idempotente los
-productos demo, completa hasta 10,000 clientes ficticios con correos
-`example.test` y genera 1,000 compras simuladas solo si aún no existen. No
-modifica las ventas de caja ni descuenta inventario. La primera publicación
-puede tardar más porque genera e importa perfiles sintéticos.
+conecta este repositorio y crea/adjunta una base PostgreSQL al servicio web. En
+las variables del servicio web, configura `DATABASE_URL` como referencia a la
+variable de conexión de PostgreSQL, por ejemplo
+`${{Postgres.DATABASE_URL}}` (usa el nombre real del servicio de base de datos).
+El inicio falla deliberadamente si falta PostgreSQL: SQLite dentro del
+contenedor puede perder los pedidos al reiniciarse o publicarse.
+
+También configura `ADMIN_EMAIL`, una contraseña exclusiva y larga en
+`ADMIN_PASSWORD`, una clave aleatoria en `JWT_SECRET_KEY` y `PUBLIC_URL` con el
+dominio público. La app no crea credenciales admin predeterminadas en Railway;
+si ya existe el correo admin configurado, su contraseña se actualiza desde
+`ADMIN_PASSWORD` al arrancar. No reutilices `Admin123!`.
+
+Web Push genera y guarda automáticamente un par VAPID privado en PostgreSQL,
+compartido entre todas las réplicas del servicio. No es necesario crear ni
+copiar llaves para empezar. Si defines manualmente `PUSH_VAPID_PUBLIC_KEY` y
+`PUSH_VAPID_PRIVATE_KEY`, configura ambas juntas y mantenlas iguales en todas
+las instancias; la privada nunca se expone al navegador. El contacto VAPID
+opcional se define con `PUSH_VAPID_SUBJECT`.
+
+Al iniciar, el servicio prepara de forma idempotente el catálogo demo, completa
+hasta 10,000 perfiles ficticios con correos no entregables `example.test` y
+crea 1,000 pedidos simulados solo si aún no existen. Estos pedidos se guardan
+en PostgreSQL, se distinguen de pedidos reales y no afectan la caja ni las
+existencias. La primera publicación puede tardar más porque genera e importa
+perfiles sintéticos. Las compras reales desde la tienda quedan registradas en
+la misma base que consulta el POS; la reserva de existencias es atómica para
+que pedidos concurrentes no vendan el mismo stock.
+
+Las dos páginas son independientes y comparten el mismo dominio/base:
+`/` es el login y dashboard POS; `/tienda` es la tienda pública.
 El archivo `mise.toml` desactiva la verificación de atestaciones que puede
 bloquear la instalación de Python en el builder de Railway.
 Define `PUBLIC_URL` en Railway para que el QR del ticket abra la verificación
 pública del comprobante.
-
-SQLite funciona para una tienda pequeña en una instancia persistente. Para alta
-disponibilidad, define `DATABASE_URL` con PostgreSQL.
 
 En Windows, WeasyPrint necesita las bibliotecas nativas GTK para generar PDF.
 El servidor y los tickets HTML funcionan sin GTK; instala GTK3 si necesitas

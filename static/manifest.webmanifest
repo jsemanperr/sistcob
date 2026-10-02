@@ -1,7 +1,7 @@
 {
   "name": "POS y Tienda",
   "short_name": "POS Tienda",
-  "start_url": "/tienda",
+  "start_url": "/",
   "display": "standalone",
   "background_color": "#0b0e14",
   "theme_color": "#0b0e14",

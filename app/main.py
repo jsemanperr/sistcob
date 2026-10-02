@@ -2,24 +2,32 @@ import csv
 import base64
 import io
 import json
+import logging
 import os
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
+from urllib.parse import urlsplit
 
 import qrcode
 from qrcode.image.svg import SvgPathImage
+from py_vapid import Vapid
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, status
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_settings import BaseSettings
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, create_engine, func, or_
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, create_engine, event, func, or_, text, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
+from pywebpush import WebPushException, webpush
+from cryptography.hazmat.primitives import serialization
 try:
     from weasyprint import HTML
 except (ImportError, OSError):
@@ -39,6 +47,11 @@ class Configuracion(BaseSettings):
     jwt_expiration_minutes: int = 480
     ticket_logo_url: str = ""
     public_url: str = ""
+    admin_email: str = "admin@mitienda.mx"
+    admin_password: str = "Admin123!"
+    push_vapid_public_key: str = ""
+    push_vapid_private_key: str = ""
+    push_vapid_subject: str = "mailto:admin@mitienda.mx"
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 
@@ -96,6 +109,23 @@ class Notificacion(Base):
     tipo: Mapped[str] = mapped_column(String(30), index=True)
     mensaje: Mapped[str] = mapped_column(String(300))
     fecha: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class SuscripcionPush(Base):
+    __tablename__ = "suscripciones_push"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    endpoint: Mapped[str] = mapped_column(String(2048), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(255))
+    auth: Mapped[str] = mapped_column(String(255))
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    fecha_creacion: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class ClavesPush(Base):
+    __tablename__ = "claves_push"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    publica: Mapped[str] = mapped_column(String(150))
+    privada: Mapped[str] = mapped_column(String(150))
 
 
 class Producto(Base):
@@ -282,7 +312,41 @@ class EstadoPedidoIn(BaseModel):
     estado: str
 
 
+class LlavesSuscripcionPush(BaseModel):
+    p256dh: str = Field(min_length=16, max_length=255)
+    auth: str = Field(min_length=8, max_length=255)
+
+
+class SuscripcionPushIn(BaseModel):
+    endpoint: str = Field(min_length=20, max_length=2048)
+    keys: LlavesSuscripcionPush
+
+    @field_validator("endpoint")
+    @classmethod
+    def validar_endpoint_push(cls, endpoint: str) -> str:
+        partes = urlsplit(endpoint)
+        dominios_push = (
+            "fcm.googleapis.com",
+            "updates.push.services.mozilla.com",
+            "push.services.mozilla.com",
+            "web.push.apple.com",
+            "notify.windows.com",
+        )
+        if (
+            partes.scheme != "https"
+            or not partes.hostname
+            or not any(
+                partes.hostname == dominio or partes.hostname.endswith(f".{dominio}")
+                for dominio in dominios_push
+            )
+        ):
+            raise ValueError("El endpoint no pertenece a un servicio push compatible")
+        return endpoint
+
+
 SIMULACION_PREFIX = "[SIMULACION]"
+logger = logging.getLogger(__name__)
+_PUSH_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pos-push")
 IMAGENES_CATALOGO = {
     "abarrotes": (
         "photo-1542838132-92c53300491e",
@@ -332,7 +396,121 @@ def dinero(valor: Decimal) -> Decimal:
 
 
 def registrar_notificacion(session: Session, tipo: str, mensaje: str) -> None:
-    session.add(Notificacion(tipo=tipo, mensaje=mensaje[:300]))
+    mensaje = mensaje[:300]
+    session.add(Notificacion(tipo=tipo, mensaje=mensaje))
+    session.info.setdefault("notificaciones_push_pendientes", []).append(mensaje)
+
+
+def registrar_cliente_tienda(
+    session: Session,
+    correo: str,
+    nombre: str,
+    telefono: str,
+    direccion: Optional[str],
+) -> None:
+    valores = {
+        "nombre": nombre[:180],
+        "email": correo,
+        "telefono": telefono,
+        "direccion": direccion,
+        "es_prueba": False,
+    }
+    dialect = session.get_bind().dialect.name
+    if dialect == "postgresql":
+        sentencia = postgresql_insert(Cliente).values(**valores).on_conflict_do_nothing(
+            index_elements=[Cliente.email]
+        )
+    elif dialect == "sqlite":
+        sentencia = sqlite_insert(Cliente).values(**valores).on_conflict_do_nothing(
+            index_elements=[Cliente.email]
+        )
+    else:
+        raise RuntimeError(f"Base de datos no compatible para clientes: {dialect}")
+    if session.execute(sentencia).rowcount:
+        registrar_notificacion(session, "registro", "Se registró un nuevo cliente de tienda.")
+
+
+def enviar_push_a_dispositivos(mensaje: str) -> None:
+    if not settings.push_vapid_public_key or not settings.push_vapid_private_key:
+        return
+    try:
+        with SessionLocal() as session:
+            suscripciones = session.query(SuscripcionPush).all()
+            destinos = [
+                {
+                    "id": suscripcion.id,
+                    "endpoint": suscripcion.endpoint,
+                    "keys": {"p256dh": suscripcion.p256dh, "auth": suscripcion.auth},
+                }
+                for suscripcion in suscripciones
+            ]
+        for destino in destinos:
+            try:
+                webpush(
+                    subscription_info=destino,
+                    data=json.dumps(
+                        {"title": "POS Virtual", "body": mensaje, "url": "/"},
+                        ensure_ascii=False,
+                    ),
+                    vapid_private_key=settings.push_vapid_private_key,
+                    vapid_claims={"sub": settings.push_vapid_subject},
+                    ttl=60,
+                    timeout=5,
+                )
+            except WebPushException as error:
+                respuesta = getattr(error, "response", None)
+                codigo = respuesta.status_code if respuesta is not None else None
+                logger.warning(
+                    "Falló la notificación push para suscripción %s (HTTP %s).",
+                    destino["id"],
+                    codigo or "desconocido",
+                )
+                if codigo in {404, 410}:
+                    with SessionLocal.begin() as session:
+                        session.query(SuscripcionPush).filter_by(id=destino["id"]).delete()
+            except Exception:
+                logger.exception(
+                    "No se pudo enviar la notificación push a la suscripción %s.",
+                    destino["id"],
+                )
+    except Exception:
+        logger.exception("No se pudieron cargar las suscripciones push.")
+
+
+@event.listens_for(Session, "after_commit")
+def despachar_notificaciones_push(session: Session) -> None:
+    for mensaje in session.info.pop("notificaciones_push_pendientes", []):
+        try:
+            _PUSH_EXECUTOR.submit(enviar_push_a_dispositivos, mensaje)
+        except RuntimeError:
+            logger.exception("El servicio de notificaciones está cerrándose.")
+
+
+@event.listens_for(Session, "after_rollback")
+def descartar_notificaciones_push(session: Session) -> None:
+    session.info.pop("notificaciones_push_pendientes", None)
+
+
+def descontar_existencia(session: Session, producto_id: int, cantidad: Decimal) -> bool:
+    resultado = session.execute(
+        update(Producto)
+        .where(
+            Producto.id == producto_id,
+            Producto.activo.is_(True),
+            Producto.stock_actual >= cantidad,
+        )
+        .values(stock_actual=Producto.stock_actual - cantidad)
+    )
+    return resultado.rowcount == 1
+
+
+def devolver_existencia(session: Session, producto: Producto, cantidad: Decimal) -> None:
+    session.execute(
+        update(Producto)
+        .where(Producto.id == producto.id)
+        .values(stock_actual=Producto.stock_actual + cantidad)
+    )
+    session.expire(producto, ["stock_actual"])
 
 
 def imagen_producto(producto: Producto) -> str:
@@ -417,10 +595,87 @@ def service_worker():
 @app.on_event("startup")
 def iniciar():
     Base.metadata.create_all(engine)
+    asegurar_claves_push()
+    en_railway = bool(os.getenv("RAILWAY_PROJECT_ID"))
+    if en_railway and (
+        not os.getenv("ADMIN_EMAIL")
+        or not os.getenv("ADMIN_PASSWORD")
+        or settings.jwt_secret_key == "cambia-esta-clave"
+    ):
+        logger.error(
+            "Faltan ADMIN_EMAIL, ADMIN_PASSWORD o JWT_SECRET_KEY seguros en Railway; "
+            "no se creará ni habilitará una cuenta administradora predeterminada."
+        )
+        return
+
+    correo_admin = settings.admin_email.strip().lower()
     with SessionLocal() as session:
-        if not session.query(Usuario).filter_by(email="admin@mitienda.mx").first():
-            session.add(Usuario(nombre="Administrador", email="admin@mitienda.mx", rol="admin", password_hash=pwd_context.hash("Admin123!")))
+        administrador = session.query(Usuario).filter_by(email=correo_admin).first()
+        if not administrador:
+            session.add(Usuario(
+                nombre="Administrador",
+                email=correo_admin,
+                rol="admin",
+                password_hash=pwd_context.hash(settings.admin_password),
+            ))
             session.commit()
+        elif os.getenv("ADMIN_PASSWORD") and not pwd_context.verify(
+            settings.admin_password, administrador.password_hash
+        ):
+            administrador.password_hash = pwd_context.hash(settings.admin_password)
+            session.commit()
+
+
+@app.get("/api/salud", include_in_schema=False)
+def salud(session: Session = Depends(db)):
+    session.execute(text("SELECT 1"))
+    if os.getenv("RAILWAY_PROJECT_ID") and engine.dialect.name != "postgresql":
+        raise HTTPException(503, "La base de datos no está configurada para persistencia en Railway")
+    return {"estado": "ok", "persistencia": engine.dialect.name}
+
+
+def asegurar_claves_push() -> None:
+    if settings.push_vapid_public_key and settings.push_vapid_private_key:
+        return
+    if settings.push_vapid_public_key or settings.push_vapid_private_key:
+        logger.error(
+            "Las llaves VAPID están incompletas; configura ambas o elimina ambas "
+            "para generar un par persistente."
+        )
+        return
+
+    vapid = Vapid()
+    vapid.generate_keys()
+    privada = vapid.private_key.private_numbers().private_value.to_bytes(32, "big")
+    publica = vapid.public_key.public_bytes(
+        encoding=serialization.Encoding.X962,
+        format=serialization.PublicFormat.UncompressedPoint,
+    )
+    valores = {
+        "id": 1,
+        "publica": base64.urlsafe_b64encode(publica).rstrip(b"=").decode("ascii"),
+        "privada": base64.urlsafe_b64encode(privada).rstrip(b"=").decode("ascii"),
+    }
+    dialect = engine.dialect.name
+    if dialect == "postgresql":
+        sentencia = postgresql_insert(ClavesPush).values(**valores).on_conflict_do_nothing(
+            index_elements=[ClavesPush.id]
+        )
+    elif dialect == "sqlite":
+        sentencia = sqlite_insert(ClavesPush).values(**valores).on_conflict_do_nothing(
+            index_elements=[ClavesPush.id]
+        )
+    else:
+        raise RuntimeError(f"Base de datos no compatible para llaves push: {dialect}")
+
+    with SessionLocal() as session:
+        session.execute(sentencia)
+        session.commit()
+        claves = session.get(ClavesPush, 1)
+        if not claves:
+            raise RuntimeError("No se pudieron persistir las llaves VAPID.")
+        settings.push_vapid_public_key = claves.publica
+        settings.push_vapid_private_key = claves.privada
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -483,6 +738,71 @@ def ultima_notificacion(
     return {"id": session.query(func.max(Notificacion.id)).scalar() or 0}
 
 
+@app.get("/api/notificaciones/push/configuracion")
+def configuracion_push(
+    _: Usuario = Depends(exigir_roles("admin", "supervisor", "cajero")),
+):
+    habilitadas = bool(
+        settings.push_vapid_public_key and settings.push_vapid_private_key
+    )
+    return {
+        "habilitadas": habilitadas,
+        "clave_publica": settings.push_vapid_public_key if habilitadas else None,
+    }
+
+
+@app.post("/api/notificaciones/push/suscripciones", status_code=201)
+def registrar_suscripcion_push(
+    data: SuscripcionPushIn,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor", "cajero")),
+):
+    if not settings.push_vapid_public_key or not settings.push_vapid_private_key:
+        raise HTTPException(
+            503,
+            "Las notificaciones en segundo plano aún no están configuradas en el servidor",
+        )
+    valores = {
+        "endpoint": data.endpoint,
+        "p256dh": data.keys.p256dh,
+        "auth": data.keys.auth,
+        "usuario_id": usuario.id,
+    }
+    dialect = session.get_bind().dialect.name
+    if dialect == "postgresql":
+        sentencia = postgresql_insert(SuscripcionPush).values(**valores)
+    elif dialect == "sqlite":
+        sentencia = sqlite_insert(SuscripcionPush).values(**valores)
+    else:
+        raise RuntimeError(f"Base de datos no compatible para notificaciones: {dialect}")
+    session.execute(
+        sentencia.on_conflict_do_update(
+            index_elements=[SuscripcionPush.endpoint],
+            set_={
+                "p256dh": data.keys.p256dh,
+                "auth": data.keys.auth,
+                "usuario_id": usuario.id,
+            },
+        )
+    )
+    session.commit()
+    return {"registrada": True, "en_segundo_plano": True}
+
+
+@app.delete("/api/notificaciones/push/suscripciones")
+def eliminar_suscripcion_push(
+    data: SuscripcionPushIn,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor", "cajero")),
+):
+    session.query(SuscripcionPush).filter_by(
+        endpoint=data.endpoint,
+        usuario_id=usuario.id,
+    ).delete()
+    session.commit()
+    return {"eliminada": True}
+
+
 @app.post("/api/tienda/pedidos")
 def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
     if (data.notas or "").strip().startswith(SIMULACION_PREFIX):
@@ -498,12 +818,15 @@ def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
 
     detalles = []
     subtotal = Decimal("0")
-    for producto_id, cantidad in cantidades.items():
-        producto = session.get(Producto, producto_id)
-        if not producto or not producto.activo:
-            raise HTTPException(404, "Uno de los productos ya no está disponible")
-        if producto.stock_actual < cantidad:
+    for producto_id, cantidad in sorted(cantidades.items()):
+        if not descontar_existencia(session, producto_id, cantidad):
+            producto = session.get(Producto, producto_id)
+            if not producto or not producto.activo:
+                raise HTTPException(404, "Uno de los productos ya no está disponible")
             raise HTTPException(409, f"Stock insuficiente para {producto.nombre}")
+        producto = session.get(Producto, producto_id)
+        if not producto:
+            raise HTTPException(404, "Uno de los productos ya no está disponible")
         linea = dinero(cantidad * producto.precio_venta)
         subtotal += linea
         detalles.append((producto, cantidad, linea))
@@ -512,15 +835,13 @@ def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
     total = dinero(subtotal + iva)
     email_cliente = data.cliente_email.strip().lower() if data.cliente_email else None
     if email_cliente:
-        cliente = session.query(Cliente).filter_by(email=email_cliente).first()
-        if not cliente:
-            session.add(Cliente(
-                nombre=data.cliente_nombre.strip()[:180],
-                email=email_cliente,
-                telefono=data.cliente_telefono.strip(),
-                direccion=data.direccion.strip() if data.direccion else None,
-            ))
-            registrar_notificacion(session, "registro", "Se registró un nuevo cliente de tienda.")
+        registrar_cliente_tienda(
+            session,
+            correo=email_cliente,
+            nombre=data.cliente_nombre.strip(),
+            telefono=data.cliente_telefono.strip(),
+            direccion=data.direccion.strip() if data.direccion else None,
+        )
 
     pedido = Pedido(
         folio=f"P-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}",
@@ -540,7 +861,6 @@ def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
     if not administrador:
         raise HTTPException(503, "No hay un usuario administrador para registrar el movimiento")
     for producto, cantidad, linea in detalles:
-        producto.stock_actual -= cantidad
         pedido.detalles.append(DetallePedido(producto_id=producto.id, cantidad=cantidad, precio_unitario=producto.precio_venta, subtotal=linea))
         session.add(MovimientoInventario(
             producto_id=producto.id,
@@ -614,7 +934,7 @@ def cambiar_estado_pedido(
             for detalle in pedido.detalles:
                 producto = session.get(Producto, detalle.producto_id)
                 if producto:
-                    producto.stock_actual += detalle.cantidad
+                    devolver_existencia(session, producto, detalle.cantidad)
                     session.add(MovimientoInventario(
                         producto_id=producto.id,
                         tipo="devolucion",
@@ -676,6 +996,15 @@ def reporte_compras_simuladas(
 
 @app.post("/api/auth/login")
 def login(form: OAuth2PasswordRequestForm = Depends(), session: Session = Depends(db)):
+    if os.getenv("RAILWAY_PROJECT_ID") and (
+        not os.getenv("ADMIN_EMAIL")
+        or not os.getenv("ADMIN_PASSWORD")
+        or settings.jwt_secret_key == "cambia-esta-clave"
+    ):
+        raise HTTPException(
+            503,
+            "Configura ADMIN_EMAIL, ADMIN_PASSWORD y JWT_SECRET_KEY en Railway antes de iniciar sesión",
+        )
     usuario = session.query(Usuario).filter_by(email=form.username).first()
     if not usuario or not pwd_context.verify(form.password, usuario.password_hash):
         raise HTTPException(401, "Correo o contraseña incorrectos")
@@ -870,7 +1199,11 @@ def crear_venta(data: VentaIn, session: Session = Depends(db), usuario: Usuario 
     session.add(venta)
     session.flush()
     for producto, cantidad, linea in detalles:
-        producto.stock_actual -= cantidad
+        if not descontar_existencia(session, producto.id, cantidad):
+            raise HTTPException(
+                409,
+                f"El inventario de {producto.nombre} cambió; actualiza y vuelve a intentar",
+            )
         venta.detalles.append(DetalleVenta(producto_id=producto.id, cantidad=cantidad, precio_unitario=producto.precio_venta, subtotal=linea))
         session.add(MovimientoInventario(producto_id=producto.id, tipo="venta", cantidad=-cantidad, motivo=venta.folio, usuario_id=usuario.id))
     registrar_notificacion(
@@ -896,7 +1229,7 @@ def cancelar_venta(
     for detalle in venta.detalles:
         producto = session.get(Producto, detalle.producto_id)
         if producto:
-            producto.stock_actual += detalle.cantidad
+            devolver_existencia(session, producto, detalle.cantidad)
             session.add(MovimientoInventario(producto_id=producto.id, tipo="devolucion", cantidad=detalle.cantidad, motivo=f"Cancelación {venta.folio}", usuario_id=usuario.id))
     venta.estado = "cancelada"
     registrar_notificacion(

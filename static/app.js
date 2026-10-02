@@ -1,4 +1,4 @@
-﻿const state = { token: localStorage.getItem('pos_token'), user: null, cart: [], config: null };
+const state = { token: localStorage.getItem('pos_token'), user: null, cart: [], config: null, pushEnabled: false };
 const $ = (s) => document.querySelector(s);
 const money = (n) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n || 0));
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -67,8 +67,8 @@ $('#login-form').addEventListener('submit', async (e) => {
       body,
     });
 
-    if (!response.ok) throw new Error('Credenciales incorrectas');
     const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || 'Credenciales incorrectas');
     state.token = data.access_token;
     localStorage.setItem('pos_token', state.token);
     await init();
@@ -95,21 +95,50 @@ $('#enable-notifications').addEventListener('click', async () => {
       updateNotificationButton();
       return;
     }
-    await navigator.serviceWorker.ready;
+    const registration = await navigator.serviceWorker.ready;
+    const config = await api('/api/notificaciones/push/configuracion');
+    if (config.habilitadas && registration.pushManager) {
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: decodeVapidKey(config.clave_publica),
+        });
+      }
+      await api('/api/notificaciones/push/suscripciones', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(subscription),
+      });
+      state.pushEnabled = true;
+    } else {
+      state.pushEnabled = false;
+    }
     updateNotificationButton();
     await pollNotifications();
-    toast('Alertas activadas en este dispositivo. Mantén el POS abierto y tu sesión iniciada.');
+    toast(state.pushEnabled
+      ? 'Alertas activadas en este dispositivo, incluso en segundo plano.'
+      : 'El servidor aún no tiene push configurado; las alertas requieren mantener el POS abierto.');
   } catch (error) {
     console.error('No se pudieron activar las notificaciones del dispositivo.', error);
-    toast('No se pudieron activar las alertas en este navegador.');
+    toast(error.message || 'No se pudieron activar las alertas en este navegador.');
   }
 });
+
+function decodeVapidKey(key) {
+  const padding = '='.repeat((4 - key.length % 4) % 4);
+  const raw = atob((key + padding).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (character) => character.charCodeAt(0));
+}
 
 function updateNotificationButton() {
   const button = $('#enable-notifications');
   if (!button || !('Notification' in window)) return;
-  button.textContent = Notification.permission === 'granted' ? '♧ Alertas activas' : '♧ Activar alertas';
-  button.setAttribute('aria-pressed', String(Notification.permission === 'granted'));
+  button.textContent = state.pushEnabled ? '♧ Push activo' : '♧ Activar alertas';
+  button.title = state.pushEnabled
+    ? 'Este dispositivo recibe avisos aunque el POS esté en segundo plano.'
+    : 'Activa las notificaciones en este dispositivo.';
+  button.setAttribute('aria-pressed', String(state.pushEnabled));
 }
 
 async function startNotifications() {
@@ -123,6 +152,21 @@ async function startNotifications() {
     button.title = 'Las alertas del dispositivo requieren HTTPS y un navegador compatible.';
     button.textContent = 'Alertas no disponibles';
     return;
+  }
+  try {
+    const config = await api('/api/notificaciones/push/configuracion');
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    if (config.habilitadas && registration.pushManager && subscription) {
+      await api('/api/notificaciones/push/suscripciones', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(subscription),
+      });
+      state.pushEnabled = true;
+    }
+  } catch (error) {
+    console.error('No se pudo restaurar la suscripción de notificaciones.', error);
   }
   updateNotificationButton();
   notificationCursorKey = `pos_notification_cursor_${state.user.id}`;
@@ -154,7 +198,7 @@ async function pollNotifications() {
     const events = await api(`/api/notificaciones?despues=${notificationCursor}`);
     for (const event of events) {
       notificationCursor = Math.max(notificationCursor, Number(event.id));
-      if (Notification.permission === 'granted') {
+      if (Notification.permission === 'granted' && !state.pushEnabled) {
         const registration = await navigator.serviceWorker.ready;
         await registration.showNotification('POS Virtual', {
           body: event.mensaje,
