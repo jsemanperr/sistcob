@@ -21,6 +21,7 @@
     <nav class="header-actions" aria-label="Navegación de tienda">
       <a href="#catalogo">Catálogo</a>
       <a href="#beneficios">Cómo comprar</a>
+      <a class="pos-link" href="/dashboard">Dashboard POS</a>
       <button id="open-cart" class="cart-button" type="button" aria-label="Abrir carrito">
         <span aria-hidden="true">▣</span> Carrito <span id="cart-count" class="cart-count">0</span>
       </button>
@@ -66,7 +67,7 @@
   <footer class="store-footer">
     <a class="logo" href="/tienda"><span class="logo-mark" aria-hidden="true">◆</span>{{ tienda_nombre }}</a>
     <span>Gracias por comprar en tu tienda local.</span>
-    <a href="/">Administrar POS</a>
+    <a href="/dashboard">Administrar POS</a>
   </footer>
   <aside id="cart-drawer" class="cart-drawer" aria-labelledby="cart-title" aria-modal="true" role="dialog">
     <div class="drawer-head"><div><span class="eyebrow">TU PEDIDO</span><h2 id="cart-title">Carrito</h2></div><button id="close-cart" class="close" type="button" aria-label="Cerrar carrito">×</button></div>

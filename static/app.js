@@ -12,6 +12,28 @@ let notificationTimer = null;
 let notificationCursorKey = null;
 let notificationCursor = 0;
 let notificationPollRunning = false;
+let pedidosRefreshTimer = null;
+let pedidosRefreshRunning = false;
+let clientesRefreshTimer = null;
+let clientesRefreshRunning = false;
+let activeView = null;
+let clientesOffset = 0;
+let clientesSinCorreoOffset = 0;
+
+async function revisarPersistencia() {
+  try {
+    const response = await fetch('/api/salud');
+    if (!response.ok) throw new Error(`Estado HTTP ${response.status}`);
+    const health = await response.json();
+    if (!health.persistente) {
+      const warning = $('#storage-warning');
+      warning.textContent = 'Aviso de almacenamiento: esta instancia usa SQLite y podría perder datos al reiniciarse. El administrador debe conectar PostgreSQL persistente en Railway.';
+      warning.hidden = false;
+    }
+  } catch (error) {
+    console.error('No se pudo comprobar el almacenamiento del POS.', error);
+  }
+}
 
 async function api(url, options = {}) {
   const headers = { ...(options.headers || {}) };
@@ -20,7 +42,9 @@ async function api(url, options = {}) {
   const response = await fetch(url, { ...options, headers });
   if (!response.ok) {
     const body = await response.json().catch(() => ({ detail: 'Error de servidor' }));
-    throw new Error(body.detail || 'Error de servidor');
+    const error = new Error(body.detail || 'Error de servidor');
+    error.status = response.status;
+    throw error;
   }
 
   const contentType = response.headers.get('content-type') || '';
@@ -43,18 +67,31 @@ async function init() {
     $('#app').classList.remove('hidden');
     $('#user-name').textContent = state.user.nombre;
     $('#user-role').textContent = state.user.rol;
+    if (state.user.rol === 'cajero') {
+      document.querySelector('nav button[data-view="clientes"]').hidden = true;
+    }
     $('#today').textContent = new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
     loadView(state.user.rol === 'cajero' ? 'pos' : 'dashboard');
     startNotifications();
   } catch (e) {
-    localStorage.removeItem('pos_token');
-    state.token = null;
-    location.reload();
+    if (e.status === 401) {
+      localStorage.removeItem('pos_token');
+      state.token = null;
+      $('#login').classList.remove('hidden');
+      $('#app').classList.add('hidden');
+      $('#login-error').textContent = 'La sesión venció. Inicia sesión otra vez.';
+      $('#login-error').hidden = false;
+    } else {
+      $('#login-error').textContent = 'No se pudo conectar con el POS. Tu sesión se conservó; vuelve a intentar.';
+      $('#login-error').hidden = false;
+      console.error('No se pudo iniciar el POS.', e);
+    }
   }
 }
 
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  $('#login-error').hidden = true;
   try {
     const body = new URLSearchParams({
       username: $('#email').value,
@@ -73,7 +110,8 @@ $('#login-form').addEventListener('submit', async (e) => {
     localStorage.setItem('pos_token', state.token);
     await init();
   } catch (e) {
-    toast(e.message);
+    $('#login-error').textContent = e.message;
+    $('#login-error').hidden = false;
   }
 });
 
@@ -224,8 +262,39 @@ document.querySelectorAll('nav button').forEach((b) => {
 });
 
 async function loadView(view) {
+  activeView = view;
+  if (pedidosRefreshTimer) clearInterval(pedidosRefreshTimer);
+  pedidosRefreshTimer = null;
+  if (clientesRefreshTimer) clearInterval(clientesRefreshTimer);
+  clientesRefreshTimer = null;
+  if (view === 'pedidos') {
+    pedidosRefreshTimer = setInterval(async () => {
+      if (activeView !== 'pedidos' || pedidosRefreshRunning) return;
+      pedidosRefreshRunning = true;
+      try {
+        await pedidosWeb();
+      } catch (error) {
+        console.error('No se pudo actualizar la lista de pedidos.', error);
+      } finally {
+        pedidosRefreshRunning = false;
+      }
+    }, 15000);
+  }
+  if (view === 'clientes') {
+    clientesRefreshTimer = setInterval(async () => {
+      if (activeView !== 'clientes' || clientesRefreshRunning) return;
+      clientesRefreshRunning = true;
+      try {
+        await cargarClientes($('#customer-search')?.value.trim() || '');
+      } catch (error) {
+        console.error('No se pudo actualizar el directorio de clientes.', error);
+      } finally {
+        clientesRefreshRunning = false;
+      }
+    }, 30000);
+  }
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-  $('#view-title').textContent = { dashboard: 'Dashboard', pos: 'Punto de venta', caja: 'Caja y corte', productos: 'Productos', inventario: 'Inventario', pedidos: 'Pedidos web', reportes: 'Reportes' }[view];
+  $('#view-title').textContent = { dashboard: 'Dashboard', pos: 'Punto de venta', caja: 'Caja y corte', productos: 'Productos', inventario: 'Inventario', clientes: 'Clientes', pedidos: 'Pedidos web', reportes: 'Reportes' }[view];
 
   try {
     if (view === 'dashboard') await dashboard();
@@ -233,6 +302,11 @@ async function loadView(view) {
     if (view === 'caja') await caja();
     if (view === 'productos') await productos();
     if (view === 'inventario') await inventario();
+    if (view === 'clientes') {
+      clientesOffset = 0;
+      clientesSinCorreoOffset = 0;
+      await cargarClientes();
+    }
     if (view === 'pedidos') await pedidosWeb();
     if (view === 'reportes') await reportes();
   } catch (e) {
@@ -240,15 +314,72 @@ async function loadView(view) {
   }
 }
 
+async function cargarClientes(search = '') {
+  const params = new URLSearchParams({
+    q: search,
+    limite: '100',
+    offset: String(clientesOffset),
+    offset_sin_correo: String(clientesSinCorreoOffset),
+  });
+  const data = await api(`/api/clientes?${params}`);
+  $('#view').innerHTML = `
+    <div class="section-title"><div><h2>Directorio de compradores</h2><span class="muted">${Number(data.total).toLocaleString('es-MX')} perfiles guardados en la base de datos</span></div></div>
+    <div class="toolbar"><input id="customer-search" type="search" placeholder="Buscar por nombre, correo o teléfono" value="${escapeHtml(search)}" aria-label="Buscar compradores"></div>
+    <div class="card"><table><thead><tr><th>Comprador</th><th>Correo</th><th>Teléfono</th><th>Dirección</th><th>Datos de perfil</th><th>Pedidos</th><th>Última compra</th></tr></thead>
+    <tbody>${data.clientes.map((cliente) => `
+      <tr><td><b>${escapeHtml(cliente.nombre)}</b>${cliente.es_prueba ? '<br><small class="cyan">Perfil de prueba</small>' : ''}</td>
+      <td>${escapeHtml(cliente.email || '—')}</td><td>${escapeHtml(cliente.telefono || '—')}</td>
+      <td>${escapeHtml(cliente.direccion || '—')}</td><td><details><summary>Ver perfil</summary><small>RFC: ${escapeHtml(cliente.rfc || '—')}<br>CURP: ${escapeHtml(cliente.curp || '—')}<br>Nacimiento: ${cliente.fecha_nacimiento ? new Date(`${cliente.fecha_nacimiento}T00:00:00`).toLocaleDateString('es-MX') : '—'}</small></details></td>
+      <td>${Number(cliente.compras).toLocaleString('es-MX')} · ${money(cliente.total_compras)}</td>
+      <td>${cliente.ultima_compra ? new Date(cliente.ultima_compra).toLocaleString('es-MX') : 'Sin compras todavía'}</td></tr>
+    `).join('') || '<tr><td colspan="7" class="empty">No hay compradores con esos datos.</td></tr>'}</tbody></table></div>
+    ${data.total_sin_correo ? `
+      <div class="section-title"><div><h2>Compradores que no compartieron correo</h2><span class="muted">${data.total_sin_correo} registros</span></div></div>
+      <div class="card"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th>Pedidos</th><th>Total</th><th>Última compra</th></tr></thead><tbody>
+      ${data.compradores_sin_correo.map((cliente) => `<tr><td>${escapeHtml(cliente.nombre)}</td><td>${escapeHtml(cliente.telefono || '—')}</td><td>${escapeHtml(cliente.direccion || '—')}</td><td>${cliente.compras}</td><td>${money(cliente.total_compras)}</td><td>${new Date(cliente.ultima_compra).toLocaleString('es-MX')}</td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="section-title"><span class="muted">Mostrando ${Math.min(data.offset_sin_correo + 1, data.total_sin_correo)}–${Math.min(data.offset_sin_correo + data.compradores_sin_correo.length, data.total_sin_correo)} de ${data.total_sin_correo}</span><div class="toolbar"><button class="secondary" id="no-email-prev" ${data.offset_sin_correo <= 0 ? 'disabled' : ''}>Anterior</button><button class="secondary" id="no-email-next" ${data.offset_sin_correo + data.limite >= data.total_sin_correo ? 'disabled' : ''}>Siguiente</button></div></div>` : ''}
+    <div class="section-title"><span class="muted">Mostrando ${Math.min(data.offset + 1, data.total)}–${Math.min(data.offset + data.clientes.length, data.total)} de ${data.total}</span><div class="toolbar"><button class="secondary" id="clients-prev" ${data.offset <= 0 ? 'disabled' : ''}>Anterior</button><button class="secondary" id="clients-next" ${data.offset + data.limite >= data.total ? 'disabled' : ''}>Siguiente</button></div></div>
+    <p class="muted">Los datos de contacto e historial se guardan en la base del POS. Los perfiles Faker están marcados como prueba. RFC, CURP y fecha de nacimiento solo aparecen si ya están cargados en el perfil.</p>`;
+  let searchTimer;
+  $('#customer-search').addEventListener('input', (event) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      clientesOffset = 0;
+      clientesSinCorreoOffset = 0;
+      cargarClientes(event.target.value.trim());
+    }, 250);
+  });
+  $('#clients-prev').addEventListener('click', () => {
+    clientesOffset = Math.max(0, data.offset - data.limite);
+    cargarClientes(search);
+  });
+  $('#clients-next').addEventListener('click', () => {
+    clientesOffset = data.offset + data.limite;
+    cargarClientes(search);
+  });
+  if (data.total_sin_correo) {
+    $('#no-email-prev').addEventListener('click', () => {
+      clientesSinCorreoOffset = Math.max(0, data.offset_sin_correo - data.limite);
+      cargarClientes(search);
+    });
+    $('#no-email-next').addEventListener('click', () => {
+      clientesSinCorreoOffset = data.offset_sin_correo + data.limite;
+      cargarClientes(search);
+    });
+  }
+}
+
 async function pedidosWeb() {
-  const [pedidos, simulacion] = await Promise.all([
+  const [pedidos, simulacion, estadoSimulacion] = await Promise.all([
     api('/api/pedidos'),
     api('/api/reportes/compras-simuladas'),
+    api('/api/simulacion/estado'),
   ]);
   $('#view').innerHTML = `
     <div class="section-title"><div><h2>Pedidos de la tienda pública</h2><span class="muted">Reservas hechas desde /tienda</span></div><a class="secondary" href="/tienda" target="_blank" style="padding:12px;border-radius:10px">Abrir tienda</a></div>
     <div class="grid">
-      <div class="card"><span class="muted">Compras de prueba</span><div class="metric">${simulacion.compras}</div><span class="muted">No afectan caja ni inventario</span></div>
+      <div class="card"><span class="muted">Compras de prueba</span><div class="metric">${simulacion.compras}</div><span class="muted">No afectan caja ni inventario</span><br><small class="${estadoSimulacion.activa ? 'green' : 'muted'}">${estadoSimulacion.activa ? `Simulación activa · cada ${estadoSimulacion.intervalo_segundos} s` : 'Simulación automática inactiva'}</small></div>
       <div class="card"><span class="muted">Total simulado</span><div class="metric cyan">${money(simulacion.total)}</div><span class="muted">Histórico de demostración</span></div>
       <div class="card"><span class="muted">Compras este mes</span><div class="metric">${money(simulacion.total_mes)}</div><span class="muted">Solo registros simulados</span></div>
     </div>
@@ -261,16 +392,17 @@ async function pedidosWeb() {
     </div>
     <div class="section-title"><h2>Pedidos y compras</h2></div>
     <div class="card">
-      <table><thead><tr><th>Folio / Tipo</th><th>Cliente</th><th>Entrega</th><th>Total</th><th>Estado</th><th>Acción</th></tr></thead>
+      <table><thead><tr><th>Folio / Tipo</th><th>Cliente</th><th>Entrega</th><th>Total</th><th>Estado</th><th>Comprobante</th><th>Acción</th></tr></thead>
       <tbody>${pedidos.map((pedido) => `
         <tr>
           <td><b>${escapeHtml(pedido.folio)}</b><br><small class="${pedido.simulado ? 'cyan' : 'muted'}">${pedido.simulado ? 'Compra simulada' : 'Pedido real'} · ${new Date(pedido.fecha).toLocaleString('es-MX')}</small></td>
-          <td>${escapeHtml(pedido.cliente_nombre)}<br><small class="muted">${escapeHtml(pedido.cliente_telefono)}</small></td>
+          <td>${escapeHtml(pedido.cliente_nombre)}<br><small class="muted">${escapeHtml(pedido.cliente_telefono)} · ${escapeHtml(pedido.cliente_email || '')}</small></td>
           <td>${pedido.entrega_tipo === 'entrega' ? escapeHtml(pedido.direccion || '') : 'Recoger en tienda'}</td>
           <td class="cyan">${money(pedido.total)}</td>
           <td>${pedido.estado}</td>
+          <td>${pedido.ticket_url ? `<a href="${escapeHtml(pedido.ticket_url)}" target="_blank" rel="noopener">Abrir ticket</a>` : '—'}</td>
           <td><select onchange="cambiarEstadoPedido(${pedido.id}, this.value)">${['pendiente', 'confirmado', 'en_camino', 'entregado', 'cancelado'].map((estado) => `<option value="${estado}" ${estado === pedido.estado ? 'selected' : ''}>${estado.replace('_', ' ')}</option>`).join('')}</select></td>
-        </tr>`).join('') || '<tr><td colspan="6" class="empty">Todavía no hay pedidos.</td></tr>'}</tbody>
+        </tr>`).join('') || '<tr><td colspan="7" class="empty">Todavía no hay pedidos.</td></tr>'}</tbody>
       </table>
     </div>`;
 }
@@ -1030,8 +1162,10 @@ async function reportes() {
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => {
+    revisarPersistencia();
     if (state.token) init();
   });
 } else {
+  revisarPersistencia();
   if (state.token) init();
 }

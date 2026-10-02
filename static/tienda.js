@@ -219,9 +219,10 @@ function toggleAddress() {
 async function submitOrder(event) {
   event.preventDefault();
   if (store.submitting || !store.cart.length) return;
-  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const checkoutForm = event.currentTarget;
+  const button = checkoutForm.querySelector('button[type="submit"]');
   const originalLabel = button.textContent;
-  const form = new FormData(event.currentTarget);
+  const form = new FormData(checkoutForm);
   const data = Object.fromEntries(form.entries());
   data.items = store.cart.map((item) => ({ producto_id: item.id, cantidad: item.quantity }));
   store.submitting = true;
@@ -239,18 +240,14 @@ async function submitOrder(event) {
         <strong>¡Pedido confirmado!</strong>
         Tu folio es <b>${escapeHtml(order.folio)}</b>. Te contactaremos para coordinar la entrega.
         Total: <b>${money(order.total)}</b>
+        <p><a href="${escapeHtml(order.ticket_url)}" target="_blank" rel="noopener">Abrir comprobante del pedido</a></p>
       </div>
     `;
     store.cart = [];
     persistCart();
     renderCart();
-    event.currentTarget.reset();
+    checkoutForm.reset();
     toggleAddress();
-    setTimeout(() => {
-      $('#checkout-modal').classList.add('hidden');
-      $('#order-result').innerHTML = '';
-      closeCart();
-    }, 6000);
   } catch (error) {
     toast(error.message);
     if (error.status === 409) await loadProducts();
@@ -283,7 +280,10 @@ $('#open-cart').addEventListener('click', openCart);
 $('#close-cart').addEventListener('click', closeCart);
 $('#overlay').addEventListener('click', closeCart);
 $('#checkout').addEventListener('click', () => {
-  if (store.cart.length) $('#checkout-modal').classList.remove('hidden');
+  if (store.cart.length) {
+    $('#order-result').innerHTML = '';
+    $('#checkout-modal').classList.remove('hidden');
+  }
 });
 document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => {
   $('#checkout-modal').classList.add('hidden');

@@ -80,9 +80,12 @@ Si el CSV está en otra carpeta, indica su ruta. Por ejemplo, para importar los
 .\.venv\Scripts\python.exe .\scripts\configurar_demo.py --clientes-csv "C:\datos\datos_personales.csv" --agregar-compras
 ```
 
-La tienda pública se abre en `/tienda`; las compras simuladas y sus métricas
-aparecen en **Pedidos web** dentro del POS. El flujo de compra real al recibir
-sí valida y reserva el inventario.
+El POS privado (inicio de sesión y dashboard) se abre en `/dashboard` (también
+en `/`); la tienda pública se abre en `/tienda`. Dentro del POS, **Clientes** lista los perfiles guardados,
+permite buscar y paginar, y muestra pedidos acumulados. También conserva los
+compradores que no compartieron correo, a partir de los datos de sus pedidos.
+**Pedidos web** muestra cada compra y su comprobante. El flujo de compra real
+valida y reserva el inventario.
 
 El generador local crea los dos archivos Faker con 10,000 filas:
 
@@ -202,6 +205,14 @@ existencias. La primera publicación puede tardar más porque genera e importa
 perfiles sintéticos. Las compras reales desde la tienda quedan registradas en
 la misma base que consulta el POS; la reserva de existencias es atómica para
 que pedidos concurrentes no vendan el mismo stock.
+
+El simulador continuo crea un pedido de demostración cada 90 segundos en
+Railway. Puedes definir `SIMULACION_INTERVALO_SEGUNDOS` entre 10 y 3600, o usar
+`0` para desactivarlo. Los pedidos automáticos no descuentan inventario ni se
+suman a las ventas de caja. Cada pedido tiene un comprobante imprimible en
+`/comprobante/{token}`; la pantalla de pedidos se actualiza cada 15 segundos.
+Para recibir avisos en segundo plano, activa las notificaciones en cada
+navegador o teléfono desde el POS y permite las notificaciones del sitio.
 
 Las dos páginas son independientes y comparten el mismo dominio/base:
 `/` es el login y dashboard POS; `/tienda` es la tienda pública.

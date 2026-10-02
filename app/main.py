@@ -1,9 +1,12 @@
+import asyncio
 import csv
 import base64
+import html
 import io
 import json
 import logging
 import os
+import random as aleatorio
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -24,7 +27,7 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_settings import BaseSettings
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, create_engine, event, func, or_, text, update
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, create_engine, event, func, inspect as sqlalchemy_inspect, or_, text, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 from pywebpush import WebPushException, webpush
 from cryptography.hazmat.primitives import serialization
@@ -44,7 +47,7 @@ class Configuracion(BaseSettings):
     database_url: str = "sqlite:///./pos.db"
     jwt_secret_key: str = "cambia-esta-clave"
     jwt_algorithm: str = "HS256"
-    jwt_expiration_minutes: int = 480
+    jwt_expiration_minutes: int = 43_200
     ticket_logo_url: str = ""
     public_url: str = ""
     admin_email: str = "admin@mitienda.mx"
@@ -192,6 +195,7 @@ class Pedido(Base):
     __tablename__ = "pedidos"
     id: Mapped[int] = mapped_column(primary_key=True)
     folio: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    ticket_token: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True, index=True)
     fecha: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
     cliente_nombre: Mapped[str] = mapped_column(String(140))
     cliente_telefono: Mapped[str] = mapped_column(String(30))
@@ -577,6 +581,111 @@ def exigir_roles(*roles: str):
 
 app = FastAPI(title="POS Virtual México", version="1.0.0")
 app.mount("/static", StaticFiles(directory="static"), name="static")
+_SIMULADOR_COMPRAS: Optional[asyncio.Task] = None
+
+
+def migrar_token_comprobante(database_engine=None) -> None:
+    database_engine = database_engine or engine
+    columnas = {
+        columna["name"]
+        for columna in sqlalchemy_inspect(database_engine).get_columns("pedidos")
+    }
+    if "ticket_token" not in columnas:
+        with database_engine.begin() as conexion:
+            conexion.execute(text("ALTER TABLE pedidos ADD COLUMN ticket_token VARCHAR(64)"))
+    with database_engine.begin() as conexion:
+        conexion.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_pedidos_ticket_token "
+            "ON pedidos (ticket_token)"
+        ))
+    with Session(database_engine) as session, session.begin():
+        for pedido in session.query(Pedido).filter(
+            Pedido.ticket_token.is_(None)
+        ).yield_per(500):
+            pedido.ticket_token = secrets.token_urlsafe(32)
+
+
+def crear_compra_simulada() -> str:
+    with SessionLocal.begin() as session:
+        clientes = session.query(Cliente).filter(Cliente.es_prueba.is_(True)).all()
+        productos = session.query(Producto).filter(
+            Producto.activo.is_(True),
+            Producto.precio_venta > 0,
+        ).all()
+        if not clientes:
+            raise RuntimeError("No hay clientes de prueba disponibles para simular compras.")
+        if not productos:
+            raise RuntimeError("No hay productos activos disponibles para simular compras.")
+
+        lineas = []
+        subtotal = Decimal("0")
+        for _ in range(30):
+            seleccion = aleatorio.sample(productos, min(len(productos), aleatorio.randint(1, 4)))
+            lineas = []
+            for producto in seleccion:
+                cantidad = Decimal(aleatorio.randint(1, 4))
+                importe = dinero(producto.precio_venta * cantidad)
+                lineas.append((producto, cantidad, importe))
+            subtotal = sum((importe for _, _, importe in lineas), Decimal("0"))
+            total = dinero(subtotal * (Decimal("1") + settings.tienda_iva))
+            if Decimal("50") <= total <= Decimal("5000"):
+                break
+        else:
+            raise RuntimeError("No se pudo generar un pedido simulado entre $50 y $5,000 MXN.")
+
+        cliente = aleatorio.choice(clientes)
+        pedido = Pedido(
+            folio=f"SD-{datetime.now():%Y%m%d}-{secrets.token_hex(6).upper()}",
+            ticket_token=secrets.token_urlsafe(32),
+            cliente_nombre=cliente.nombre[:140],
+            cliente_telefono=(cliente.telefono or "5550000000")[:30],
+            cliente_email=cliente.email,
+            entrega_tipo=aleatorio.choice(("entrega", "recoger")),
+            direccion=cliente.direccion[:300] if cliente.direccion else None,
+            notas=f"{SIMULACION_PREFIX} Compra automática de demostración",
+            subtotal=subtotal,
+            iva=dinero(total - subtotal),
+            total=total,
+            metodo_pago="contra_entrega",
+            estado="pendiente",
+        )
+        for producto, cantidad, importe in lineas:
+            pedido.detalles.append(DetallePedido(
+                producto_id=producto.id,
+                cantidad=cantidad,
+                precio_unitario=producto.precio_venta,
+                subtotal=importe,
+            ))
+        session.add(pedido)
+        registrar_notificacion(
+            session,
+            "compra",
+            f"Compra simulada {pedido.folio} · ${total:.2f} MXN.",
+        )
+        return pedido.folio
+
+
+def intervalo_simulacion() -> int:
+    valor = os.getenv("SIMULACION_INTERVALO_SEGUNDOS")
+    if valor is None:
+        return 90 if os.getenv("RAILWAY_PROJECT_ID") else 0
+    try:
+        intervalo = int(valor)
+    except ValueError as error:
+        raise RuntimeError("SIMULACION_INTERVALO_SEGUNDOS debe ser un número entero.") from error
+    if intervalo != 0 and not 10 <= intervalo <= 3600:
+        raise RuntimeError("SIMULACION_INTERVALO_SEGUNDOS debe ser 0 o estar entre 10 y 3600.")
+    return intervalo
+
+
+async def ejecutar_simulador(intervalo: int) -> None:
+    while True:
+        await asyncio.sleep(intervalo)
+        try:
+            folio = crear_compra_simulada()
+            logger.info("Compra simulada registrada: %s", folio)
+        except Exception:
+            logger.exception("Falló la creación de una compra simulada automática.")
 
 
 @app.get("/sw.js", include_in_schema=False)
@@ -593,8 +702,10 @@ def service_worker():
 
 
 @app.on_event("startup")
-def iniciar():
+async def iniciar():
+    global _SIMULADOR_COMPRAS
     Base.metadata.create_all(engine)
+    migrar_token_comprobante()
     asegurar_claves_push()
     en_railway = bool(os.getenv("RAILWAY_PROJECT_ID"))
     if en_railway:
@@ -628,15 +739,37 @@ def iniciar():
         ):
             administrador.password_hash = pwd_context.hash(settings.admin_password)
             session.commit()
+    intervalo = intervalo_simulacion()
+    if intervalo:
+        _SIMULADOR_COMPRAS = asyncio.create_task(ejecutar_simulador(intervalo))
+        logger.info("Simulador automático habilitado: una compra cada %s segundos.", intervalo)
+
+
+@app.on_event("shutdown")
+async def detener_simulador():
+    global _SIMULADOR_COMPRAS
+    if _SIMULADOR_COMPRAS:
+        _SIMULADOR_COMPRAS.cancel()
+        try:
+            await _SIMULADOR_COMPRAS
+        except asyncio.CancelledError:
+            pass
+        _SIMULADOR_COMPRAS = None
 
 
 @app.get("/api/salud", include_in_schema=False)
 def salud(session: Session = Depends(db)):
     session.execute(text("SELECT 1"))
+    persistente = engine.dialect.name == "postgresql"
     return {
         "estado": "ok",
         "persistencia": engine.dialect.name,
-        "persistente": engine.dialect.name == "postgresql",
+        "persistente": persistente,
+        "aviso": None if persistente else (
+            "La base SQLite de esta instancia no garantiza conservar datos "
+            "al reiniciarse. Configura PostgreSQL persistente en Railway."
+        ),
+        "simulacion_intervalo_segundos": intervalo_simulacion(),
     }
 
 
@@ -685,6 +818,7 @@ def asegurar_claves_push() -> None:
 
 
 @app.get("/", response_class=HTMLResponse)
+@app.get("/dashboard", response_class=HTMLResponse)
 def inicio():
     with open("templates/index.html", encoding="utf-8") as archivo:
         return archivo.read()
@@ -851,6 +985,7 @@ def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
 
     pedido = Pedido(
         folio=f"P-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}",
+        ticket_token=secrets.token_urlsafe(32),
         cliente_nombre=data.cliente_nombre.strip(),
         cliente_telefono=data.cliente_telefono.strip(),
         cliente_email=email_cliente,
@@ -883,7 +1018,7 @@ def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
     registrar_notificacion(
         session,
         "compra",
-        f"Compra web nueva {pedido.folio} · ${total:.2f} MXN.",
+        f"Pedido web {pedido.folio}: {pedido.cliente_nombre} · ${total:.2f} MXN.",
     )
     session.commit()
     return {
@@ -892,7 +1027,50 @@ def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
         "estado": pedido.estado,
         "total": pedido.total,
         "entrega_tipo": pedido.entrega_tipo,
+        "ticket_url": f"/comprobante/{pedido.ticket_token}",
     }
+
+
+@app.get("/comprobante/{ticket_token}", response_class=HTMLResponse)
+def comprobante_pedido(ticket_token: str, session: Session = Depends(db)):
+    pedido = session.query(Pedido).filter_by(ticket_token=ticket_token).first()
+    if not pedido:
+        raise HTTPException(404, "Comprobante no encontrado")
+    filas = "".join(
+        "<tr>"
+        f"<td>{html.escape(str(detalle.cantidad))}</td>"
+        f"<td>{html.escape(detalle.producto.nombre)}</td>"
+        f"<td>${detalle.precio_unitario:.2f}</td>"
+        f"<td>${detalle.subtotal:.2f}</td>"
+        "</tr>"
+        for detalle in pedido.detalles
+    )
+    escape = lambda valor: html.escape(str(valor or ""))
+    return HTMLResponse(f"""<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Comprobante {escape(pedido.folio)} | {escape(settings.tienda_nombre)}</title>
+<style>
+body{{font:16px Arial,sans-serif;color:#18201e;max-width:760px;margin:32px auto;padding:24px}}
+h1{{color:#126b54}}.muted{{color:#65736d}}table{{width:100%;border-collapse:collapse;margin:24px 0}}
+th,td{{padding:10px;border-bottom:1px solid #ddd;text-align:left}}.total{{text-align:right;font-size:1.25rem;font-weight:bold}}
+button{{padding:12px 18px;background:#126b54;color:white;border:0;border-radius:8px}}
+@media print{{button{{display:none}}body{{margin:0;padding:12px}}}}
+</style></head><body>
+<h1>{escape(settings.tienda_nombre)}</h1>
+<p class="muted">{escape(settings.tienda_direccion)} · {escape(settings.tienda_telefono)}</p>
+<h2>Comprobante de pedido</h2>
+<p>Folio: <strong>{escape(pedido.folio)}</strong><br>
+Fecha: {pedido.fecha.strftime("%d/%m/%Y %H:%M")} · Estado: {escape(pedido.estado)}</p>
+<h3>Cliente</h3><p>{escape(pedido.cliente_nombre)}<br>{escape(pedido.cliente_telefono)}<br>
+{escape(pedido.cliente_email)}<br>{escape(pedido.direccion)}</p>
+<table><thead><tr><th>Cant.</th><th>Producto</th><th>Precio</th><th>Importe</th></tr></thead>
+<tbody>{filas}</tbody></table>
+<p class="total">Subtotal: ${pedido.subtotal:.2f} MXN<br>IVA: ${pedido.iva:.2f} MXN<br>
+Total: ${pedido.total:.2f} MXN</p>
+<p>Pago: {escape(pedido.metodo_pago)} · {escape(pedido.entrega_tipo)}</p>
+<button onclick="window.print()">Imprimir / Guardar PDF</button>
+</body></html>""")
 
 
 @app.get("/api/pedidos")
@@ -912,12 +1090,119 @@ def listar_pedidos(
         "fecha": pedido.fecha,
         "cliente_nombre": pedido.cliente_nombre,
         "cliente_telefono": pedido.cliente_telefono,
+        "cliente_email": pedido.cliente_email,
         "entrega_tipo": pedido.entrega_tipo,
         "direccion": pedido.direccion,
         "total": pedido.total,
         "estado": pedido.estado,
         "simulado": (pedido.notas or "").startswith(SIMULACION_PREFIX),
+        "ticket_url": f"/comprobante/{pedido.ticket_token}" if pedido.ticket_token else None,
     } for pedido in pedidos]
+
+
+@app.get("/api/clientes")
+def listar_clientes(
+    q: str = "",
+    limite: int = 100,
+    offset: int = 0,
+    offset_sin_correo: int = 0,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    limite = max(1, min(limite, 200))
+    offset = max(0, offset)
+    offset_sin_correo = max(0, offset_sin_correo)
+    busqueda = q.strip()[:100]
+    compras = session.query(
+        Pedido.cliente_email.label("email"),
+        func.count(Pedido.id).label("compras"),
+        func.coalesce(func.sum(Pedido.total), 0).label("total_compras"),
+        func.max(Pedido.fecha).label("ultima_compra"),
+    ).filter(
+        Pedido.cliente_email.is_not(None),
+        Pedido.estado != "cancelado",
+    ).group_by(Pedido.cliente_email).subquery()
+    consulta = session.query(
+        Cliente,
+        func.coalesce(compras.c.compras, 0),
+        func.coalesce(compras.c.total_compras, 0),
+        compras.c.ultima_compra,
+    ).outerjoin(compras, compras.c.email == Cliente.email)
+    if busqueda:
+        patron = f"%{busqueda}%"
+        consulta = consulta.filter(or_(
+            Cliente.nombre.ilike(patron),
+            Cliente.email.ilike(patron),
+            Cliente.telefono.ilike(patron),
+            Cliente.rfc.ilike(patron),
+            Cliente.curp.ilike(patron),
+            Cliente.direccion.ilike(patron),
+        ))
+    total = consulta.count()
+    filas = consulta.order_by(Cliente.nombre.asc()).offset(offset).limit(limite).all()
+
+    compras_sin_correo = session.query(
+        Pedido.cliente_nombre,
+        Pedido.cliente_telefono,
+        Pedido.direccion,
+        func.count(Pedido.id).label("compras"),
+        func.coalesce(func.sum(Pedido.total), 0).label("total_compras"),
+        func.max(Pedido.fecha).label("ultima_compra"),
+    ).filter(
+        Pedido.cliente_email.is_(None),
+        Pedido.estado != "cancelado",
+    )
+    if busqueda:
+        patron = f"%{busqueda}%"
+        compras_sin_correo = compras_sin_correo.filter(or_(
+            Pedido.cliente_nombre.ilike(patron),
+            Pedido.cliente_telefono.ilike(patron),
+            Pedido.direccion.ilike(patron),
+        ))
+    compras_sin_correo = compras_sin_correo.group_by(
+        Pedido.cliente_nombre,
+        Pedido.cliente_telefono,
+        Pedido.direccion,
+    )
+    total_sin_correo = compras_sin_correo.count()
+    compradores_sin_correo = compras_sin_correo.order_by(
+        func.max(Pedido.fecha).desc()
+    ).offset(offset_sin_correo).limit(limite).all()
+    return {
+        "total": total,
+        "limite": limite,
+        "offset": offset,
+        "total_sin_correo": total_sin_correo,
+        "offset_sin_correo": offset_sin_correo,
+        "clientes": [{
+            "id": cliente.id,
+            "nombre": cliente.nombre,
+            "email": cliente.email,
+            "telefono": cliente.telefono,
+            "direccion": cliente.direccion,
+            "rfc": cliente.rfc,
+            "curp": cliente.curp,
+            "fecha_nacimiento": cliente.fecha_nacimiento,
+            "es_prueba": cliente.es_prueba,
+            "compras": cantidad,
+            "total_compras": total_compras,
+            "ultima_compra": ultima_compra,
+        } for cliente, cantidad, total_compras, ultima_compra in filas],
+        "compradores_sin_correo": [{
+            "nombre": nombre,
+            "telefono": telefono,
+            "direccion": direccion,
+            "compras": cantidad,
+            "total_compras": importe,
+            "ultima_compra": ultima,
+        } for nombre, telefono, direccion, cantidad, importe, ultima in compradores_sin_correo],
+    }
+
+
+@app.get("/api/simulacion/estado")
+def estado_simulacion(_: Usuario = Depends(exigir_roles("admin", "supervisor"))):
+    intervalo = intervalo_simulacion()
+    return {"activa": intervalo > 0, "intervalo_segundos": intervalo}
 
 
 @app.patch("/api/pedidos/{pedido_id}/estado")

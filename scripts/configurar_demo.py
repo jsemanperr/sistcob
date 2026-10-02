@@ -24,6 +24,7 @@ from app.main import (
     SIMULACION_PREFIX,
     crear_engine,
     dinero,
+    migrar_token_comprobante,
     settings,
 )
 from scripts.importar_clientes import importar_clientes
@@ -234,6 +235,7 @@ def crear_compras(engine, cantidad: int, semilla: int, agregar: bool) -> int:
             folio = f"SD-{fecha:%Y%m%d}-{secrets.token_hex(3).upper()}"
             pedido = Pedido(
                 folio=folio,
+                ticket_token=secrets.token_urlsafe(32),
                 fecha=fecha,
                 cliente_nombre=comprador.nombre[:140],
                 cliente_telefono=(comprador.telefono or "5550000000")[:30],
@@ -278,6 +280,7 @@ def preparar_demo(
     csv_clientes: Path | None = None,
 ) -> tuple[int, int, int]:
     Base.metadata.create_all(engine)
+    migrar_token_comprobante(engine)
     with Session(engine) as sesion:
         total_clientes = sesion.scalar(
             select(func.count(Cliente.id)).where(Cliente.es_prueba.is_(True))
