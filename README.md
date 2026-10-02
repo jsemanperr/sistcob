@@ -221,11 +221,15 @@ perfiles sintéticos. Las compras reales desde la tienda quedan registradas en
 la misma base que consulta el POS; la reserva de existencias es atómica para
 que pedidos concurrentes no vendan el mismo stock.
 
-El simulador continuo crea un pedido de demostración cada 90 segundos en
-Railway. Puedes definir `SIMULACION_INTERVALO_SEGUNDOS` entre 10 y 3600, o usar
-`0` para desactivarlo. Los pedidos automáticos no descuentan inventario ni se
-suman a las ventas de caja. Cada pedido tiene un comprobante imprimible en
-`/comprobante/{token}`; la pantalla de pedidos se actualiza cada 15 segundos.
+El simulador continuo crea tres pedidos de demostración cada 90 segundos en
+Railway y guarda cada ronda en una transacción. Puedes definir
+`SIMULACION_INTERVALO_SEGUNDOS` entre 10 y 3600, o usar `0` para desactivarlo,
+y configurar de 1 a 10 pedidos por ronda con `SIMULACION_COMPRAS_POR_RONDA`.
+Los pedidos automáticos no descuentan inventario ni se suman a las ventas de
+caja. Las compras reales de varios clientes se procesan independientemente y
+reservan existencias con una actualización atómica para evitar vender el mismo
+stock. Cada pedido tiene un comprobante imprimible en `/comprobante/{token}`;
+la pantalla de pedidos se actualiza cada 15 segundos.
 Para recibir avisos en segundo plano, activa las notificaciones en cada
 navegador o teléfono desde el POS y permite las notificaciones del sitio.
 

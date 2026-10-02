@@ -4,6 +4,7 @@ from io import BytesIO
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi import UploadFile
 from sqlalchemy import create_engine
@@ -132,6 +133,59 @@ class PosApiTests(unittest.TestCase):
                 categoria="Otros",
                 monto=Decimal("0"),
             )
+
+    def test_compras_simuladas_se_crean_en_una_ronda_atomica(self):
+        cliente = main.Cliente(
+            nombre="Cliente para simulación",
+            email="simulacion@example.test",
+            es_prueba=True,
+        )
+        producto = main.Producto(
+            codigo_barras="SIM-001",
+            nombre="Canasta de prueba",
+            precio_compra=Decimal("40.00"),
+            precio_venta=Decimal("100.00"),
+            stock_actual=Decimal("100"),
+            stock_minimo=Decimal("1"),
+            unidad_medida="pieza",
+            activo=True,
+        )
+        self.session.add_all([cliente, producto])
+        self.session.commit()
+        factory = main.sessionmaker(bind=self.engine, autoflush=False, autocommit=False)
+
+        with patch.object(main, "SessionLocal", factory):
+            folios = main.crear_compras_simuladas(3)
+
+        self.assertEqual(len(set(folios)), 3)
+        pedidos = self.session.query(main.Pedido).filter(
+            main.Pedido.folio.in_(folios)
+        ).all()
+        self.assertEqual(len(pedidos), 3)
+        self.assertTrue(all(p.estado == "pendiente" for p in pedidos))
+        self.assertTrue(all(p.notas.startswith(main.SIMULACION_PREFIX) for p in pedidos))
+        self.session.refresh(producto)
+        self.assertEqual(producto.stock_actual, Decimal("100.000"))
+
+    def test_simulador_configura_tres_compras_por_ronda_en_railway(self):
+        with patch.dict(main.os.environ, {"RAILWAY_PROJECT_ID": "test"}, clear=True):
+            self.assertEqual(main.intervalo_simulacion(), 90)
+            self.assertEqual(main.compras_por_ronda(), 3)
+
+        with patch.dict(
+            main.os.environ,
+            {"SIMULACION_COMPRAS_POR_RONDA": "5"},
+            clear=True,
+        ):
+            self.assertEqual(main.compras_por_ronda(), 5)
+
+        with patch.dict(
+            main.os.environ,
+            {"SIMULACION_COMPRAS_POR_RONDA": "11"},
+            clear=True,
+        ):
+            with self.assertRaises(RuntimeError):
+                main.compras_por_ronda()
 
     def test_clientes_con_historial_no_se_eliminan(self):
         cliente = main.Cliente(

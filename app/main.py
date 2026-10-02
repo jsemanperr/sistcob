@@ -686,64 +686,68 @@ def migrar_token_comprobante(database_engine=None) -> None:
             pedido.ticket_token = secrets.token_urlsafe(32)
 
 
-def crear_compra_simulada() -> str:
-    with SessionLocal.begin() as session:
-        clientes = session.query(Cliente).filter(Cliente.es_prueba.is_(True)).all()
-        productos = session.query(Producto).filter(
-            Producto.activo.is_(True),
-            Producto.precio_venta > 0,
-        ).all()
-        if not clientes:
-            raise RuntimeError("No hay clientes de prueba disponibles para simular compras.")
-        if not productos:
-            raise RuntimeError("No hay productos activos disponibles para simular compras.")
+def agregar_compra_simulada(session: Session) -> str:
+    clientes = session.query(Cliente).filter(Cliente.es_prueba.is_(True)).all()
+    productos = session.query(Producto).filter(
+        Producto.activo.is_(True),
+        Producto.precio_venta > 0,
+    ).all()
+    if not clientes:
+        raise RuntimeError("No hay clientes de prueba disponibles para simular compras.")
+    if not productos:
+        raise RuntimeError("No hay productos activos disponibles para simular compras.")
 
+    for _ in range(30):
+        seleccion = aleatorio.sample(productos, min(len(productos), aleatorio.randint(1, 4)))
         lineas = []
-        subtotal = Decimal("0")
-        for _ in range(30):
-            seleccion = aleatorio.sample(productos, min(len(productos), aleatorio.randint(1, 4)))
-            lineas = []
-            for producto in seleccion:
-                cantidad = Decimal(aleatorio.randint(1, 4))
-                importe = dinero(producto.precio_venta * cantidad)
-                lineas.append((producto, cantidad, importe))
-            subtotal = sum((importe for _, _, importe in lineas), Decimal("0"))
-            total = dinero(subtotal * (Decimal("1") + settings.tienda_iva))
-            if Decimal("50") <= total <= Decimal("5000"):
-                break
-        else:
-            raise RuntimeError("No se pudo generar un pedido simulado entre $50 y $5,000 MXN.")
+        for producto in seleccion:
+            cantidad = Decimal(aleatorio.randint(1, 4))
+            importe = dinero(producto.precio_venta * cantidad)
+            lineas.append((producto, cantidad, importe))
+        subtotal = sum((importe for _, _, importe in lineas), Decimal("0"))
+        total = dinero(subtotal * (Decimal("1") + settings.tienda_iva))
+        if Decimal("50") <= total <= Decimal("5000"):
+            break
+    else:
+        raise RuntimeError("No se pudo generar un pedido simulado entre $50 y $5,000 MXN.")
 
-        cliente = aleatorio.choice(clientes)
-        pedido = Pedido(
-            folio=f"SD-{datetime.now():%Y%m%d}-{secrets.token_hex(6).upper()}",
-            ticket_token=secrets.token_urlsafe(32),
-            cliente_nombre=cliente.nombre[:140],
-            cliente_telefono=(cliente.telefono or "5550000000")[:30],
-            cliente_email=cliente.email,
-            entrega_tipo=aleatorio.choice(("entrega", "recoger")),
-            direccion=cliente.direccion[:300] if cliente.direccion else None,
-            notas=f"{SIMULACION_PREFIX} Compra automática de demostración",
-            subtotal=subtotal,
-            iva=dinero(total - subtotal),
-            total=total,
-            metodo_pago="contra_entrega",
-            estado="pendiente",
-        )
-        for producto, cantidad, importe in lineas:
-            pedido.detalles.append(DetallePedido(
-                producto_id=producto.id,
-                cantidad=cantidad,
-                precio_unitario=producto.precio_venta,
-                subtotal=importe,
-            ))
-        session.add(pedido)
-        registrar_notificacion(
-            session,
-            "compra",
-            f"Compra simulada {pedido.folio} · ${total:.2f} MXN.",
-        )
-        return pedido.folio
+    cliente = aleatorio.choice(clientes)
+    pedido = Pedido(
+        folio=f"SD-{datetime.now():%Y%m%d}-{secrets.token_hex(6).upper()}",
+        ticket_token=secrets.token_urlsafe(32),
+        cliente_nombre=cliente.nombre[:140],
+        cliente_telefono=(cliente.telefono or "5550000000")[:30],
+        cliente_email=cliente.email,
+        entrega_tipo=aleatorio.choice(("entrega", "recoger")),
+        direccion=cliente.direccion[:300] if cliente.direccion else None,
+        notas=f"{SIMULACION_PREFIX} Compra automática de demostración",
+        subtotal=subtotal,
+        iva=dinero(total - subtotal),
+        total=total,
+        metodo_pago="contra_entrega",
+        estado="pendiente",
+    )
+    for producto, cantidad, importe in lineas:
+        pedido.detalles.append(DetallePedido(
+            producto_id=producto.id,
+            cantidad=cantidad,
+            precio_unitario=producto.precio_venta,
+            subtotal=importe,
+        ))
+    session.add(pedido)
+    registrar_notificacion(
+        session,
+        "compra",
+        f"Compra simulada {pedido.folio} · ${total:.2f} MXN.",
+    )
+    return pedido.folio
+
+
+def crear_compras_simuladas(cantidad: int) -> list[str]:
+    if not 1 <= cantidad <= 10:
+        raise ValueError("La ronda debe crear entre 1 y 10 compras simuladas.")
+    with SessionLocal.begin() as session:
+        return [agregar_compra_simulada(session) for _ in range(cantidad)]
 
 
 def intervalo_simulacion() -> int:
@@ -759,14 +763,30 @@ def intervalo_simulacion() -> int:
     return intervalo
 
 
+def compras_por_ronda() -> int:
+    valor = os.getenv("SIMULACION_COMPRAS_POR_RONDA")
+    if valor is None:
+        return 3 if os.getenv("RAILWAY_PROJECT_ID") else 1
+    try:
+        cantidad = int(valor)
+    except ValueError as error:
+        raise RuntimeError("SIMULACION_COMPRAS_POR_RONDA debe ser un número entero.") from error
+    if not 1 <= cantidad <= 10:
+        raise RuntimeError("SIMULACION_COMPRAS_POR_RONDA debe estar entre 1 y 10.")
+    return cantidad
+
+
 async def ejecutar_simulador(intervalo: int) -> None:
     while True:
         await asyncio.sleep(intervalo)
         try:
-            folio = crear_compra_simulada()
-            logger.info("Compra simulada registrada: %s", folio)
+            folios = await asyncio.to_thread(
+                crear_compras_simuladas,
+                compras_por_ronda(),
+            )
+            logger.info("Ronda de compras simuladas registrada: %s", ", ".join(folios))
         except Exception:
-            logger.exception("Falló la creación de una compra simulada automática.")
+            logger.exception("Falló la ronda de compras simuladas automáticas.")
 
 
 @app.get("/sw.js", include_in_schema=False)
@@ -851,6 +871,7 @@ def salud(session: Session = Depends(db)):
             "al reiniciarse. Configura PostgreSQL persistente en Railway."
         ),
         "simulacion_intervalo_segundos": intervalo_simulacion(),
+        "simulacion_compras_por_ronda": compras_por_ronda(),
     }
 
 
@@ -1423,7 +1444,11 @@ async def importar_clientes_csv(
 @app.get("/api/simulacion/estado")
 def estado_simulacion(_: Usuario = Depends(exigir_roles("admin", "supervisor"))):
     intervalo = intervalo_simulacion()
-    return {"activa": intervalo > 0, "intervalo_segundos": intervalo}
+    return {
+        "activa": intervalo > 0,
+        "intervalo_segundos": intervalo,
+        "compras_por_ronda": compras_por_ronda(),
+    }
 
 
 @app.patch("/api/pedidos/{pedido_id}/estado")

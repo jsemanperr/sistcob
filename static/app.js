@@ -642,11 +642,15 @@ async function cambiarEstadoPedido(id, estado) {
 }
 
 async function dashboard() {
-  const [data, caja] = await Promise.all([api('/api/reportes/dashboard'), api('/api/cajas/actual')]);
+  const [data, caja, simulacion] = await Promise.all([
+    api('/api/reportes/dashboard'),
+    api('/api/cajas/actual'),
+    api('/api/simulacion/estado'),
+  ]);
   dashboardCharts.forEach((chart) => chart.destroy());
   dashboardCharts = [];
   $('#view').innerHTML = `
-    <div class="section-title dashboard-heading"><div><h2>Resumen de operación</h2><span class="muted">Ventas completadas y gastos capturados · cifras en MXN</span></div><button class="secondary" onclick="loadView('reportes')">Ver reportes</button></div>
+    <div class="section-title dashboard-heading"><div><h2>Resumen de operación</h2><span class="muted">Ventas completadas y gastos capturados · cifras en MXN</span><span class="simulation-status ${simulacion.activa ? 'is-active' : ''}">${simulacion.activa ? `● Simulación activa · ${simulacion.compras_por_ronda} compras cada ${simulacion.intervalo_segundos}s` : '● Simulación pausada'}</span></div><button class="secondary" onclick="loadView('reportes')">Ver reportes</button></div>
     <div class="grid dashboard-kpis">
       <div class="card">
         <span class="muted">Ventas de hoy</span>

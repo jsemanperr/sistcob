@@ -9,8 +9,12 @@ button:active{transform:translateY(0) scale(.98)}
 .hidden{display:none!important}
 .login{min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 50% 0,#12313b,var(--bg) 48%)}
 .login-card{width:min(420px,100%);background:linear-gradient(145deg,#1a2430,#141922);padding:clamp(24px,6vw,40px);border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow)}
-.brand{color:var(--cyan);font-weight:800;font-size:22px;letter-spacing:1px}
+.brand{display:flex;align-items:center;gap:11px;color:var(--cyan);font-weight:800;font-size:22px;letter-spacing:1px}
+.brand-icon{width:42px;height:42px;object-fit:contain;border-radius:12px;box-shadow:0 5px 17px #0004}
+.brand-title{display:block;line-height:1.05}
 .brand span{font-weight:400;color:#fff;font-size:12px}
+.brand-title>span{display:block;font-weight:700;color:var(--muted);font-size:10px;letter-spacing:2.1px;margin-top:5px}
+.simulation-status{display:inline-flex;align-items:center;width:max-content;border:1px solid var(--line);border-radius:999px;padding:6px 10px;color:var(--muted);font-size:11px;font-weight:700}.simulation-status.is-active{color:#a6f2cd;background:#12362f;border-color:#247b60}
 .login-card p{color:var(--muted);margin:10px 0 28px}
 .login-card form{display:grid;gap:12px}
 .login-card small{color:var(--muted);text-align:center;margin-top:10px;line-height:1.5}

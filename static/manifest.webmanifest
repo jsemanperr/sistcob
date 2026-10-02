@@ -1,17 +1,43 @@
 {
-  "name": "POS y Tienda",
-  "short_name": "POS Tienda",
+  "id": "/",
+  "name": "POS Virtual · Punto de venta",
+  "short_name": "POS Virtual",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#0b0e14",
-  "theme_color": "#0b0e14",
-  "description": "Tienda y punto de venta conectado",
+  "theme_color": "#102a36",
+  "description": "Punto de venta, inventario y tienda conectada.",
   "icons": [
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "/static/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }
