@@ -22,6 +22,7 @@ let clientesRefreshRunning = false;
 let activeView = null;
 let clientesOffset = 0;
 let clientesSinCorreoOffset = 0;
+let dashboardCharts = [];
 
 async function revisarPersistencia() {
   try {
@@ -641,29 +642,45 @@ async function cambiarEstadoPedido(id, estado) {
 }
 
 async function dashboard() {
-  const [data, caja] = await Promise.all([api('/api/reportes/resumen'), api('/api/cajas/actual')]);
+  const [data, caja] = await Promise.all([api('/api/reportes/dashboard'), api('/api/cajas/actual')]);
+  dashboardCharts.forEach((chart) => chart.destroy());
+  dashboardCharts = [];
   $('#view').innerHTML = `
-    <div class="grid">
+    <div class="section-title dashboard-heading"><div><h2>Resumen de operación</h2><span class="muted">Ventas completadas y gastos capturados · cifras en MXN</span></div><button class="secondary" onclick="loadView('reportes')">Ver reportes</button></div>
+    <div class="grid dashboard-kpis">
       <div class="card">
         <span class="muted">Ventas de hoy</span>
-        <div class="metric">${data.ventas_hoy}</div>
-        <span class="green">● Operación normal</span>
+        <div class="metric">${data.hoy.ventas}</div>
+        <span class="muted">POS completadas · ${data.hoy.pedidos_web} pedidos web aparte</span>
       </div>
       <div class="card">
-        <span class="muted">Ingresos del día</span>
-        <div class="metric cyan">${money(data.total_hoy)}</div>
-        <span class="muted">IVA incluido</span>
+        <span class="muted">Ingresos de hoy</span>
+        <div class="metric cyan">${money(data.hoy.ingresos)}</div>
+        <span class="muted">Ventas POS completadas</span>
       </div>
       <div class="card">
-        <span class="muted">IVA generado</span>
-        <div class="metric">${money(data.iva_hoy)}</div>
-        <span class="muted">Tasa ${Number(state.config.iva) * 100}%</span>
+        <span class="muted">Gastos de hoy</span>
+        <div class="metric red">${money(data.hoy.gastos)}</div>
+        <span class="muted">Capturados por administración</span>
       </div>
       <div class="card">
-        <span class="muted">Alertas de inventario</span>
-        <div class="metric ${data.bajo_stock ? 'red' : 'green'}">${data.bajo_stock}</div>
-        <span class="muted">Productos bajo mínimo</span>
+        <span class="muted">Neto del mes</span>
+        <div class="metric ${Number(data.mes.neto) >= 0 ? 'green' : 'red'}">${money(data.mes.neto)}</div>
+        <span class="muted">${money(data.mes.ingresos)} ingresos − ${money(data.mes.gastos)} gastos · ${data.mes.pedidos_web} pedidos web aparte</span>
       </div>
+    </div>
+    <div class="grid dashboard-kpis dashboard-secondary-kpis">
+      <div class="card"><span class="muted">Clientes</span><div class="metric">${Number(data.clientes.total).toLocaleString('es-MX')}</div><span class="muted">${Number(data.clientes.con_correo).toLocaleString('es-MX')} correos · ${Number(data.clientes.con_telefono).toLocaleString('es-MX')} teléfonos</span></div>
+      <div class="card"><span class="muted">Productos activos</span><div class="metric">${Number(data.inventario.productos).toLocaleString('es-MX')}</div><span class="muted">${Number(data.inventario.unidades).toLocaleString('es-MX')} unidades en inventario</span></div>
+      <div class="card"><span class="muted">Valor del inventario</span><div class="metric cyan">${money(data.inventario.valor_costo)}</div><span class="muted">Estimado al costo actual registrado</span></div>
+      <div class="card"><span class="muted">Alertas de inventario</span><div class="metric ${data.inventario.bajo_stock ? 'red' : 'green'}">${data.inventario.bajo_stock}</div><span class="muted">Productos bajo mínimo</span></div>
+    </div>
+    <div class="dashboard-charts">
+      <div class="card"><div class="section-title"><h2>Ingresos diarios · 30 días</h2></div><div class="chart-wrap"><canvas id="dashboard-daily-chart"></canvas></div></div>
+      <div class="card"><div class="section-title"><h2>Ingresos y gastos · 6 meses</h2></div><div class="chart-wrap"><canvas id="dashboard-monthly-chart"></canvas></div></div>
+    </div>
+    <div class="dashboard-charts dashboard-detail-charts">
+      <div class="card"><div class="section-title"><h2>Productos más vendidos · 30 días</h2></div><div class="chart-wrap chart-wrap-small"><canvas id="dashboard-products-chart"></canvas></div></div>
       <div class="card">
         <span class="muted">Caja</span>
         <div class="metric ${caja.abierta ? 'green' : 'red'}">${caja.abierta ? 'Abierta' : 'Cerrada'}</div>
@@ -672,30 +689,101 @@ async function dashboard() {
           : '<button class="secondary full" onclick="abrirCaja()">Abrir caja</button>'}
       </div>
     </div>
-    <div class="section-title">
-      <h2>Últimas ventas</h2>
-      <button class="secondary" onclick="loadView('pos')">Nueva venta</button>
+    <div class="dashboard-charts dashboard-tables">
+      <div>
+        <div class="section-title"><h2>Últimas ventas</h2><button class="secondary" onclick="loadView('pos')">Nueva venta</button></div>
+        <div class="card">
+          <table>
+            <thead><tr><th>Folio</th><th>Hora</th><th>Cliente</th><th>Total</th><th>Ticket</th></tr></thead>
+            <tbody>
+              ${data.ultimas_ventas.map(v => `
+                <tr><td>${escapeHtml(v.folio)}</td><td>${escapeHtml(v.hora)}</td><td>${escapeHtml(v.cliente)}</td><td class="cyan">${money(v.total)}</td>
+                  <td><button class="secondary" data-ticket-id="${v.id}" data-ticket-folio="${escapeHtml(v.folio)}">Ver ticket</button></td></tr>
+              `).join('') || `<tr><td colspan="5" class="empty">Aún no hay ventas</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <div class="section-title"><h2>Directorio reciente</h2><button class="secondary" onclick="loadView('clientes')">Ver clientes</button></div>
+        <div class="card">
+          <table>
+            <thead><tr><th>Nombre</th><th>Correo</th><th>Teléfono</th></tr></thead>
+            <tbody>
+              ${data.clientes_recientes.map(c => `<tr><td>${escapeHtml(c.nombre)}</td><td>${escapeHtml(c.correo || '—')}</td><td>${escapeHtml(c.telefono || '—')}</td></tr>`).join('') || `<tr><td colspan="3" class="empty">Sin clientes registrados</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <div class="section-title"><div><h2>Pedidos web recientes</h2><span class="muted">${data.pedidos_pendientes} pedidos pendientes</span></div><button class="secondary" onclick="loadView('pedidos')">Gestionar pedidos</button></div>
+        <div class="card">
+          <table><thead><tr><th>Folio / fecha</th><th>Cliente y contacto</th><th>Estado</th><th>Total solicitado</th></tr></thead>
+            <tbody>${data.pedidos_recientes.map(p => `<tr><td>${escapeHtml(p.folio)}<br><small class="muted">${new Date(p.fecha).toLocaleDateString('es-MX')}</small></td><td>${escapeHtml(p.cliente)}<br><small class="muted">${escapeHtml(p.correo || p.telefono || 'Sin contacto')}</small></td><td>${escapeHtml(p.estado)}</td><td class="cyan">${money(p.total)}</td></tr>`).join('') || `<tr><td colspan="4" class="empty">Sin pedidos web</td></tr>`}</tbody>
+          </table>
+        </div>
+      </div>
     </div>
-    <div class="card">
-      <table>
-        <thead>
-          <tr><th>Folio</th><th>Hora</th><th>Total</th><th>Ticket</th></tr>
-        </thead>
-        <tbody>
-          ${data.ultimas_ventas.map(v => `
-            <tr>
-              <td>${v.folio}</td>
-              <td>${v.hora}</td>
-              <td class="cyan">${money(v.total)}</td>
-              <td><button class="secondary" data-ticket-id="${v.id}" data-ticket-folio="${v.folio}">Ver ticket</button></td>
-            </tr>
-          `).join('') || `<tr><td colspan="4" class="empty">Aún no hay ventas</td></tr>`}
-        </tbody>
-      </table>
+    <div class="dashboard-charts dashboard-tables expense-section">
+      <div>
+        <div class="section-title"><div><h2>Gastos recientes</h2><span class="muted">Registro manual; no se inventan egresos.</span></div></div>
+        <div class="card">
+          <table><thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Método</th><th>Monto</th></tr></thead>
+            <tbody>${data.gastos_recientes.map(g => `<tr><td>${new Date(g.fecha).toLocaleDateString('es-MX')}</td><td>${escapeHtml(g.concepto)}<br><small class="muted">${escapeHtml(g.usuario)}</small></td><td>${escapeHtml(g.categoria)}</td><td>${escapeHtml(g.metodo_pago)}</td><td class="red">${money(g.monto)}</td></tr>`).join('') || `<tr><td colspan="5" class="empty">Aún no hay gastos registrados</td></tr>`}</tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <div class="section-title"><h2>Registrar gasto</h2></div>
+        <form id="expense-form" class="card expense-form">
+          <label>Concepto<input name="concepto" maxlength="180" placeholder="Ej. Compra de bolsas" required></label>
+          <div class="form-grid">
+            <label>Categoría<select name="categoria" required><option value="Insumos">Insumos</option><option value="Servicios">Servicios</option><option value="Renta">Renta</option><option value="Nómina">Nómina</option><option value="Transporte">Transporte</option><option value="Mantenimiento">Mantenimiento</option><option value="Otros">Otros</option></select></label>
+            <label>Monto (MXN)<input name="monto" type="number" min="0.01" max="9999999999.99" step="0.01" placeholder="0.00" required></label>
+          </div>
+          <div class="form-grid">
+            <label>Fecha<input name="fecha" type="date" value="${new Date().toISOString().slice(0, 10)}" required></label>
+            <label>Método de pago<select name="metodo_pago"><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option><option value="otro">Otro</option></select></label>
+          </div>
+          <label>Notas (opcional)<input name="notas" maxlength="500" placeholder="Referencia o detalle"></label>
+          <button type="submit" class="full">Guardar gasto</button>
+        </form>
+      </div>
     </div>
   `;
+  if (typeof Chart === 'function') {
+    const chartOptions = { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#c3cfdb' } } }, scales: { x: { ticks: { color: '#91a0b2' }, grid: { color: '#2a3442' } }, y: { beginAtZero: true, ticks: { color: '#91a0b2', callback: (value) => money(value) }, grid: { color: '#2a3442' } } } };
+    dashboardCharts.push(new Chart($('#dashboard-daily-chart'), {
+      type: 'line',
+      data: { labels: data.dias.map((item) => new Date(`${item.fecha}T12:00:00`).toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })), datasets: [{ label: 'Ingresos MXN', data: data.dias.map((item) => Number(item.ingresos)), borderColor: '#25d8ff', backgroundColor: '#25d8ff24', fill: true, tension: 0.35 }] },
+      options: chartOptions,
+    }));
+    dashboardCharts.push(new Chart($('#dashboard-monthly-chart'), {
+      type: 'bar',
+      data: { labels: data.meses.map((item) => item.mes), datasets: [{ label: 'Ingresos', data: data.meses.map((item) => Number(item.ingresos)), backgroundColor: '#25d8ff' }, { label: 'Gastos registrados', data: data.meses.map((item) => Number(item.gastos)), backgroundColor: '#ff6b6b' }] },
+      options: chartOptions,
+    }));
+    dashboardCharts.push(new Chart($('#dashboard-products-chart'), {
+      type: 'bar',
+      data: { labels: data.productos_top.map((item) => item.nombre), datasets: [{ label: 'Unidades vendidas', data: data.productos_top.map((item) => Number(item.unidades)), backgroundColor: '#32d583' }] },
+      options: { ...chartOptions, indexAxis: 'y', scales: { x: { beginAtZero: true, ticks: { color: '#91a0b2' }, grid: { color: '#2a3442' } }, y: { ticks: { color: '#c3cfdb' }, grid: { color: '#2a3442' } } } },
+    }));
+  }
   document.querySelectorAll('[data-ticket-id]').forEach((button) => {
     button.addEventListener('click', () => verTicket(button.dataset.ticketId, button.dataset.ticketFolio));
+  });
+  $('#expense-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const gasto = Object.fromEntries(form.entries());
+    gasto.monto = Number(gasto.monto);
+    try {
+      await api('/api/gastos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(gasto) });
+      toast('Gasto registrado correctamente');
+      await dashboard();
+    } catch (error) {
+      toast(error.message);
+    }
   });
 }
 

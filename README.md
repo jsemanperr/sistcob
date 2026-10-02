@@ -87,6 +87,16 @@ compradores que no compartieron correo, a partir de los datos de sus pedidos.
 **Pedidos web** muestra cada compra y su comprobante. El flujo de compra real
 valida y reserva el inventario.
 
+El dashboard privado incluye ventas e ingresos diarios y mensuales, pedidos web
+activos, gastos capturados, balance neto POS (ingresos menos gastos registrados),
+inventario, contactos recientes, productos más vendidos y gráficas de 30 días y
+seis meses. Los importes solicitados en pedidos web se muestran por separado y
+no se cuentan como ingreso POS. Los gastos se registran desde el formulario del
+dashboard y quedan asociados al usuario que los capturó; solo administración y
+supervisión pueden consultarlos o registrarlos. El sistema no inventa egresos
+ni asocia automáticamente un cliente a una venta POS que no tenga esa relación
+guardada.
+
 El generador local crea los dos archivos Faker con 10,000 filas:
 
 ```powershell
@@ -319,6 +329,13 @@ registros importados se marcan como prueba. La herramienta de línea de comandos
 filas. El borrado de clientes con historial de pedidos se rechaza para
 conservar el registro de compras. La ruta `/api/clientes` del dashboard mantiene
 la autenticación normal por sesión; nunca insertes `POS_API_KEY` en el navegador.
+
+El panel usa `GET /api/reportes/dashboard` para sus métricas y gráficas. Los
+gastos se consultan en `GET /api/gastos` (filtros opcionales `desde`, `hasta` y
+`limite`) y se registran en `POST /api/gastos`. Estas rutas requieren sesión
+autenticada con rol de administración o supervisión. En Railway, conecta una
+PostgreSQL persistente antes de registrar gastos o datos que deban sobrevivir a
+reinicios; SQLite efímero puede perder el historial.
 
 Configura `POS_API_KEY` en Railway y localmente en `.env` con una clave aleatoria.
 En PowerShell puedes generarla sin instalar herramientas adicionales:

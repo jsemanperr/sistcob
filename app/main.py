@@ -219,6 +219,19 @@ class MovimientoInventario(Base):
     producto: Mapped[Producto] = relationship()
 
 
+class Gasto(Base):
+    __tablename__ = "gastos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    concepto: Mapped[str] = mapped_column(String(180))
+    categoria: Mapped[str] = mapped_column(String(80), index=True)
+    monto: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    metodo_pago: Mapped[str] = mapped_column(String(30), default="efectivo")
+    fecha: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    notas: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    usuario: Mapped[Usuario] = relationship()
+
+
 class Pedido(Base):
     __tablename__ = "pedidos"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -323,6 +336,15 @@ class MovimientoIn(BaseModel):
     tipo: str = "entrada"
     cantidad: Decimal = Field(gt=0)
     motivo: str = Field(min_length=3, max_length=250)
+
+
+class GastoIn(BaseModel):
+    concepto: str = Field(min_length=2, max_length=180)
+    categoria: str = Field(min_length=2, max_length=80)
+    monto: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    metodo_pago: str = Field(default="efectivo", min_length=2, max_length=30)
+    fecha: date = Field(default_factory=date.today)
+    notas: Optional[str] = Field(default=None, max_length=500)
 
 
 class ItemPedido(BaseModel):
@@ -1868,6 +1890,259 @@ def resumen(session: Session = Depends(db), _: Usuario = Depends(exigir_roles("a
     hoy = datetime.now(timezone.utc).date()
     ventas = session.query(Venta).filter(func.date(Venta.fecha) == hoy, Venta.estado == "completada").all()
     return {"ventas_hoy": len(ventas), "total_hoy": sum((v.total for v in ventas), Decimal("0")), "iva_hoy": sum((v.iva for v in ventas), Decimal("0")), "bajo_stock": session.query(Producto).filter(Producto.activo.is_(True), Producto.stock_actual < Producto.stock_minimo).count(), "ultimas_ventas": [{"id": v.id, "folio": v.folio, "total": v.total, "hora": v.fecha.strftime("%H:%M")} for v in ventas[-10:]]}
+
+
+@app.get("/api/reportes/dashboard")
+def reporte_dashboard(
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    hoy = datetime.now(timezone.utc).date()
+    inicio_hoy = datetime.combine(hoy, datetime.min.time(), tzinfo=timezone.utc)
+    fin_manana = inicio_hoy + timedelta(days=1)
+    inicio_mes = hoy.replace(day=1)
+    inicio_periodo = date(hoy.year, hoy.month, 1)
+    for _ in range(5):
+        inicio_periodo = (inicio_periodo - timedelta(days=1)).replace(day=1)
+    inicio_periodo_dt = datetime.combine(inicio_periodo, datetime.min.time(), tzinfo=timezone.utc)
+    ventas = session.query(Venta).filter(
+        Venta.estado == "completada",
+        Venta.fecha >= inicio_periodo_dt,
+        Venta.fecha < fin_manana,
+    ).all()
+    pedidos = session.query(Pedido).filter(
+        Pedido.estado != "cancelado",
+        Pedido.fecha >= inicio_periodo_dt,
+        Pedido.fecha < fin_manana,
+    ).all()
+    gastos = session.query(Gasto).filter(
+        Gasto.fecha >= inicio_periodo_dt,
+        Gasto.fecha < fin_manana,
+    ).all()
+
+    inicio_dias = hoy - timedelta(days=29)
+    totales_dia: dict[str, Decimal] = {}
+    for venta in ventas:
+        dia = venta.fecha.date()
+        if dia >= inicio_dias:
+            clave = dia.isoformat()
+            totales_dia[clave] = totales_dia.get(clave, Decimal("0")) + venta.total
+
+    def clave_mes(fecha: datetime) -> str:
+        return fecha.strftime("%Y-%m")
+
+    meses: list[str] = []
+    cursor_mes = inicio_periodo
+    while cursor_mes <= hoy.replace(day=1):
+        meses.append(cursor_mes.strftime("%Y-%m"))
+        siguiente = cursor_mes.replace(day=28) + timedelta(days=4)
+        cursor_mes = siguiente.replace(day=1)
+    ventas_mes: dict[str, Decimal] = {mes: Decimal("0") for mes in meses}
+    gastos_mes: dict[str, Decimal] = {mes: Decimal("0") for mes in meses}
+    for venta in ventas:
+        mes = clave_mes(venta.fecha)
+        if mes in ventas_mes:
+            ventas_mes[mes] += venta.total
+    for gasto in gastos:
+        mes = clave_mes(gasto.fecha)
+        if mes in gastos_mes:
+            gastos_mes[mes] += gasto.monto
+
+    ventas_hoy = [v for v in ventas if v.fecha.date() == hoy]
+    ventas_del_mes = [v for v in ventas if v.fecha.date() >= inicio_mes]
+    gastos_hoy = [g for g in gastos if g.fecha.date() == hoy]
+    gastos_del_mes = [g for g in gastos if g.fecha.date() >= inicio_mes]
+    pedidos_hoy = [p for p in pedidos if p.fecha.date() == hoy]
+    pedidos_del_mes = [p for p in pedidos if p.fecha.date() >= inicio_mes]
+    pedidos_pendientes = sum(1 for p in pedidos if p.estado == "pendiente")
+    productos_top = session.query(
+        Producto.nombre,
+        func.sum(DetalleVenta.cantidad).label("unidades"),
+        func.sum(DetalleVenta.subtotal).label("importe"),
+    ).join(DetalleVenta, DetalleVenta.producto_id == Producto.id).join(
+        Venta, Venta.id == DetalleVenta.venta_id
+    ).filter(
+        Venta.estado == "completada",
+        Venta.fecha >= datetime.combine(inicio_dias, datetime.min.time(), tzinfo=timezone.utc),
+        Venta.fecha < fin_manana,
+    ).group_by(Producto.id, Producto.nombre).order_by(
+        func.sum(DetalleVenta.cantidad).desc()
+    ).limit(5).all()
+
+    ultimas_ventas = sorted(ventas, key=lambda venta: venta.fecha, reverse=True)[:8]
+    clientes_recientes = session.query(Cliente).order_by(Cliente.id.desc()).limit(8).all()
+    productos_activos = session.query(Producto).filter(Producto.activo.is_(True)).all()
+
+    return {
+        "hoy": {
+            "ventas": len(ventas_hoy),
+            "ingresos": sum((v.total for v in ventas_hoy), Decimal("0")),
+            "gastos": sum((g.monto for g in gastos_hoy), Decimal("0")),
+            "pedidos_web": len(pedidos_hoy),
+        },
+        "mes": {
+            "ventas": len(ventas_del_mes),
+            "ingresos": sum((v.total for v in ventas_del_mes), Decimal("0")),
+            "gastos": sum((g.monto for g in gastos_del_mes), Decimal("0")),
+            "pedidos_web": len(pedidos_del_mes),
+            "pedidos_web_solicitado": sum(
+                (p.total for p in pedidos_del_mes), Decimal("0")
+            ),
+            "neto": sum((v.total for v in ventas_del_mes), Decimal("0"))
+            - sum((g.monto for g in gastos_del_mes), Decimal("0")),
+        },
+        "pedidos_pendientes": pedidos_pendientes,
+        "clientes": {
+            "total": session.query(Cliente).count(),
+            "con_correo": session.query(Cliente).filter(
+                Cliente.email.is_not(None), Cliente.email != ""
+            ).count(),
+            "con_telefono": session.query(Cliente).filter(
+                Cliente.telefono.is_not(None), Cliente.telefono != ""
+            ).count(),
+        },
+        "inventario": {
+            "productos": len(productos_activos),
+            "unidades": sum((p.stock_actual for p in productos_activos), Decimal("0")),
+            "bajo_stock": sum(
+                1 for p in productos_activos if p.stock_actual < p.stock_minimo
+            ),
+            "valor_costo": sum(
+                (p.stock_actual * p.precio_compra for p in productos_activos),
+                Decimal("0"),
+            ),
+        },
+        "dias": [
+            {
+                "fecha": (inicio_dias + timedelta(days=offset)).isoformat(),
+                "ingresos": totales_dia.get(
+                    (inicio_dias + timedelta(days=offset)).isoformat(), Decimal("0")
+                ),
+            }
+            for offset in range(30)
+        ],
+        "meses": [
+            {
+                "mes": mes,
+                "ingresos": ventas_mes[mes],
+                "gastos": gastos_mes[mes],
+            }
+            for mes in meses
+        ],
+        "productos_top": [
+            {"nombre": nombre, "unidades": unidades, "importe": importe}
+            for nombre, unidades, importe in productos_top
+        ],
+        "ultimas_ventas": [
+            {
+                "id": v.id,
+                "folio": v.folio,
+                "total": v.total,
+                "hora": v.fecha.strftime("%H:%M"),
+                "cliente": "No vinculado",
+            }
+            for v in ultimas_ventas
+        ],
+        "pedidos_recientes": [
+            {
+                "folio": p.folio,
+                "fecha": p.fecha,
+                "cliente": p.cliente_nombre,
+                "correo": p.cliente_email,
+                "telefono": p.cliente_telefono,
+                "total": p.total,
+                "estado": p.estado,
+            }
+            for p in session.query(Pedido).order_by(Pedido.fecha.desc()).limit(8).all()
+        ],
+        "clientes_recientes": [
+            {"nombre": c.nombre, "correo": c.email, "telefono": c.telefono}
+            for c in clientes_recientes
+        ],
+        "gastos_recientes": [
+            {
+                "id": g.id,
+                "concepto": g.concepto,
+                "categoria": g.categoria,
+                "monto": g.monto,
+                "fecha": g.fecha,
+                "metodo_pago": g.metodo_pago,
+                "usuario": g.usuario.nombre if g.usuario else "—",
+            }
+            for g in session.query(Gasto).order_by(Gasto.fecha.desc()).limit(8).all()
+        ],
+    }
+
+
+@app.get("/api/gastos")
+def listar_gastos(
+    desde: Optional[date] = None,
+    hasta: Optional[date] = None,
+    limite: int = 100,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    if desde and hasta and desde > hasta:
+        raise HTTPException(400, "La fecha inicial no puede ser posterior a la final")
+    consulta = session.query(Gasto)
+    if desde:
+        consulta = consulta.filter(
+            Gasto.fecha >= datetime.combine(desde, datetime.min.time(), tzinfo=timezone.utc)
+        )
+    if hasta:
+        consulta = consulta.filter(
+            Gasto.fecha < datetime.combine(hasta + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+        )
+    return [
+        {
+            "id": g.id,
+            "concepto": g.concepto,
+            "categoria": g.categoria,
+            "monto": g.monto,
+            "fecha": g.fecha,
+            "metodo_pago": g.metodo_pago,
+            "notas": g.notas,
+            "usuario": g.usuario.nombre if g.usuario else "—",
+        }
+        for g in consulta.order_by(Gasto.fecha.desc()).limit(min(max(limite, 1), 200)).all()
+    ]
+
+
+@app.post("/api/gastos", status_code=201)
+def registrar_gasto(
+    data: GastoIn,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    concepto = data.concepto.strip()
+    categoria = data.categoria.strip()
+    metodo_pago = data.metodo_pago.strip()
+    if len(concepto) < 2 or len(categoria) < 2 or len(metodo_pago) < 2:
+        raise HTTPException(422, "Concepto, categoría y método de pago son obligatorios")
+    gasto = Gasto(
+        concepto=concepto,
+        categoria=categoria,
+        monto=data.monto,
+        metodo_pago=metodo_pago,
+        fecha=datetime.combine(data.fecha, datetime.min.time(), tzinfo=timezone.utc),
+        notas=data.notas.strip() if data.notas else None,
+        usuario_id=usuario.id,
+    )
+    session.add(gasto)
+    registrar_notificacion(
+        session,
+        "gasto",
+        f"Gasto registrado · {gasto.concepto} · ${gasto.monto}.",
+    )
+    session.commit()
+    session.refresh(gasto)
+    return {
+        "id": gasto.id,
+        "concepto": gasto.concepto,
+        "categoria": gasto.categoria,
+        "monto": gasto.monto,
+        "fecha": gasto.fecha,
+    }
 
 
 @app.get("/api/reportes/inventario.csv")

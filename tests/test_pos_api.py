@@ -73,6 +73,66 @@ class PosApiTests(unittest.TestCase):
         self.session.refresh(self.producto)
         self.assertEqual(self.producto.stock_actual, Decimal("8.000"))
 
+    def test_dashboard_suma_ventas_gastos_y_muestra_directorio(self):
+        self.session.add(
+            main.Cliente(
+                nombre="Cliente del panel",
+                email="panel@example.test",
+                telefono="5551234567",
+            )
+        )
+        self.session.add(
+            main.Pedido(
+                folio="P-PANEL-001",
+                cliente_nombre="Cliente pedido web",
+                cliente_telefono="5557654321",
+                cliente_email="pedido@example.test",
+                subtotal=Decimal("20.00"),
+                iva=Decimal("3.20"),
+                total=Decimal("23.20"),
+                estado="pendiente",
+            )
+        )
+        self.session.commit()
+        main.api_venta(
+            main.VentaIn(
+                items=[{"producto_id": self.producto.id, "cantidad": 2}],
+                metodo_pago="efectivo",
+                efectivo_recibido=Decimal("25"),
+            ),
+            self.session,
+            True,
+        )
+        gasto = main.GastoIn(
+            concepto="Compra de insumos",
+            categoria="Insumos",
+            monto=Decimal("7.50"),
+            fecha=main.date.today(),
+        )
+        main.registrar_gasto(gasto, self.session, self.admin)
+
+        dashboard = main.reporte_dashboard(self.session, self.admin)
+
+        self.assertEqual(dashboard["hoy"]["ventas"], 1)
+        self.assertEqual(dashboard["hoy"]["ingresos"], Decimal("23.20"))
+        self.assertEqual(dashboard["mes"]["gastos"], Decimal("7.50"))
+        self.assertEqual(dashboard["mes"]["neto"], Decimal("15.70"))
+        self.assertEqual(dashboard["hoy"]["pedidos_web"], 1)
+        self.assertEqual(dashboard["pedidos_pendientes"], 1)
+        self.assertEqual(dashboard["pedidos_recientes"][0]["correo"], "pedido@example.test")
+        self.assertEqual(dashboard["clientes"]["con_correo"], 1)
+        self.assertEqual(dashboard["clientes_recientes"][0]["correo"], "panel@example.test")
+        self.assertEqual(dashboard["ultimas_ventas"][0]["cliente"], "No vinculado")
+        self.assertEqual(main.listar_gastos(None, None, 100, self.session, self.admin)[0]["concepto"], "Compra de insumos")
+
+    def test_gasto_rechaza_montos_no_positivos(self):
+        with self.assertRaises(ValueError):
+            main.GastoIn(
+                concepto="Gasto inválido",
+                categoria="Otros",
+                monto=Decimal("0"),
+            )
+
     def test_clientes_con_historial_no_se_eliminan(self):
         cliente = main.Cliente(
             nombre="Cliente historial",
