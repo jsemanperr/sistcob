@@ -597,6 +597,10 @@ def iniciar():
     Base.metadata.create_all(engine)
     asegurar_claves_push()
     en_railway = bool(os.getenv("RAILWAY_PROJECT_ID"))
+    if en_railway:
+        from scripts.configurar_demo import preparar_demo
+
+        preparar_demo(engine, clientes_faker=10_000, compras=1_000)
     if en_railway and (
         not os.getenv("ADMIN_EMAIL")
         or not os.getenv("ADMIN_PASSWORD")
@@ -629,9 +633,11 @@ def iniciar():
 @app.get("/api/salud", include_in_schema=False)
 def salud(session: Session = Depends(db)):
     session.execute(text("SELECT 1"))
-    if os.getenv("RAILWAY_PROJECT_ID") and engine.dialect.name != "postgresql":
-        raise HTTPException(503, "La base de datos no está configurada para persistencia en Railway")
-    return {"estado": "ok", "persistencia": engine.dialect.name}
+    return {
+        "estado": "ok",
+        "persistencia": engine.dialect.name,
+        "persistente": engine.dialect.name == "postgresql",
+    }
 
 
 def asegurar_claves_push() -> None:

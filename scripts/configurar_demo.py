@@ -269,6 +269,43 @@ def crear_compras(engine, cantidad: int, semilla: int, agregar: bool) -> int:
     return creadas
 
 
+def preparar_demo(
+    engine,
+    clientes_faker: int = 10_000,
+    compras: int = 1_000,
+    semilla: int = 20261002,
+    agregar_compras: bool = False,
+    csv_clientes: Path | None = None,
+) -> tuple[int, int, int]:
+    Base.metadata.create_all(engine)
+    with Session(engine) as sesion:
+        total_clientes = sesion.scalar(
+            select(func.count(Cliente.id)).where(Cliente.es_prueba.is_(True))
+        ) or 0
+    faltan_clientes = max(0, clientes_faker - total_clientes)
+    contexto_temporal = tempfile.TemporaryDirectory() if faltan_clientes else nullcontext(None)
+    with contexto_temporal as directorio_temporal:
+        if faltan_clientes:
+            from scripts.generar_datos_falsos import generar
+
+            carpeta_temporal = Path(directorio_temporal)
+            csv_clientes = carpeta_temporal / "datos_personales.csv"
+            generar(
+                faltan_clientes,
+                csv_clientes,
+                carpeta_temporal / "correos_falsos.txt",
+            )
+        productos_agregados = preparar_productos(engine)
+        clientes_listos = preparar_clientes(engine, csv_clientes)
+        compras_creadas = crear_compras(
+            engine,
+            compras,
+            semilla,
+            agregar_compras,
+        )
+    return productos_agregados, clientes_listos, compras_creadas
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
@@ -331,32 +368,14 @@ def main() -> None:
 
     engine = crear_engine(argumentos.database_url)
     try:
-        Base.metadata.create_all(engine)
-        with Session(engine) as sesion:
-            total_clientes = sesion.scalar(
-                select(func.count(Cliente.id)).where(Cliente.es_prueba.is_(True))
-            ) or 0
-        faltan_clientes = max(0, argumentos.clientes_faker - total_clientes)
-        contexto_temporal = tempfile.TemporaryDirectory() if faltan_clientes else nullcontext(None)
-        with contexto_temporal as directorio_temporal:
-            if faltan_clientes:
-                from scripts.generar_datos_falsos import generar
-
-                carpeta_temporal = Path(directorio_temporal)
-                csv_clientes = carpeta_temporal / "datos_personales.csv"
-                generar(
-                    faltan_clientes,
-                    csv_clientes,
-                    carpeta_temporal / "correos_falsos.txt",
-                )
-            productos_agregados = preparar_productos(engine)
-            clientes_listos = preparar_clientes(engine, csv_clientes)
-            compras_creadas = crear_compras(
-                engine,
-                argumentos.compras,
-                argumentos.semilla,
-                argumentos.agregar_compras,
-            )
+        productos_agregados, clientes_listos, compras_creadas = preparar_demo(
+            engine,
+            clientes_faker=argumentos.clientes_faker,
+            compras=argumentos.compras,
+            semilla=argumentos.semilla,
+            agregar_compras=argumentos.agregar_compras,
+            csv_clientes=csv_clientes,
+        )
         print(
             f"Demo lista: {productos_agregados} productos nuevos; "
             f"{clientes_listos:,} clientes de prueba disponibles; "
