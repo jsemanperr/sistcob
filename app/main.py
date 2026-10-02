@@ -18,7 +18,7 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, create_engine, func, or_
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, create_engine, func, or_
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 try:
     from weasyprint import HTML
@@ -44,8 +44,18 @@ class Configuracion(BaseSettings):
 
 
 settings = Configuracion()
-connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
-engine = create_engine(settings.database_url, connect_args=connect_args)
+
+
+def crear_engine(database_url: str):
+    if database_url.startswith("postgres://"):
+        database_url = "postgresql+psycopg://" + database_url.removeprefix("postgres://")
+    elif database_url.startswith("postgresql://"):
+        database_url = "postgresql+psycopg://" + database_url.removeprefix("postgresql://")
+    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
+    return create_engine(database_url, connect_args=connect_args)
+
+
+engine = crear_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 # PBKDF2 evita la incompatibilidad de passlib/bcrypt que aparece en Python 3.14.
 pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
@@ -65,6 +75,27 @@ class Usuario(Base):
     rol: Mapped[str] = mapped_column(String(20), default="cajero")
     password_hash: Mapped[str] = mapped_column(String(255))
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Cliente(Base):
+    __tablename__ = "clientes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(180))
+    email: Mapped[str] = mapped_column(String(180), unique=True, index=True)
+    direccion: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    telefono: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    rfc: Mapped[Optional[str]] = mapped_column(String(13), nullable=True)
+    curp: Mapped[Optional[str]] = mapped_column(String(18), nullable=True)
+    fecha_nacimiento: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    es_prueba: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class Notificacion(Base):
+    __tablename__ = "notificaciones"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(30), index=True)
+    mensaje: Mapped[str] = mapped_column(String(300))
+    fecha: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
 
 
 class Producto(Base):
@@ -251,6 +282,33 @@ class EstadoPedidoIn(BaseModel):
     estado: str
 
 
+SIMULACION_PREFIX = "[SIMULACION]"
+IMAGENES_CATALOGO = {
+    "abarrotes": (
+        "photo-1542838132-92c53300491e",
+        "photo-1574323347407-f5e1ad6d020b",
+        "photo-1509440159596-0249088772ff",
+    ),
+    "bebidas": (
+        "photo-1544145945-f90425340c7e",
+        "photo-1551024709-8f23befc6f87",
+        "photo-1517701604599-bb29b565090c",
+    ),
+    "limpieza": (
+        "photo-1585421514738-01798e348b17",
+        "photo-1563453392212-326f5e854473",
+    ),
+    "cuidado personal": (
+        "photo-1608248543803-ba4f8c70ae0b",
+        "photo-1556228720-195a672e8a03",
+    ),
+    "mascotas": (
+        "photo-1450778869180-41d0601e046e",
+        "photo-1583337130417-3346a1be7dee",
+    ),
+}
+
+
 class CajaAbrirIn(BaseModel):
     efectivo_inicial: Decimal = Field(default=0, ge=0)
     denominaciones: dict[str, int] = Field(default_factory=dict)
@@ -271,6 +329,21 @@ def db():
 
 def dinero(valor: Decimal) -> Decimal:
     return Decimal(valor).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def registrar_notificacion(session: Session, tipo: str, mensaje: str) -> None:
+    session.add(Notificacion(tipo=tipo, mensaje=mensaje[:300]))
+
+
+def imagen_producto(producto: Producto) -> str:
+    if producto.imagen_url:
+        return producto.imagen_url
+    fotos = IMAGENES_CATALOGO.get(
+        (producto.categoria or "").lower(),
+        IMAGENES_CATALOGO["abarrotes"],
+    )
+    foto = fotos[producto.id % len(fotos)]
+    return f"https://images.unsplash.com/{foto}?auto=format&fit=crop&w=720&q=82"
 
 
 DENOMINACIONES = (1000, 500, 200, 100, 50, 20, 10, 5, 2, 1, 0.50, 0.20, 0.10)
@@ -328,6 +401,19 @@ app = FastAPI(title="POS Virtual México", version="1.0.0")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    with open("static/sw.js", "rb") as archivo:
+        return Response(
+            content=archivo.read(),
+            media_type="application/javascript",
+            headers={
+                "Service-Worker-Allowed": "/",
+                "Cache-Control": "no-cache",
+            },
+        )
+
+
 @app.on_event("startup")
 def iniciar():
     Base.metadata.create_all(engine)
@@ -355,20 +441,52 @@ def catalogo_publico(session: Session = Depends(db)):
         Producto.activo.is_(True),
         Producto.stock_actual > 0,
     ).order_by(Producto.nombre).limit(300).all()
+    return {
+        "iva": settings.tienda_iva,
+        "productos": [{
+            "id": producto.id,
+            "nombre": producto.nombre,
+            "descripcion": producto.descripcion,
+            "categoria": producto.categoria,
+            "precio_venta": producto.precio_venta,
+            "stock_actual": producto.stock_actual,
+            "unidad_medida": producto.unidad_medida,
+            "imagen_url": imagen_producto(producto),
+        } for producto in productos],
+    }
+
+
+@app.get("/api/notificaciones")
+def notificaciones(
+    despues: int = 0,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor", "cajero")),
+):
+    if despues < 0:
+        raise HTTPException(400, "El cursor de notificaciones no es válido")
+    eventos = session.query(Notificacion).filter(
+        Notificacion.id > despues,
+    ).order_by(Notificacion.id.asc()).limit(100).all()
     return [{
-        "id": producto.id,
-        "nombre": producto.nombre,
-        "descripcion": producto.descripcion,
-        "categoria": producto.categoria,
-        "precio_venta": producto.precio_venta,
-        "stock_actual": producto.stock_actual,
-        "unidad_medida": producto.unidad_medida,
-        "imagen_url": producto.imagen_url,
-    } for producto in productos]
+        "id": evento.id,
+        "tipo": evento.tipo,
+        "mensaje": evento.mensaje,
+        "fecha": evento.fecha,
+    } for evento in eventos]
+
+
+@app.get("/api/notificaciones/actual")
+def ultima_notificacion(
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor", "cajero")),
+):
+    return {"id": session.query(func.max(Notificacion.id)).scalar() or 0}
 
 
 @app.post("/api/tienda/pedidos")
 def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
+    if (data.notas or "").strip().startswith(SIMULACION_PREFIX):
+        raise HTTPException(400, "La nota de pedido utiliza un prefijo reservado")
     if data.entrega_tipo not in {"entrega", "recoger"}:
         raise HTTPException(400, "Tipo de entrega inválido")
     if data.entrega_tipo == "entrega" and not data.direccion:
@@ -392,11 +510,23 @@ def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
 
     iva = dinero(subtotal * settings.tienda_iva)
     total = dinero(subtotal + iva)
+    email_cliente = data.cliente_email.strip().lower() if data.cliente_email else None
+    if email_cliente:
+        cliente = session.query(Cliente).filter_by(email=email_cliente).first()
+        if not cliente:
+            session.add(Cliente(
+                nombre=data.cliente_nombre.strip()[:180],
+                email=email_cliente,
+                telefono=data.cliente_telefono.strip(),
+                direccion=data.direccion.strip() if data.direccion else None,
+            ))
+            registrar_notificacion(session, "registro", "Se registró un nuevo cliente de tienda.")
+
     pedido = Pedido(
         folio=f"P-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}",
         cliente_nombre=data.cliente_nombre.strip(),
         cliente_telefono=data.cliente_telefono.strip(),
-        cliente_email=data.cliente_email,
+        cliente_email=email_cliente,
         entrega_tipo=data.entrega_tipo,
         direccion=data.direccion.strip() if data.direccion else None,
         notas=data.notas.strip() if data.notas else None,
@@ -419,6 +549,16 @@ def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
             motivo=pedido.folio,
             usuario_id=administrador.id,
         ))
+    registrar_notificacion(
+        session,
+        "inventario",
+        f"Inventario actualizado por el pedido {pedido.folio}.",
+    )
+    registrar_notificacion(
+        session,
+        "compra",
+        f"Compra web nueva {pedido.folio} · ${total:.2f} MXN.",
+    )
     session.commit()
     return {
         "id": pedido.id,
@@ -450,6 +590,7 @@ def listar_pedidos(
         "direccion": pedido.direccion,
         "total": pedido.total,
         "estado": pedido.estado,
+        "simulado": (pedido.notas or "").startswith(SIMULACION_PREFIX),
     } for pedido in pedidos]
 
 
@@ -469,20 +610,68 @@ def cambiar_estado_pedido(
     if pedido.estado == "cancelado" and data.estado != "cancelado":
         raise HTTPException(409, "Un pedido cancelado no puede reactivarse")
     if data.estado == "cancelado" and pedido.estado != "cancelado":
-        for detalle in pedido.detalles:
-            producto = session.get(Producto, detalle.producto_id)
-            if producto:
-                producto.stock_actual += detalle.cantidad
-                session.add(MovimientoInventario(
-                    producto_id=producto.id,
-                    tipo="devolucion",
-                    cantidad=detalle.cantidad,
-                    motivo=f"Cancelación {pedido.folio}",
-                    usuario_id=usuario.id,
-                ))
+        if not (pedido.notas or "").startswith(SIMULACION_PREFIX):
+            for detalle in pedido.detalles:
+                producto = session.get(Producto, detalle.producto_id)
+                if producto:
+                    producto.stock_actual += detalle.cantidad
+                    session.add(MovimientoInventario(
+                        producto_id=producto.id,
+                        tipo="devolucion",
+                        cantidad=detalle.cantidad,
+                        motivo=f"Cancelación {pedido.folio}",
+                        usuario_id=usuario.id,
+                    ))
+            registrar_notificacion(
+                session,
+                "inventario",
+                f"Existencias devueltas por cancelación del pedido {pedido.folio}.",
+            )
     pedido.estado = data.estado
+    registrar_notificacion(
+        session,
+        "pedido",
+        f"Pedido {pedido.folio}: estado {data.estado.replace('_', ' ')}.",
+    )
     session.commit()
     return {"id": pedido.id, "folio": pedido.folio, "estado": pedido.estado}
+
+
+@app.get("/api/reportes/compras-simuladas")
+def reporte_compras_simuladas(
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    simuladas = session.query(Pedido).filter(
+        Pedido.notas.like(f"{SIMULACION_PREFIX}%"),
+        Pedido.estado != "cancelado",
+    )
+    mes_actual = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    principales = session.query(
+        Pedido.cliente_nombre,
+        Pedido.cliente_email,
+        func.count(Pedido.id),
+        func.coalesce(func.sum(Pedido.total), 0),
+    ).filter(
+        Pedido.notas.like(f"{SIMULACION_PREFIX}%"),
+        Pedido.estado != "cancelado",
+    ).group_by(
+        Pedido.cliente_nombre,
+        Pedido.cliente_email,
+    ).order_by(
+        func.sum(Pedido.total).desc()
+    ).limit(10).all()
+    return {
+        "compras": simuladas.count(),
+        "total": simuladas.with_entities(func.coalesce(func.sum(Pedido.total), 0)).scalar(),
+        "total_mes": simuladas.filter(Pedido.fecha >= mes_actual).with_entities(
+            func.coalesce(func.sum(Pedido.total), 0)
+        ).scalar(),
+        "top_clientes": [
+            {"nombre": nombre, "email": email, "compras": cantidad, "total": total}
+            for nombre, email, cantidad, total in principales
+        ],
+    }
 
 
 @app.post("/api/auth/login")
@@ -531,6 +720,7 @@ def crear_usuario(
         activo=True,
     )
     session.add(usuario)
+    registrar_notificacion(session, "registro", f"Usuario registrado: {usuario.nombre}.")
     session.commit()
     session.refresh(usuario)
     return {"id": usuario.id, "nombre": usuario.nombre, "email": usuario.email, "rol": usuario.rol, "activo": usuario.activo}
@@ -553,6 +743,7 @@ def editar_usuario(
         usuario.password_hash = pwd_context.hash(cambios.pop("password"))
     for clave, valor in cambios.items():
         setattr(usuario, clave, valor.strip() if isinstance(valor, str) else valor)
+    registrar_notificacion(session, "registro", f"Usuario actualizado: {usuario.nombre}.")
     session.commit()
     return {"id": usuario.id, "nombre": usuario.nombre, "email": usuario.email, "rol": usuario.rol, "activo": usuario.activo}
 
@@ -569,6 +760,7 @@ def desactivar_usuario(
     if not usuario:
         raise HTTPException(404, "Usuario no encontrado")
     usuario.activo = False
+    registrar_notificacion(session, "registro", f"Usuario desactivado: {usuario.nombre}.")
     session.commit()
     return {"ok": True}
 
@@ -592,6 +784,7 @@ def crear_producto(data: ProductoIn, session: Session = Depends(db), _: Usuario 
     session.flush()
     if producto.stock_actual:
         session.add(MovimientoInventario(producto_id=producto.id, tipo="entrada", cantidad=producto.stock_actual, motivo="Inventario inicial", usuario_id=_.id))
+    registrar_notificacion(session, "producto", f"Producto registrado: {producto.nombre}.")
     session.commit()
     session.refresh(producto)
     return producto
@@ -610,6 +803,7 @@ def editar_producto(producto_id: int, data: ProductoIn, session: Session = Depen
         raise HTTPException(409, "El código de barras ya existe")
     for clave, valor in data.model_dump().items():
         setattr(producto, clave, valor)
+    registrar_notificacion(session, "producto", f"Producto actualizado: {producto.nombre}.")
     session.commit()
     session.refresh(producto)
     return producto
@@ -621,6 +815,7 @@ def eliminar_producto(producto_id: int, session: Session = Depends(db), _: Usuar
     if not producto:
         raise HTTPException(404, "Producto no encontrado")
     producto.activo = False
+    registrar_notificacion(session, "producto", f"Producto desactivado: {producto.nombre}.")
     session.commit()
     return {"ok": True}
 
@@ -637,6 +832,8 @@ async def importar_productos(archivo: UploadFile = File(...), session: Session =
         producto = Producto(codigo_barras=codigo, nombre=fila.get("nombre", "Sin nombre"), precio_venta=Decimal(fila.get("precio_venta", "0") or "0"), precio_compra=Decimal(fila.get("precio_compra", "0") or "0"), stock_actual=Decimal(fila.get("stock_actual", "0") or "0"), stock_minimo=Decimal(fila.get("stock_minimo", "0") or "0"), categoria=fila.get("categoria"), unidad_medida=fila.get("unidad_medida", "pieza"))
         session.add(producto)
         creados += 1
+    if creados:
+        registrar_notificacion(session, "producto", f"Importación de productos: {creados} registros nuevos.")
     session.commit()
     return {"creados": creados, "filas": len(filas)}
 
@@ -676,6 +873,11 @@ def crear_venta(data: VentaIn, session: Session = Depends(db), usuario: Usuario 
         producto.stock_actual -= cantidad
         venta.detalles.append(DetalleVenta(producto_id=producto.id, cantidad=cantidad, precio_unitario=producto.precio_venta, subtotal=linea))
         session.add(MovimientoInventario(producto_id=producto.id, tipo="venta", cantidad=-cantidad, motivo=venta.folio, usuario_id=usuario.id))
+    registrar_notificacion(
+        session,
+        "venta",
+        f"Venta {venta.folio} · ${total:.2f} MXN · {usuario.nombre}.",
+    )
     session.commit()
     return {"id": venta.id, "folio": venta.folio, "subtotal": subtotal, "iva": iva, "descuento": descuento, "total": total, "cambio": cambio, "metodo_pago": venta.metodo_pago}
 
@@ -697,6 +899,12 @@ def cancelar_venta(
             producto.stock_actual += detalle.cantidad
             session.add(MovimientoInventario(producto_id=producto.id, tipo="devolucion", cantidad=detalle.cantidad, motivo=f"Cancelación {venta.folio}", usuario_id=usuario.id))
     venta.estado = "cancelada"
+    registrar_notificacion(
+        session,
+        "inventario",
+        f"Existencias devueltas por cancelación de venta {venta.folio}.",
+    )
+    registrar_notificacion(session, "venta", f"Venta cancelada: {venta.folio}.")
     session.commit()
     return {"id": venta.id, "folio": venta.folio, "estado": venta.estado}
 
@@ -717,6 +925,11 @@ def abrir_caja(data: CajaAbrirIn, session: Session = Depends(db), usuario: Usuar
         raise HTTPException(400, "El efectivo inicial no coincide con el desglose")
     caja = Caja(usuario_id=usuario.id, efectivo_inicial=contado)
     session.add(caja)
+    registrar_notificacion(
+        session,
+        "caja",
+        f"Caja abierta por {usuario.nombre} · ${contado:.2f} MXN de fondo.",
+    )
     session.commit()
     session.refresh(caja)
     if data.denominaciones:
@@ -756,6 +969,11 @@ def cerrar_caja(caja_id: int, data: CajaCerrarIn, session: Session = Depends(db)
         conteo = ConteoCaja(caja_id=caja.id)
         session.add(conteo)
     conteo.cierre = json.dumps(data.denominaciones) if data.denominaciones else None
+    registrar_notificacion(
+        session,
+        "caja",
+        f"Caja cerrada por {usuario.nombre} · diferencia ${caja.efectivo_final - efectivo_esperado:.2f} MXN.",
+    )
     session.commit()
     return {"id": caja.id, "estado": caja.estado, "efectivo_esperado": dinero(efectivo_esperado), "efectivo_final": caja.efectivo_final, "diferencia": dinero(caja.efectivo_final - efectivo_esperado), "ventas": len(ventas)}
 
@@ -804,6 +1022,11 @@ def mover_inventario(producto_id: int, data: MovimientoIn, session: Session = De
     producto.stock_actual = nuevo_stock
     movimiento = MovimientoInventario(producto_id=producto.id, tipo=data.tipo, cantidad=delta, motivo=data.motivo.strip(), usuario_id=usuario.id)
     session.add(movimiento)
+    registrar_notificacion(
+        session,
+        "inventario",
+        f"{data.tipo.title()} de inventario · {producto.nombre} · stock {nuevo_stock}.",
+    )
     session.commit()
     session.refresh(movimiento)
     return {"id": movimiento.id, "producto_id": producto.id, "stock_anterior": nuevo_stock - delta, "stock_nuevo": nuevo_stock, "cantidad": delta, "tipo": data.tipo, "motivo": movimiento.motivo}

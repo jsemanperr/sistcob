@@ -5,6 +5,8 @@ __pycache__/
 .env
 pos.db
 *.db
+datos_personales.csv
+correos_falsos.txt
 .pytest_cache/
 .mypy_cache/
 .DS_Store

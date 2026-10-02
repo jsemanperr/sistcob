@@ -1,6 +1,17 @@
 ﻿const state = { token: localStorage.getItem('pos_token'), user: null, cart: [], config: null };
 const $ = (s) => document.querySelector(s);
 const money = (n) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n || 0));
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+})[character]);
+let notificationTimer = null;
+let notificationCursorKey = null;
+let notificationCursor = 0;
+let notificationPollRunning = false;
 
 async function api(url, options = {}) {
   const headers = { ...(options.headers || {}) };
@@ -34,6 +45,7 @@ async function init() {
     $('#user-role').textContent = state.user.rol;
     $('#today').textContent = new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
     loadView(state.user.rol === 'cajero' ? 'pos' : 'dashboard');
+    startNotifications();
   } catch (e) {
     localStorage.removeItem('pos_token');
     state.token = null;
@@ -66,9 +78,102 @@ $('#login-form').addEventListener('submit', async (e) => {
 });
 
 $('#logout').onclick = () => {
+  if (notificationTimer) clearInterval(notificationTimer);
   localStorage.removeItem('pos_token');
   location.reload();
 };
+
+$('#enable-notifications').addEventListener('click', async () => {
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !window.isSecureContext) {
+    toast('Las alertas del dispositivo requieren HTTPS y un navegador compatible.');
+    return;
+  }
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      toast('Permite las notificaciones del navegador para recibir alertas.');
+      updateNotificationButton();
+      return;
+    }
+    await navigator.serviceWorker.ready;
+    updateNotificationButton();
+    await pollNotifications();
+    toast('Alertas activadas en este dispositivo. Mantén el POS abierto y tu sesión iniciada.');
+  } catch (error) {
+    console.error('No se pudieron activar las notificaciones del dispositivo.', error);
+    toast('No se pudieron activar las alertas en este navegador.');
+  }
+});
+
+function updateNotificationButton() {
+  const button = $('#enable-notifications');
+  if (!button || !('Notification' in window)) return;
+  button.textContent = Notification.permission === 'granted' ? '♧ Alertas activas' : '♧ Activar alertas';
+  button.setAttribute('aria-pressed', String(Notification.permission === 'granted'));
+}
+
+async function startNotifications() {
+  const button = $('#enable-notifications');
+  if (!button || !['admin', 'supervisor', 'cajero'].includes(state.user?.rol)) {
+    if (button) button.hidden = true;
+    return;
+  }
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !window.isSecureContext) {
+    button.disabled = true;
+    button.title = 'Las alertas del dispositivo requieren HTTPS y un navegador compatible.';
+    button.textContent = 'Alertas no disponibles';
+    return;
+  }
+  updateNotificationButton();
+  notificationCursorKey = `pos_notification_cursor_${state.user.id}`;
+  const savedCursor = localStorage.getItem(notificationCursorKey);
+  if (savedCursor === null) {
+    try {
+      const latest = await api('/api/notificaciones/actual');
+      notificationCursor = Number(latest.id || 0);
+      localStorage.setItem(notificationCursorKey, String(notificationCursor));
+    } catch (error) {
+      console.error('No se pudo iniciar el cursor de notificaciones.', error);
+      return;
+    }
+  } else {
+    notificationCursor = Number(savedCursor) || 0;
+  }
+
+  if (notificationTimer) clearInterval(notificationTimer);
+  notificationTimer = setInterval(pollNotifications, 12000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) pollNotifications();
+  }, { once: true });
+}
+
+async function pollNotifications() {
+  if (!notificationCursorKey || notificationPollRunning || !state.token) return;
+  notificationPollRunning = true;
+  try {
+    const events = await api(`/api/notificaciones?despues=${notificationCursor}`);
+    for (const event of events) {
+      notificationCursor = Math.max(notificationCursor, Number(event.id));
+      if (Notification.permission === 'granted') {
+        const registration = await navigator.serviceWorker.ready;
+        await registration.showNotification('POS Virtual', {
+          body: event.mensaje,
+          icon: '/static/icon.svg',
+          badge: '/static/icon.svg',
+          tag: `pos-event-${event.id}`,
+          data: { url: '/' },
+        });
+      } else if (!document.hidden) {
+        toast(event.mensaje);
+      }
+    }
+    if (events.length) localStorage.setItem(notificationCursorKey, String(notificationCursor));
+  } catch (error) {
+    console.error('No se pudieron consultar las notificaciones del POS.', error);
+  } finally {
+    notificationPollRunning = false;
+  }
+}
 
 document.querySelectorAll('nav button').forEach((b) => {
   b.onclick = () => loadView(b.dataset.view);
@@ -92,16 +197,32 @@ async function loadView(view) {
 }
 
 async function pedidosWeb() {
-  const pedidos = await api('/api/pedidos');
+  const [pedidos, simulacion] = await Promise.all([
+    api('/api/pedidos'),
+    api('/api/reportes/compras-simuladas'),
+  ]);
   $('#view').innerHTML = `
     <div class="section-title"><div><h2>Pedidos de la tienda pública</h2><span class="muted">Reservas hechas desde /tienda</span></div><a class="secondary" href="/tienda" target="_blank" style="padding:12px;border-radius:10px">Abrir tienda</a></div>
+    <div class="grid">
+      <div class="card"><span class="muted">Compras de prueba</span><div class="metric">${simulacion.compras}</div><span class="muted">No afectan caja ni inventario</span></div>
+      <div class="card"><span class="muted">Total simulado</span><div class="metric cyan">${money(simulacion.total)}</div><span class="muted">Histórico de demostración</span></div>
+      <div class="card"><span class="muted">Compras este mes</span><div class="metric">${money(simulacion.total_mes)}</div><span class="muted">Solo registros simulados</span></div>
+    </div>
+    <div class="section-title"><h2>Clientes de prueba con mayor compra</h2></div>
     <div class="card">
-      <table><thead><tr><th>Folio</th><th>Cliente</th><th>Entrega</th><th>Total</th><th>Estado</th><th>Acción</th></tr></thead>
+      <table><thead><tr><th>Cliente de prueba</th><th>Correo</th><th>Compras</th><th>Total</th></tr></thead>
+      <tbody>${simulacion.top_clientes.map((cliente) => `
+        <tr><td>${escapeHtml(cliente.nombre)}</td><td>${escapeHtml(cliente.email || '—')}</td><td>${cliente.compras}</td><td class="cyan">${money(cliente.total)}</td></tr>
+      `).join('') || '<tr><td colspan="4" class="empty">Aún no hay compras simuladas.</td></tr>'}</tbody></table>
+    </div>
+    <div class="section-title"><h2>Pedidos y compras</h2></div>
+    <div class="card">
+      <table><thead><tr><th>Folio / Tipo</th><th>Cliente</th><th>Entrega</th><th>Total</th><th>Estado</th><th>Acción</th></tr></thead>
       <tbody>${pedidos.map((pedido) => `
         <tr>
-          <td><b>${pedido.folio}</b><br><small class="muted">${new Date(pedido.fecha).toLocaleString('es-MX')}</small></td>
-          <td>${pedido.cliente_nombre}<br><small class="muted">${pedido.cliente_telefono}</small></td>
-          <td>${pedido.entrega_tipo === 'entrega' ? pedido.direccion : 'Recoger en tienda'}</td>
+          <td><b>${escapeHtml(pedido.folio)}</b><br><small class="${pedido.simulado ? 'cyan' : 'muted'}">${pedido.simulado ? 'Compra simulada' : 'Pedido real'} · ${new Date(pedido.fecha).toLocaleString('es-MX')}</small></td>
+          <td>${escapeHtml(pedido.cliente_nombre)}<br><small class="muted">${escapeHtml(pedido.cliente_telefono)}</small></td>
+          <td>${pedido.entrega_tipo === 'entrega' ? escapeHtml(pedido.direccion || '') : 'Recoger en tienda'}</td>
           <td class="cyan">${money(pedido.total)}</td>
           <td>${pedido.estado}</td>
           <td><select onchange="cambiarEstadoPedido(${pedido.id}, this.value)">${['pendiente', 'confirmado', 'en_camino', 'entregado', 'cancelado'].map((estado) => `<option value="${estado}" ${estado === pedido.estado ? 'selected' : ''}>${estado.replace('_', ' ')}</option>`).join('')}</select></td>

@@ -3,66 +3,104 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#0b0e14">
+  <meta name="theme-color" content="#101a19">
+  <meta name="description" content="Compra productos de calidad en la tienda de {{ tienda_nombre }}.">
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="icon" href="/static/icon.svg">
-  <title>{{ tienda_nombre }} | Tienda</title>
+  <title>{{ tienda_nombre }} | Tienda en línea</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/tienda.css">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/tienda.css?v=20261002">
 </head>
 <body>
   <header class="store-header">
-    <a class="logo" href="/tienda">◆ {{ tienda_nombre }}</a>
-    <div class="header-actions">
-      <a href="#categorias">Categorías</a>
-      <button id="open-cart" class="cart-button">Carrito <span id="cart-count">0</span></button>
-    </div>
+    <a class="logo" href="/tienda" aria-label="{{ tienda_nombre }}, inicio">
+      <span class="logo-mark" aria-hidden="true">◆</span>{{ tienda_nombre }}
+    </a>
+    <nav class="header-actions" aria-label="Navegación de tienda">
+      <a href="#catalogo">Catálogo</a>
+      <a href="#beneficios">Cómo comprar</a>
+      <button id="open-cart" class="cart-button" type="button" aria-label="Abrir carrito">
+        <span aria-hidden="true">▣</span> Carrito <span id="cart-count" class="cart-count">0</span>
+      </button>
+    </nav>
   </header>
   <main>
+    <div class="demo-banner" role="note">
+      <span aria-hidden="true">✦</span> Tienda de demostración · catálogo y compras de prueba
+    </div>
     <section class="hero">
-      <div>
-        <span class="eyebrow">COMPRA FÁCIL · ENTREGA LOCAL</span>
-        <h1>Todo lo que necesitas,<br><span>sin complicaciones.</span></h1>
-        <p>Compra en línea y paga al recibir. Productos disponibles en tiempo real desde nuestra tienda.</p>
-        <a class="primary" href="#catalogo">Comprar ahora</a>
+      <div class="hero-copy">
+        <span class="eyebrow">TU TIENDA, A UN CLIC</span>
+        <h1>Lo bueno de cada día,<br><span>más cerca de ti.</span></h1>
+        <p>Encuentra tus productos favoritos, arma tu pedido y elige cómo recibirlo. Fácil, rápido y sin complicaciones.</p>
+        <a class="primary hero-cta" href="#catalogo">Explorar productos <span aria-hidden="true">→</span></a>
+        <div class="hero-trust"><span aria-hidden="true">✓</span> Pedido seguro <span aria-hidden="true">·</span> Pago al recibir</div>
       </div>
-      <div class="hero-card"><span>Entrega local</span><strong>Hoy mismo</strong><small>Consulta disponibilidad al finalizar</small></div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+        <div class="art-product art-bag">▧</div><div class="art-product art-fruit">✿</div>
+        <div class="art-product art-box">◈</div>
+        <div class="art-note"><span>Compra local</span><b>Fresca y fácil</b><small>Para tu día a día</small></div>
+        <div class="art-spark spark-one">✦</div><div class="art-spark spark-two">✧</div>
+      </div>
     </section>
-    <section id="categorias" class="categories">
-      <button class="category active" data-category="">Todo</button>
-      <div id="category-list"></div>
+    <section id="beneficios" class="benefits" aria-label="Beneficios de comprar">
+      <article><span class="benefit-icon">⌁</span><div><b>Compra sin filas</b><small>Todo desde tu celular</small></div></article>
+      <article><span class="benefit-icon">⌂</span><div><b>Entrega flexible</b><small>Envío o recoge en tienda</small></div></article>
+      <article><span class="benefit-icon">♡</span><div><b>Pago al recibir</b><small>Tu pedido, a tu manera</small></div></article>
     </section>
-    <section id="catalogo">
-      <div class="section-head"><div><span class="eyebrow">CATÁLOGO</span><h2>Compra tus favoritos</h2></div><input id="store-search" placeholder="Buscar productos..."></div>
-      <div id="products" class="products"><div class="loading">Cargando catálogo...</div></div>
+    <section id="catalogo" class="catalog-section">
+      <div class="section-head">
+        <div><span class="eyebrow">HECHO PARA TI</span><h2>Compra tus favoritos</h2><p>Productos de calidad para todos los días.</p></div>
+        <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="store-search" type="search" placeholder="Buscar productos..." aria-label="Buscar productos"></label>
+      </div>
+      <div id="categories" class="categories" aria-label="Filtrar por categoría">
+        <button class="category active" type="button" data-category="">Todo</button>
+        <div id="category-list"></div>
+      </div>
+      <div id="products" class="products" aria-live="polite"><div class="loading">Cargando catálogo...</div></div>
     </section>
   </main>
-  <aside id="cart-drawer" class="cart-drawer">
-    <div class="drawer-head"><h2>Tu carrito</h2><button id="close-cart" class="close">×</button></div>
+  <footer class="store-footer">
+    <a class="logo" href="/tienda"><span class="logo-mark" aria-hidden="true">◆</span>{{ tienda_nombre }}</a>
+    <span>Gracias por comprar en tu tienda local.</span>
+  </footer>
+  <aside id="cart-drawer" class="cart-drawer" aria-labelledby="cart-title" aria-modal="true" role="dialog">
+    <div class="drawer-head"><div><span class="eyebrow">TU PEDIDO</span><h2 id="cart-title">Carrito</h2></div><button id="close-cart" class="close" type="button" aria-label="Cerrar carrito">×</button></div>
     <div id="cart-lines"></div>
     <div id="cart-summary"></div>
-    <button id="checkout" class="primary wide">Continuar pedido</button>
+    <button id="checkout" class="primary wide" type="button" disabled>Continuar pedido</button>
+    <p class="secure-note">No realizamos cobros en línea. Pagarás al recibir o recoger.</p>
   </aside>
   <div id="overlay"></div>
   <div id="checkout-modal" class="modal hidden">
-    <div class="modal-card">
-      <div class="drawer-head"><h2>Datos de entrega</h2><button class="close" data-close>×</button></div>
-      <p class="hint">Paga al recibir tu pedido. Confirmaremos por teléfono.</p>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
+      <div class="drawer-head"><div><span class="eyebrow">CASI LISTO</span><h2 id="checkout-title">Datos de entrega</h2></div><button class="close" data-close type="button" aria-label="Cerrar formulario">×</button></div>
+      <p class="hint">Confirma tus datos. Te contactaremos para coordinar tu pedido.</p>
       <form id="order-form">
-        <input name="cliente_nombre" required placeholder="Nombre completo">
-        <input name="cliente_telefono" required placeholder="Teléfono">
-        <input name="cliente_email" type="email" placeholder="Correo (opcional)">
-        <select name="entrega_tipo"><option value="entrega">Entrega a domicilio</option><option value="recoger">Recoger en tienda</option></select>
-        <textarea name="direccion" placeholder="Dirección de entrega"></textarea>
-        <textarea name="notas" placeholder="Notas del pedido (opcional)"></textarea>
+        <label for="customer-name">Nombre completo</label>
+        <input id="customer-name" name="cliente_nombre" autocomplete="name" required minlength="2" maxlength="140" placeholder="Ej. Ana López">
+        <label for="customer-phone">Teléfono</label>
+        <input id="customer-phone" name="cliente_telefono" type="tel" autocomplete="tel" inputmode="tel" required minlength="7" maxlength="30" placeholder="55 1234 5678">
+        <label for="customer-email">Correo <span>(opcional)</span></label>
+        <input id="customer-email" name="cliente_email" type="email" autocomplete="email" maxlength="180" placeholder="tu@correo.com">
+        <label for="delivery-type">¿Cómo quieres recibirlo?</label>
+        <select id="delivery-type" name="entrega_tipo">
+          <option value="entrega">Entrega a domicilio</option>
+          <option value="recoger">Recoger en tienda</option>
+        </select>
+        <div id="address-field"><label for="delivery-address">Dirección de entrega</label><textarea id="delivery-address" name="direccion" autocomplete="street-address" maxlength="300" placeholder="Calle, número, colonia y referencias"></textarea></div>
+        <label for="order-notes">Notas <span>(opcional)</span></label>
+        <textarea id="order-notes" name="notas" maxlength="500" placeholder="Indicaciones para preparar tu pedido"></textarea>
         <button class="primary wide" type="submit">Confirmar pedido</button>
       </form>
-      <div id="order-result"></div>
+      <div id="order-result" role="status" aria-live="polite"></div>
     </div>
   </div>
-  <div id="toast"></div>
-  <script src="/static/tienda.js?v=20260917-store"></script>
-  <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/static/sw.js');</script>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/tienda.js?v=20261002"></script>
+  <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' });</script>
 </body>
 </html>
