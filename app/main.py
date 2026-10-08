@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 import qrcode
@@ -1154,6 +1154,12 @@ def comprobante_pedido(ticket_token: str, session: Session = Depends(db)):
         for detalle in pedido.detalles
     )
     escape = lambda valor: html.escape(str(valor or ""))
+    mensaje_whatsapp = "\n".join([
+        f"*Pedido {pedido.folio}*",
+        *(f"{detalle.cantidad} x {detalle.producto.nombre}" for detalle in pedido.detalles),
+        f"Total: ${pedido.total:.2f} MXN",
+    ])
+    enlace_whatsapp = f"https://wa.me/?text={quote(mensaje_whatsapp)}"
     return HTMLResponse(f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1162,8 +1168,11 @@ def comprobante_pedido(ticket_token: str, session: Session = Depends(db)):
 body{{font:16px Arial,sans-serif;color:#18201e;max-width:760px;margin:32px auto;padding:24px}}
 h1{{color:#126b54}}.muted{{color:#65736d}}table{{width:100%;border-collapse:collapse;margin:24px 0}}
 th,td{{padding:10px;border-bottom:1px solid #ddd;text-align:left}}.total{{text-align:right;font-size:1.25rem;font-weight:bold}}
-button{{padding:12px 18px;background:#126b54;color:white;border:0;border-radius:8px}}
-@media print{{button{{display:none}}body{{margin:0;padding:12px}}}}
+.acciones{{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}}
+button,.whatsapp{{padding:12px 18px;border:0;border-radius:8px;font-weight:700;text-decoration:none;display:inline-block}}
+button{{background:#126b54;color:white}}
+.whatsapp{{background:#25d366;color:#0b3d22}}
+@media print{{.acciones{{display:none}}body{{margin:0;padding:12px}}}}
 </style></head><body>
 <h1>{escape(settings.tienda_nombre)}</h1>
 <p class="muted">{escape(settings.tienda_direccion)} · {escape(settings.tienda_telefono)}</p>
@@ -1177,7 +1186,10 @@ Fecha: {pedido.fecha.strftime("%d/%m/%Y %H:%M")} · Estado: {escape(pedido.estad
 <p class="total">Subtotal: ${pedido.subtotal:.2f} MXN<br>IVA: ${pedido.iva:.2f} MXN<br>
 Total: ${pedido.total:.2f} MXN</p>
 <p>Pago: {escape(pedido.metodo_pago)} · {escape(pedido.entrega_tipo)}</p>
+<div class="acciones">
 <button onclick="window.print()">Imprimir / Guardar PDF</button>
+<a class="whatsapp" href="{enlace_whatsapp}" target="_blank" rel="noopener noreferrer">Compartir por WhatsApp</a>
+</div>
 </body></html>""")
 
 
@@ -1854,7 +1866,13 @@ def ticket(venta_id: int, session: Session = Depends(db), _: Usuario = Depends(u
     if not venta:
         raise HTTPException(404, "Venta no encontrada")
     filas = "".join(f"<tr><td>{d.cantidad}</td><td>{d.producto.nombre}</td><td>${d.precio_unitario:.2f}</td><td>${d.subtotal:.2f}</td></tr>" for d in venta.detalles)
-    return f"""<!doctype html><html lang='es'><head><meta charset='utf-8'><style>body{{font-family:Arial;max-width:720px;margin:30px auto;color:#17202a}}h1{{color:#0aa6c7}}table{{width:100%;border-collapse:collapse}}td,th{{padding:8px;border-bottom:1px solid #ddd;text-align:left}}.total{{font-size:22px;font-weight:bold;text-align:right}}.qr{{width:115px}}</style></head><body><h1>{settings.tienda_nombre}</h1><p>{settings.tienda_direccion}<br>{settings.tienda_telefono} · RFC {settings.tienda_rfc}</p><hr><p><b>Folio:</b> {venta.folio}<br><b>Fecha:</b> {venta.fecha.astimezone().strftime('%d/%m/%Y %H:%M')}<br><b>Cajero:</b> {venta.cajero.nombre}</p><table><tr><th>Cant.</th><th>Producto</th><th>Precio</th><th>Subtotal</th></tr>{filas}</table><p>Subtotal: ${venta.subtotal:.2f}<br>IVA ({settings.tienda_iva:.0%}): ${venta.iva:.2f}<br>Descuento: ${venta.descuento:.2f}</p><p class='total'>TOTAL: ${venta.total:.2f}</p><p>Método: {venta.metodo_pago} · Cambio: ${venta.cambio:.2f}</p><p>Verificación digital:</p><img class='qr' src='data:image/svg+xml;base64,{qr_ticket(venta.folio)}' alt='QR de verificación'><p>{venta.folio}</p></body></html>"""
+    mensaje_whatsapp = "\n".join([
+        f"*Ticket {venta.folio}*",
+        *(f"{d.cantidad} x {d.producto.nombre}" for d in venta.detalles),
+        f"Total: ${venta.total:.2f} MXN",
+    ])
+    enlace_whatsapp = f"https://wa.me/?text={quote(mensaje_whatsapp)}"
+    return f"""<!doctype html><html lang='es'><head><meta charset='utf-8'><style>body{{font-family:Arial;max-width:720px;margin:30px auto;color:#17202a}}h1{{color:#0aa6c7}}table{{width:100%;border-collapse:collapse}}td,th{{padding:8px;border-bottom:1px solid #ddd;text-align:left}}.total{{font-size:22px;font-weight:bold;text-align:right}}.qr{{width:115px}}.acciones{{display:flex;gap:10px;margin-top:14px}}.whatsapp{{padding:10px 16px;background:#25d366;color:#0b3d22;border-radius:8px;font-weight:700;text-decoration:none}}@media print{{.acciones{{display:none}}}}</style></head><body><h1>{settings.tienda_nombre}</h1><p>{settings.tienda_direccion}<br>{settings.tienda_telefono} · RFC {settings.tienda_rfc}</p><hr><p><b>Folio:</b> {venta.folio}<br><b>Fecha:</b> {venta.fecha.astimezone().strftime('%d/%m/%Y %H:%M')}<br><b>Cajero:</b> {venta.cajero.nombre}</p><table><tr><th>Cant.</th><th>Producto</th><th>Precio</th><th>Subtotal</th></tr>{filas}</table><p>Subtotal: ${venta.subtotal:.2f}<br>IVA ({settings.tienda_iva:.0%}): ${venta.iva:.2f}<br>Descuento: ${venta.descuento:.2f}</p><p class='total'>TOTAL: ${venta.total:.2f}</p><p>Método: {venta.metodo_pago} · Cambio: ${venta.cambio:.2f}</p><p>Verificación digital:</p><img class='qr' src='data:image/svg+xml;base64,{qr_ticket(venta.folio)}' alt='QR de verificación'><p>{venta.folio}</p><div class="acciones"><a class="whatsapp" href="{enlace_whatsapp}" target="_blank" rel="noopener noreferrer">Compartir por WhatsApp</a></div></body></html>"""
 
 
 @app.get("/api/ventas/{venta_id}/pdf")

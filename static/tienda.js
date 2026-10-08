@@ -230,17 +230,29 @@ async function submitOrder(event) {
   button.textContent = 'Enviando pedido...';
 
   try {
+    const itemsResumen = store.cart.map((item) => `${item.quantity} x ${item.name}`);
     const order = await request('/api/tienda/pedidos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
+    const comprobanteUrl = new URL(order.ticket_url, window.location.origin).href;
+    const mensajeWhatsapp = [
+      `*Pedido ${order.folio}*`,
+      ...itemsResumen,
+      `Total: ${money(order.total)}`,
+      `Comprobante: ${comprobanteUrl}`,
+    ].join('\n');
+    const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(mensajeWhatsapp)}`;
     $('#order-result').innerHTML = `
       <div class="success-box">
         <strong>¡Pedido confirmado!</strong>
         Tu folio es <b>${escapeHtml(order.folio)}</b>. Te contactaremos para coordinar la entrega.
         Total: <b>${money(order.total)}</b>
-        <p><a href="${escapeHtml(order.ticket_url)}" target="_blank" rel="noopener">Abrir comprobante del pedido</a></p>
+        <p class="order-result-actions">
+          <a href="${escapeHtml(order.ticket_url)}" target="_blank" rel="noopener">Abrir comprobante del pedido</a>
+          <a href="${whatsappUrl}" target="_blank" rel="noopener" class="whatsapp-share">Compartir por WhatsApp</a>
+        </p>
       </div>
     `;
     store.cart = [];

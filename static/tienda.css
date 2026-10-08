@@ -162,6 +162,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .hint { color: var(--muted); line-height: 1.55; }
 .success-box { margin-top: 16px; padding: 15px; border: 1px solid #b7ddc5; border-radius: 11px; background: #edf8ef; color: #285b41; line-height: 1.55; }
 .success-box strong { display: block; font-size: 17px; }
+.order-result-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.whatsapp-share { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 8px; background: #25d366; color: #0b3d22; font-weight: 700; text-decoration: none; }
+.whatsapp-share:hover { background: #1ebe59; }
 #toast { position: fixed; z-index: 20; right: 20px; bottom: 20px; display: none; max-width: calc(100% - 40px); padding: 14px 17px; border-radius: 10px; background: #253b32; color: white; box-shadow: var(--shadow); }
 @media (max-width: 940px) {
   .hero { min-height: 460px; grid-template-columns: 1fr .8fr; padding-top: 48px; }
