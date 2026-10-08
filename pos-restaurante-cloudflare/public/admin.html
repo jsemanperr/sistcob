@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101114">
+    <title>Panel · POS Restaurante</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body class="min-h-screen bg-zinc-950 text-zinc-100">
+    <main class="mx-auto max-w-7xl px-4 py-5 sm:px-6">
+      <header class="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p class="text-xs font-bold uppercase tracking-[.24em] text-orange-400">Panel de administración</p>
+          <h1 class="mt-1 text-2xl font-black sm:text-3xl">Hamburguesas <span class="text-orange-400">&</span> Alitas</h1>
+        </div>
+        <div class="flex items-center gap-3">
+          <a href="/" class="rounded-lg border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800">Ir a caja</a>
+          <span id="sessionStatus" class="text-sm text-zinc-400">Sesión cerrada</span>
+          <button id="logoutButton" class="hidden rounded-lg border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800">Salir</button>
+        </div>
+      </header>
+
+      <section id="loginPanel" class="mx-auto max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl">
+        <h2 class="text-xl font-bold">Acceso de administración</h2>
+        <p class="mt-1 text-sm text-zinc-400">Usa las mismas credenciales de la caja.</p>
+        <form id="loginForm" class="mt-5 space-y-4">
+          <label class="block text-sm font-medium">Usuario
+            <input id="username" name="username" autocomplete="username" required maxlength="128" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 outline-none focus:border-orange-400">
+          </label>
+          <label class="block text-sm font-medium">Contraseña
+            <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 outline-none focus:border-orange-400">
+          </label>
+          <button class="w-full rounded-lg bg-orange-500 px-4 py-3 font-black text-zinc-950 hover:bg-orange-400">INICIAR SESIÓN</button>
+        </form>
+      </section>
+
+      <section id="adminPanel" class="hidden">
+        <nav class="mb-6 flex flex-wrap gap-2" id="tabs">
+          <button type="button" data-tab="resumen" class="tab-button">Resumen</button>
+          <button type="button" data-tab="productos" class="tab-button">Productos</button>
+          <button type="button" data-tab="clientes" class="tab-button">Clientes</button>
+          <button type="button" data-tab="ordenes" class="tab-button">Órdenes</button>
+        </nav>
+
+        <!-- RESUMEN -->
+        <section id="tab-resumen" class="tab-panel space-y-6">
+          <div class="grid gap-4 sm:grid-cols-3">
+            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
+              <p class="text-xs font-bold uppercase tracking-wider text-zinc-500">Ventas de hoy</p>
+              <p id="totalHoy" class="mt-2 text-3xl font-black text-orange-400">$0.00</p>
+              <p id="pedidosHoy" class="mt-1 text-sm text-zinc-400">0 pedidos</p>
+            </div>
+            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
+              <p class="text-xs font-bold uppercase tracking-wider text-zinc-500">Ventas del mes</p>
+              <p id="totalMes" class="mt-2 text-3xl font-black text-emerald-400">$0.00</p>
+              <p id="pedidosMes" class="mt-1 text-sm text-zinc-400">0 pedidos</p>
+            </div>
+            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
+              <p class="text-xs font-bold uppercase tracking-wider text-zinc-500">Clientes registrados</p>
+              <p id="totalClientes" class="mt-2 text-3xl font-black text-sky-400">0</p>
+              <p class="mt-1 text-sm text-zinc-400">con al menos una compra</p>
+            </div>
+          </div>
+
+          <div class="grid gap-4 lg:grid-cols-2">
+            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
+              <h3 class="mb-3 font-bold">Ventas de los últimos 7 días</h3>
+              <canvas id="chartDias" height="220"></canvas>
+            </div>
+            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
+              <h3 class="mb-3 font-bold">Ventas por método de pago</h3>
+              <canvas id="chartMetodo" height="220"></canvas>
+            </div>
+            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5 lg:col-span-2">
+              <h3 class="mb-3 font-bold">Top 5 productos más vendidos</h3>
+              <canvas id="chartProductos" height="200"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <!-- PRODUCTOS -->
+        <section id="tab-productos" class="tab-panel hidden space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-lg font-bold">Productos del menú</h2>
+            <button id="newProductButton" class="rounded-lg bg-orange-500 px-4 py-2 font-bold text-zinc-950 hover:bg-orange-400">+ Nuevo producto</button>
+          </div>
+          <div id="productsTable" class="overflow-x-auto rounded-xl border border-zinc-800"></div>
+        </section>
+
+        <!-- CLIENTES -->
+        <section id="tab-clientes" class="tab-panel hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-lg font-bold">Clientes</h2>
+            <input id="clientSearch" type="search" placeholder="Buscar por nombre o teléfono..." class="w-72 max-w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 outline-none focus:border-orange-400">
+          </div>
+          <div id="clientsTable" class="overflow-x-auto rounded-xl border border-zinc-800"></div>
+          <div class="flex items-center justify-between text-sm text-zinc-400">
+            <span id="clientsSummary"></span>
+            <div class="flex gap-2">
+              <button id="clientsPrev" class="rounded-lg border border-zinc-700 px-3 py-1.5 disabled:opacity-40">Anterior</button>
+              <button id="clientsNext" class="rounded-lg border border-zinc-700 px-3 py-1.5 disabled:opacity-40">Siguiente</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ÓRDENES -->
+        <section id="tab-ordenes" class="tab-panel hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-lg font-bold">Órdenes</h2>
+            <select id="orderFilter" class="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2">
+              <option value="">Todos los estados</option>
+              <option value="completado">Completado</option>
+              <option value="pendiente">Pendiente</option>
+              <option value="cancelado">Cancelado</option>
+            </select>
+          </div>
+          <div id="ordersTable" class="overflow-x-auto rounded-xl border border-zinc-800"></div>
+        </section>
+      </section>
+    </main>
+
+    <dialog id="productDialog" class="w-[min(92vw,30rem)] rounded-2xl border border-zinc-700 bg-zinc-900 p-0 text-zinc-100 shadow-2xl">
+      <form id="productForm" class="p-5 space-y-3">
+        <h2 id="productDialogTitle" class="text-xl font-black">Nuevo producto</h2>
+        <input type="hidden" id="productId">
+        <label class="block text-sm">Nombre
+          <input id="productName" required maxlength="100" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+        </label>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block text-sm">Precio (MXN)
+            <input id="productPrice" type="number" step="0.01" min="0" required class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+          </label>
+          <label class="block text-sm">Categoría
+            <input id="productCategory" required maxlength="60" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+          </label>
+        </div>
+        <label class="block text-sm">Modificadores (separados por coma)
+          <input id="productModifiers" maxlength="400" placeholder="Sin jalapeños, Extra pepinillos" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+        </label>
+        <label class="flex items-center gap-2 text-sm">
+          <input id="productActive" type="checkbox" checked class="h-4 w-4 accent-orange-500">
+          Producto activo (visible en el menú)
+        </label>
+        <div class="mt-4 flex gap-3">
+          <button type="button" id="cancelProduct" class="w-1/2 rounded-lg border border-zinc-700 px-4 py-3">Cancelar</button>
+          <button type="submit" class="w-1/2 rounded-lg bg-orange-500 px-4 py-3 font-bold text-zinc-950">Guardar</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" role="status" aria-live="polite" class="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 translate-y-3 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm opacity-0 shadow-xl transition"></div>
+    <script type="module" src="/admin.js"></script>
+  </body>
+</html>

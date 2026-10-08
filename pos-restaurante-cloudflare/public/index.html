@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101114">
+    <title>POS Restaurante</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body class="min-h-screen bg-zinc-950 text-zinc-100">
+    <main class="mx-auto max-w-7xl px-4 py-5 sm:px-6">
+      <header class="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p class="text-xs font-bold uppercase tracking-[.24em] text-orange-400">Caja restaurante</p>
+          <h1 class="mt-1 text-2xl font-black sm:text-3xl">Hamburguesas <span class="text-orange-400">&</span> Alitas</h1>
+        </div>
+        <div class="flex items-center gap-3">
+          <a href="/admin.html" class="rounded-lg border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800">Panel admin</a>
+          <span id="sessionStatus" class="text-sm text-zinc-400">Sesión cerrada</span>
+          <button id="logoutButton" class="hidden rounded-lg border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800">Salir</button>
+        </div>
+      </header>
+
+      <section id="loginPanel" class="mx-auto max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl">
+        <h2 class="text-xl font-bold">Acceso de cajero</h2>
+        <p class="mt-1 text-sm text-zinc-400">Inicia sesión para cobrar y consultar órdenes.</p>
+        <form id="loginForm" class="mt-5 space-y-4">
+          <label class="block text-sm font-medium">Usuario
+            <input id="username" name="username" autocomplete="username" required maxlength="128" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 outline-none focus:border-orange-400">
+          </label>
+          <label class="block text-sm font-medium">Contraseña
+            <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 outline-none focus:border-orange-400">
+          </label>
+          <button class="w-full rounded-lg bg-orange-500 px-4 py-3 font-black text-zinc-950 hover:bg-orange-400">INICIAR SESIÓN</button>
+        </form>
+      </section>
+
+      <section id="posPanel" class="hidden">
+        <div class="mb-5 grid gap-3 md:grid-cols-[1fr_auto]">
+          <label class="sr-only" for="search">Buscar en el menú</label>
+          <input id="search" type="search" placeholder="Buscar hamburguesas, alitas, papas..." class="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 outline-none focus:border-orange-400">
+          <div id="categories" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
+          <section aria-label="Menú">
+            <div id="menu" class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4"></div>
+            <p id="emptyMenu" class="hidden py-12 text-center text-zinc-500">No se encontraron productos.</p>
+          </section>
+
+          <aside class="rounded-2xl border border-zinc-800 bg-zinc-900 p-4 lg:sticky lg:top-4">
+            <div class="flex items-center justify-between">
+              <h2 class="text-lg font-black">Orden actual</h2>
+              <button id="clearCart" class="text-sm text-zinc-400 hover:text-white">Vaciar</button>
+            </div>
+            <div id="cart" class="mt-3 max-h-[32vh] space-y-3 overflow-y-auto border-y border-zinc-800 py-3"></div>
+            <p id="emptyCart" class="py-5 text-center text-sm text-zinc-500">Agrega productos del menú.</p>
+
+            <div class="space-y-1 py-3 text-sm">
+              <div class="flex justify-between text-zinc-400"><span>Subtotal</span><span id="subtotal">$0.00</span></div>
+              <div class="flex justify-between text-zinc-400"><span id="taxLabel">IVA (16%)</span><span id="tax">$0.00</span></div>
+              <div class="flex justify-between border-t border-zinc-700 pt-2 text-lg font-black"><span>Total</span><span id="total" class="text-orange-400">$0.00</span></div>
+            </div>
+
+            <form id="orderForm" class="space-y-3">
+              <label class="block text-sm">Nombre del cliente *
+                <input id="customerName" required maxlength="100" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+              </label>
+              <label class="block text-sm">Teléfono *
+                <input id="customerPhone" type="tel" required maxlength="20" placeholder="+52 55 1234 5678" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+              </label>
+              <div class="grid grid-cols-2 gap-3">
+                <label class="block text-sm">Origen
+                  <select id="origin" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-2.5">
+                    <option>Mostrador</option>
+                    <option>Teléfono</option>
+                    <option>DoorDash</option>
+                    <option>Uber Eats</option>
+                  </select>
+                </label>
+                <label class="block text-sm">Pago
+                  <select id="paymentMethod" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-2.5">
+                    <option>Efectivo</option>
+                    <option>Tarjeta</option>
+                    <option>Transferencia</option>
+                    <option>Plataforma</option>
+                  </select>
+                </label>
+              </div>
+              <button id="checkoutButton" class="w-full rounded-xl bg-emerald-400 px-4 py-3 text-base font-black text-zinc-950 hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-40">COBRAR</button>
+            </form>
+          </aside>
+        </div>
+
+        <section class="mt-8">
+          <h2 class="mb-3 text-lg font-bold">Órdenes recientes</h2>
+          <div id="recentOrders" class="overflow-x-auto rounded-xl border border-zinc-800"></div>
+        </section>
+      </section>
+    </main>
+
+    <dialog id="modifierDialog" class="w-[min(92vw,28rem)] rounded-2xl border border-zinc-700 bg-zinc-900 p-0 text-zinc-100 shadow-2xl">
+      <form method="dialog" id="modifierForm" class="p-5">
+        <h2 id="modifierTitle" class="text-xl font-black">Personaliza tu producto</h2>
+        <p class="mt-1 text-sm text-zinc-400">Selecciona los modificadores que deseas.</p>
+        <div id="modifierOptions" class="mt-4 space-y-2"></div>
+        <div class="mt-5 flex gap-3">
+          <button value="cancel" class="w-1/2 rounded-lg border border-zinc-700 px-4 py-3">Cancelar</button>
+          <button id="addWithModifiers" value="default" class="w-1/2 rounded-lg bg-orange-500 px-4 py-3 font-bold text-zinc-950">Agregar</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="ticketDialog" class="w-[min(94vw,32rem)] rounded-xl border border-zinc-700 bg-zinc-900 p-3 text-zinc-100 shadow-2xl">
+      <section id="ticketPaper" class="ticket-paper mx-auto">
+        <pre id="ticketText" class="ticket-text"></pre>
+      </section>
+      <div class="ticket-actions mx-auto mt-3 flex max-w-[80mm] flex-wrap gap-2">
+        <button id="printTicket" class="flex-1 rounded-lg bg-orange-500 px-3 py-2 font-bold text-zinc-950">Imprimir</button>
+        <a id="whatsappLink" target="_blank" rel="noopener noreferrer" class="flex-1 rounded-lg bg-emerald-500 px-3 py-2 text-center font-bold text-zinc-950">WhatsApp</a>
+        <button id="closeTicket" class="w-full rounded-lg border border-zinc-700 px-3 py-2">Cerrar</button>
+      </div>
+    </dialog>
+
+    <div id="toast" role="status" aria-live="polite" class="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 translate-y-3 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm opacity-0 shadow-xl transition"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

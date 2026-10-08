@@ -1,0 +1,18 @@
+{
+  "name": "pos-restaurante-cloudflare",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler pages dev public",
+    "deploy": "wrangler pages deploy public --project-name pos-restaurante",
+    "db:local": "wrangler d1 migrations apply pos-restaurante-db --local",
+    "db:remote": "wrangler d1 migrations apply pos-restaurante-db --remote"
+  },
+  "devDependencies": {
+    "wrangler": "4.148.0"
+  },
+  "overrides": {
+    "sharp": "0.35.5"
+  }
+}
