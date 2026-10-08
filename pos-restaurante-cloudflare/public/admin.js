@@ -249,6 +249,8 @@ async function loadClientes() {
         <tr>
           <th class="px-4 py-3">Nombre</th>
           <th class="px-4 py-3">Teléfono</th>
+          <th class="px-4 py-3">Correo</th>
+          <th class="px-4 py-3">Dirección</th>
           <th class="px-4 py-3">Pedidos</th>
           <th class="px-4 py-3">Gastado</th>
           <th class="px-4 py-3">Última compra</th>
@@ -261,6 +263,8 @@ async function loadClientes() {
       row.innerHTML = `
         <td class="px-4 py-3 font-semibold">${cliente.nombre}</td>
         <td class="px-4 py-3 text-zinc-400">${cliente.telefono}</td>
+        <td class="px-4 py-3 text-zinc-400">${cliente.correo || "—"}</td>
+        <td class="px-4 py-3 text-zinc-400">${cliente.direccion || "—"}</td>
         <td class="px-4 py-3">${cliente.pedidos_total}</td>
         <td class="px-4 py-3">${money.format(cliente.gastado_total)}</td>
         <td class="px-4 py-3 text-zinc-400">${new Date(cliente.ultima_compra).toLocaleString("es-MX")}</td>`;

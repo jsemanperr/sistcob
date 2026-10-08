@@ -66,8 +66,14 @@ export async function onRequestPost({ request, env }) {
 
   const nombre = typeof body.cliente_nombre === "string" ? body.cliente_nombre.trim() : "";
   const telefono = typeof body.cliente_telefono === "string" ? body.cliente_telefono.trim() : "";
+  const correo = typeof body.cliente_correo === "string" ? body.cliente_correo.trim() : "";
+  const direccion = typeof body.cliente_direccion === "string" ? body.cliente_direccion.trim() : "";
   if (nombre.length < 2 || nombre.length > 100) return invalid("Escribe el nombre del cliente.");
   if (!/^\+?[0-9 ()-]{7,20}$/u.test(telefono)) return invalid("El teléfono no tiene un formato válido.");
+  if (correo && (correo.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(correo))) {
+    return invalid("El correo no tiene un formato válido.");
+  }
+  if (direccion.length > 200) return invalid("La dirección es demasiado larga.");
   if (!ORIGINS.has(body.origen)) return invalid("Selecciona un origen de pedido válido.");
   if (!PAYMENT_METHODS.has(body.metodo_pago)) return invalid("Selecciona un método de pago válido.");
   if (!Array.isArray(body.productos) || body.productos.length < 1 || body.productos.length > 40) {
@@ -147,8 +153,8 @@ export async function onRequestPost({ request, env }) {
       env.DB.prepare(
         `INSERT INTO ordenes (
            id, fecha, enviado_en, subtotal, impuesto, total, cliente_nombre,
-           cliente_telefono, origen, metodo_pago, estado, codigo_recogida
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completado', ?)`,
+           cliente_telefono, cliente_correo, cliente_direccion, origen, metodo_pago, estado, codigo_recogida
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completado', ?)`,
       ).bind(
         id,
         fecha,
@@ -158,6 +164,8 @@ export async function onRequestPost({ request, env }) {
         totalCentavos / 100,
         nombre,
         telefono,
+        correo || null,
+        direccion || null,
         body.origen,
         body.metodo_pago,
         codigoRecogida,
@@ -179,14 +187,16 @@ export async function onRequestPost({ request, env }) {
         ),
       ),
       env.DB.prepare(
-        `INSERT INTO clientes (nombre, telefono, primera_compra, ultima_compra, pedidos_total, gastado_total)
-         VALUES (?, ?, ?, ?, 1, ?)
+        `INSERT INTO clientes (nombre, telefono, correo, direccion, primera_compra, ultima_compra, pedidos_total, gastado_total)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?)
          ON CONFLICT(telefono) DO UPDATE SET
            nombre = excluded.nombre,
+           correo = COALESCE(NULLIF(excluded.correo, ''), clientes.correo),
+           direccion = COALESCE(NULLIF(excluded.direccion, ''), clientes.direccion),
            ultima_compra = excluded.ultima_compra,
            pedidos_total = pedidos_total + 1,
            gastado_total = gastado_total + excluded.gastado_total`,
-      ).bind(nombre, telefono, fecha, fecha, totalCentavos / 100),
+      ).bind(nombre, telefono, correo || null, direccion || null, fecha, fecha, totalCentavos / 100),
     ];
 
     await env.DB.batch(statements);
@@ -202,6 +212,8 @@ export async function onRequestPost({ request, env }) {
           total: totalCentavos / 100,
           cliente_nombre: nombre,
           cliente_telefono: telefono,
+          cliente_correo: correo || null,
+          cliente_direccion: direccion || null,
           origen: body.origen,
           metodo_pago: body.metodo_pago,
           codigo_recogida: codigoRecogida,

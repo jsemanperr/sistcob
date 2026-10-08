@@ -20,15 +20,15 @@ export async function onRequestGet({ request, env }) {
   try {
     const [listado, total] = await Promise.all([
       env.DB.prepare(
-        `SELECT id, nombre, telefono, primera_compra, ultima_compra, pedidos_total, gastado_total
+        `SELECT id, nombre, telefono, correo, direccion, primera_compra, ultima_compra, pedidos_total, gastado_total
          FROM clientes
-         WHERE nombre LIKE ? OR telefono LIKE ?
+         WHERE nombre LIKE ? OR telefono LIKE ? OR correo LIKE ?
          ORDER BY ultima_compra DESC
          LIMIT ? OFFSET ?`,
-      ).bind(like, like, limite, offset).all(),
+      ).bind(like, like, like, limite, offset).all(),
       env.DB.prepare(
-        `SELECT COUNT(*) AS total FROM clientes WHERE nombre LIKE ? OR telefono LIKE ?`,
-      ).bind(like, like).first(),
+        `SELECT COUNT(*) AS total FROM clientes WHERE nombre LIKE ? OR telefono LIKE ? OR correo LIKE ?`,
+      ).bind(like, like, like).first(),
     ]);
 
     return json({ clientes: listado.results, total: total.total, limite, offset });

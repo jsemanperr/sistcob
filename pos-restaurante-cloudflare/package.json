@@ -10,6 +10,7 @@
     "db:remote": "wrangler d1 migrations apply pos-restaurante-db --remote"
   },
   "devDependencies": {
+    "@faker-js/faker": "^10.6.0",
     "wrangler": "4.148.0"
   },
   "overrides": {

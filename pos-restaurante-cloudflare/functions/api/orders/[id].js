@@ -9,7 +9,7 @@ export async function onRequestGet({ request, env, params }) {
   try {
     const orden = await env.DB.prepare(
       `SELECT id, fecha, enviado_en, subtotal, impuesto, total, cliente_nombre,
-              cliente_telefono, origen, metodo_pago, estado, codigo_recogida
+              cliente_telefono, cliente_correo, cliente_direccion, origen, metodo_pago, estado, codigo_recogida
        FROM ordenes
        WHERE id = ?`,
     ).bind(params.id).first();

@@ -255,9 +255,10 @@ function buildTicket(order) {
     "Customer Info",
     `Name: ${order.cliente_nombre}`,
     `Phone: ${order.cliente_telefono}`,
-    "-".repeat(40),
-    "Gracias por tu compra",
   );
+  if (order.cliente_correo) lines.push(`Email: ${order.cliente_correo}`);
+  if (order.cliente_direccion) lines.push(`Address: ${order.cliente_direccion}`);
+  lines.push("-".repeat(40), "Gracias por tu compra");
 
   $("#ticketText").textContent = lines.join("\n");
   $("#whatsappLink").href = `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
@@ -382,6 +383,8 @@ $("#orderForm").addEventListener("submit", async (event) => {
       body: JSON.stringify({
         cliente_nombre: $("#customerName").value,
         cliente_telefono: $("#customerPhone").value,
+        cliente_correo: $("#customerEmail").value,
+        cliente_direccion: $("#customerAddress").value,
         origen: $("#origin").value,
         metodo_pago: $("#paymentMethod").value,
         productos: cart.map((item) => ({
@@ -396,6 +399,8 @@ $("#orderForm").addEventListener("submit", async (event) => {
     renderCart();
     $("#customerName").value = "";
     $("#customerPhone").value = "";
+    $("#customerEmail").value = "";
+    $("#customerAddress").value = "";
     await loadRecentOrders();
     showToast("Orden guardada y cobrada.");
   } catch (error) {
