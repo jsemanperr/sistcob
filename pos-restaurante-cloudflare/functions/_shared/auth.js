@@ -61,8 +61,9 @@ export async function createSession(username, secret) {
   return `${payload}.${toBase64Url(new Uint8Array(signature))}`;
 }
 
-export async function hasValidSession(request, secret) {
-  if (!secret) return false;
+// Devuelve el usuario de una sesión válida o null.
+export async function getSessionUser(request, secret) {
+  if (!secret || secret.length < 32) return null;
 
   const cookie = request.headers.get("cookie") || "";
   const token = cookie
@@ -70,10 +71,10 @@ export async function hasValidSession(request, secret) {
     .map((part) => part.trim())
     .find((part) => part.startsWith(`${COOKIE_NAME}=`))
     ?.slice(COOKIE_NAME.length + 1);
-  if (!token) return false;
+  if (!token) return null;
 
   const [payload, encodedSignature, extra] = token.split(".");
-  if (!payload || !encodedSignature || extra) return false;
+  if (!payload || !encodedSignature || extra !== undefined) return null;
 
   try {
     const valid = await crypto.subtle.verify(
@@ -82,13 +83,21 @@ export async function hasValidSession(request, secret) {
       fromBase64Url(encodedSignature),
       new TextEncoder().encode(payload),
     );
-    if (!valid) return false;
+    if (!valid) return null;
 
     const data = JSON.parse(new TextDecoder().decode(fromBase64Url(payload)));
-    return typeof data.username === "string" && data.expires > Math.floor(Date.now() / 1000);
+    const vigente =
+      typeof data.username === "string" &&
+      Number.isFinite(data.expires) &&
+      data.expires > Math.floor(Date.now() / 1000);
+    return vigente ? data.username : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function hasValidSession(request, secret) {
+  return (await getSessionUser(request, secret)) !== null;
 }
 
 export async function verifyCredentials(username, password, env) {
@@ -102,6 +111,10 @@ export async function verifyCredentials(username, password, env) {
 
 export async function requireSession(request, env) {
   return hasValidSession(request, env.POS_SESSION_SECRET);
+}
+
+export async function sessionUser(request, env) {
+  return getSessionUser(request, env.POS_SESSION_SECRET);
 }
 
 export async function loginResponse(request, username, env, response) {

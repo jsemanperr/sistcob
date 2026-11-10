@@ -65,7 +65,7 @@ form.addEventListener('submit', async (evento) => {
     const notas = {
       tarjetas: 'Seguridad: los números de tarjeta son marcadores inválidos y el CVV aparece como NO-VALIDO. No son datos de pago.',
       usuarios: 'Las cuentas y contraseñas son ficticias; no las uses como credenciales reales.',
-      clientes: 'Los correos terminan en example.test y no pueden recibir correo.',
+      clientes: 'Los correos terminan en gmail.com.',
     };
     safetyNote.textContent = notas[solicitud.tipo] || 'Datos sintéticos para pruebas; no representan registros reales.';
     safetyNote.hidden = false;

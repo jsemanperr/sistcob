@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>POS Virtual</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M9 11h14v12H9z' fill='none' stroke='white' stroke-width='2.5'/%3E%3Cpath d='M12 11V8h8v3' fill='none' stroke='white' stroke-width='2.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/css/styles.css">
+  <script src="/static/js/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 7h16v13H4z M8 7V4h8v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </span>
+      <span id="app-name">POS Virtual</span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Secciones">
+      <button class="tab active" role="tab" aria-selected="true" data-view="venta">Venta</button>
+      <button class="tab" role="tab" aria-selected="false" data-view="historial">Historial</button>
+      <button class="tab" role="tab" aria-selected="false" data-view="productos">Productos</button>
+      <button class="tab" role="tab" aria-selected="false" data-view="resumen">Resumen</button>
+    </nav>
+    <div class="clock" id="clock" aria-live="off"></div>
+  </header>
+
+  <main>
+    <!-- ============ VENTA ============ -->
+    <section id="view-venta" class="view active" aria-label="Punto de venta">
+      <div class="pos-layout">
+        <div class="catalog panel">
+          <div class="catalog-head">
+            <label class="search">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <input id="buscar" type="search" placeholder="Buscar producto o escanear código…" autocomplete="off" aria-label="Buscar producto">
+            </label>
+            <div class="chips" id="categorias" role="group" aria-label="Categorías"></div>
+          </div>
+          <div class="grid" id="productos-grid" aria-live="polite"></div>
+        </div>
+
+        <aside class="cart panel" aria-label="Carrito">
+          <div class="cart-head">
+            <h2>Orden actual</h2>
+            <button class="btn ghost small" id="vaciar" type="button">Vaciar</button>
+          </div>
+          <label class="field compact">
+            <span>Cliente</span>
+            <div class="row">
+              <select id="cliente"><option value="">Público en general</option></select>
+              <button class="btn ghost small" id="nuevo-cliente" type="button" title="Nuevo cliente">+ Nuevo</button>
+            </div>
+          </label>
+          <ul class="cart-items" id="carrito"></ul>
+          <div class="cart-empty" id="carrito-vacio">
+            <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path d="M3 4h2l2.4 11h11l2-8H6.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9" cy="19" r="1.5" fill="currentColor"/><circle cx="17" cy="19" r="1.5" fill="currentColor"/></svg>
+            <p>Agrega productos para comenzar</p>
+          </div>
+          <dl class="totals">
+            <div><dt>Subtotal</dt><dd id="t-subtotal">$0.00</dd></div>
+            <div><dt id="t-iva-label">IVA</dt><dd id="t-iva">$0.00</dd></div>
+            <div class="grand"><dt>Total</dt><dd id="t-total">$0.00</dd></div>
+          </dl>
+          <button class="btn primary block lg" id="cobrar" type="button" disabled>Cobrar</button>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ============ HISTORIAL ============ -->
+    <section id="view-historial" class="view" aria-label="Historial de ventas" hidden>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Ventas recientes</h2>
+          <button class="btn ghost small" type="button" id="refrescar-historial">Actualizar</button>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Folio</th><th>Fecha</th><th>Cliente</th><th class="num">Artículos</th><th>Método</th><th class="num">Total</th><th></th></tr></thead>
+            <tbody id="tabla-ventas"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ PRODUCTOS ============ -->
+    <section id="view-productos" class="view" aria-label="Productos" hidden>
+      <div class="admin-layout">
+        <form class="panel form" id="form-producto" novalidate>
+          <h2 id="form-producto-titulo">Nuevo producto</h2>
+          <input type="hidden" name="producto_id">
+          <label class="field"><span>Nombre *</span><input name="nombre" required maxlength="120"></label>
+          <label class="field"><span>Descripción</span><input name="descripcion" maxlength="500"></label>
+          <div class="row2">
+            <label class="field"><span>Precio (sin IVA) *</span><input name="precio" type="number" min="0" step="0.01" required inputmode="decimal"></label>
+            <label class="field"><span>Stock *</span><input name="stock" type="number" min="0" step="1" required inputmode="numeric"></label>
+          </div>
+          <div class="row2">
+            <label class="field"><span>Categoría</span><input name="categoria" maxlength="60" list="lista-categorias"></label>
+            <label class="field"><span>Código de barras</span><input name="codigo_barras" maxlength="64"></label>
+          </div>
+          <datalist id="lista-categorias"></datalist>
+          <p class="form-error" role="alert"></p>
+          <div class="row end">
+            <button class="btn ghost" type="reset">Limpiar</button>
+            <button class="btn primary" type="submit">Guardar</button>
+          </div>
+        </form>
+        <div class="panel">
+          <div class="panel-head"><h2>Inventario</h2></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Producto</th><th>Categoría</th><th class="num">Precio</th><th class="num">Stock</th><th></th></tr></thead>
+              <tbody id="tabla-productos"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ RESUMEN ============ -->
+    <section id="view-resumen" class="view" aria-label="Resumen del día" hidden>
+      <div class="kpis">
+        <div class="kpi panel"><span>Ventas de hoy</span><strong id="k-ventas">0</strong></div>
+        <div class="kpi panel"><span>Ingresos de hoy</span><strong id="k-total">$0.00</strong></div>
+        <div class="kpi panel"><span>Ticket promedio</span><strong id="k-promedio">$0.00</strong></div>
+        <div class="kpi panel"><span>Pagos rechazados</span><strong id="k-rechazos">0</strong></div>
+      </div>
+      <div class="admin-layout">
+        <div class="panel">
+          <div class="panel-head"><h2>Ingresos por método</h2></div>
+          <ul class="bars" id="por-metodo"></ul>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Inventario bajo</h2></div>
+          <ul class="list" id="bajo-stock"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ MODAL DE COBRO ============ -->
+  <dialog id="modal-pago" class="modal" aria-labelledby="pago-titulo">
+    <form method="dialog" id="form-pago" novalidate>
+      <header class="modal-head">
+        <h2 id="pago-titulo">Cobrar</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Cerrar">&times;</button>
+      </header>
+      <div class="pay-total">
+        <span>Total a cobrar</span>
+        <strong id="pago-total">$0.00</strong>
+      </div>
+      <div class="methods" role="radiogroup" aria-label="Método de pago">
+        <label class="method"><input type="radio" name="metodo" value="efectivo" checked><span>Efectivo</span></label>
+        <label class="method"><input type="radio" name="metodo" value="tarjeta"><span>Tarjeta</span></label>
+        <label class="method"><input type="radio" name="metodo" value="transferencia"><span>Transferencia</span></label>
+        <label class="method"><input type="radio" name="metodo" value="paypal"><span>PayPal</span></label>
+      </div>
+
+      <fieldset class="pay-fields" data-metodo="efectivo">
+        <label class="field"><span>Efectivo recibido</span><input name="recibido" type="number" min="0" step="0.01" inputmode="decimal"></label>
+        <div class="quick-cash" id="quick-cash"></div>
+        <p class="change">Cambio: <strong id="pago-cambio">$0.00</strong></p>
+      </fieldset>
+
+      <fieldset class="pay-fields" data-metodo="tarjeta" hidden>
+        <label class="field"><span>Número de tarjeta</span><input name="numero" inputmode="numeric" autocomplete="cc-number" maxlength="23" placeholder="4111 1111 1111 1111"></label>
+        <div class="row2">
+          <label class="field"><span>Vencimiento</span><input name="vencimiento" autocomplete="cc-exp" maxlength="7" placeholder="MM/AA"></label>
+          <label class="field"><span>CVV</span><input name="cvv" type="password" inputmode="numeric" autocomplete="cc-csc" maxlength="4" placeholder="•••"></label>
+        </div>
+        <p class="hint">Simulación. Sólo se guardan la marca y los últimos 4 dígitos; el CVV nunca se almacena.</p>
+      </fieldset>
+
+      <fieldset class="pay-fields" data-metodo="transferencia" hidden>
+        <label class="field"><span>Banco de origen</span><input name="banco" maxlength="60" placeholder="BBVA, Banorte, Santander…"></label>
+        <label class="field"><span>Referencia / clave de rastreo</span><input name="referencia" maxlength="20" placeholder="ABC123456"></label>
+        <label class="field"><span>CLABE (opcional)</span><input name="clabe" inputmode="numeric" maxlength="18"></label>
+      </fieldset>
+
+      <fieldset class="pay-fields" data-metodo="paypal" hidden>
+        <label class="field"><span>Correo de la cuenta PayPal</span><input name="email" type="email" maxlength="254" autocomplete="email"></label>
+      </fieldset>
+
+      <p class="form-error" role="alert" id="pago-error"></p>
+      <footer class="modal-foot">
+        <button class="btn ghost" type="button" data-close>Cancelar</button>
+        <button class="btn primary" type="submit" id="confirmar-pago">Confirmar pago</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- ============ MODAL DE CLIENTE ============ -->
+  <dialog id="modal-cliente" class="modal" aria-labelledby="cliente-titulo">
+    <form method="dialog" id="form-cliente" novalidate>
+      <header class="modal-head">
+        <h2 id="cliente-titulo">Nuevo cliente</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Cerrar">&times;</button>
+      </header>
+      <label class="field"><span>Nombre *</span><input name="nombre" required maxlength="120"></label>
+      <label class="field"><span>Correo</span><input name="correo" type="email" maxlength="254"></label>
+      <div class="row2">
+        <label class="field"><span>Teléfono</span><input name="telefono" maxlength="30" inputmode="tel"></label>
+        <label class="field"><span>RFC</span><input name="rfc" maxlength="13"></label>
+      </div>
+      <p class="form-error" role="alert"></p>
+      <footer class="modal-foot">
+        <button class="btn ghost" type="button" data-close>Cancelar</button>
+        <button class="btn primary" type="submit">Guardar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- ============ MODAL DE TICKET ============ -->
+  <dialog id="modal-ticket" class="modal" aria-labelledby="ticket-titulo">
+    <div class="ticket" id="ticket"></div>
+    <footer class="modal-foot no-print">
+      <button class="btn ghost" type="button" id="imprimir">Imprimir</button>
+      <button class="btn primary" type="button" id="cerrar-ticket">Nueva venta</button>
+    </footer>
+  </dialog>
+
+  <div class="mobile-bar" id="mobile-bar" hidden>
+    <button class="btn ghost" type="button" id="ver-carrito"><span id="mb-items">0</span>&nbsp;artículos</button>
+    <strong id="mb-total">$0.00</strong>
+    <button class="btn primary" type="button" id="mb-cobrar">Cobrar</button>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+</body>
+</html>

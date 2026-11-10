@@ -1,14 +1,22 @@
 import { json, readJson } from "../_shared/http.js";
-import { loginResponse, verifyCredentials } from "../_shared/auth.js";
+import {
+  clearSessionCookie,
+  loginResponse,
+  sessionUser,
+  verifyCredentials,
+} from "../_shared/auth.js";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Permite al frontend saber si ya hay una sesión activa al recargar la página.
+export async function onRequestGet({ request, env }) {
+  const usuario = await sessionUser(request, env);
+  if (!usuario) return json({ autenticado: false }, 401);
+  return json({ autenticado: true, usuario });
+}
 
 export async function onRequestPost({ request, env }) {
   try {
-    const body = await readJson(request, 4_096);
-    const username =
-      body && typeof body.username === "string" ? body.username : "";
-    const password =
-      body && typeof body.password === "string" ? body.password : "";
-
     if (
       !env.POS_USER ||
       !env.POS_PASSWORD ||
@@ -19,11 +27,21 @@ export async function onRequestPost({ request, env }) {
       return json({ error: "La autenticación no está configurada correctamente en el servidor." }, 500);
     }
 
+    const body = await readJson(request, 4_096);
+    const username =
+      body && typeof body.username === "string" ? body.username.trim() : "";
+    const password =
+      body && typeof body.password === "string" ? body.password : "";
+
     if (
+      !username ||
+      !password ||
       username.length > 128 ||
       password.length > 256 ||
       !(await verifyCredentials(username, password, env))
     ) {
+      // Pequeño retraso para encarecer ataques de fuerza bruta.
+      await sleep(600);
       return json({ error: "Usuario o contraseña incorrectos." }, 401);
     }
 
@@ -39,12 +57,5 @@ export async function onRequestPost({ request, env }) {
 }
 
 export async function onRequestDelete({ request }) {
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return json(
-    { ok: true },
-    200,
-    {
-      "Set-Cookie": `pos_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`,
-    },
-  );
+  return json({ ok: true }, 200, { "Set-Cookie": clearSessionCookie(request) });
 }

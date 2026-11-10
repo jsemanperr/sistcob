@@ -3,7 +3,9 @@
 import csv
 import io
 import random
+import re
 import secrets
+import unicodedata
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
@@ -65,6 +67,13 @@ def identificadores_mx(aleatorio: random.Random, nacimiento: date) -> tuple[str,
     return rfc, curp
 
 
+def correo_desde_nombre(nombre: str, aleatorio: random.Random) -> str:
+    base = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode("ascii")
+    base = re.sub(r"[^a-zA-Z0-9]", "", base).lower()
+    base = base or "usuario"
+    return f"{base[:20]}{aleatorio.randint(10, 99)}@gmail.com"
+
+
 def generar_registros(tipo: TipoDato, cantidad: int, locale: str, semilla: int) -> list[dict[str, object]]:
     if locale not in LOCALES:
         raise HTTPException(422, f"Locale no permitido. Opciones: {', '.join(LOCALES)}")
@@ -81,9 +90,10 @@ def generar_registros(tipo: TipoDato, cantidad: int, locale: str, semilla: int) 
         if tipo == "clientes":
             nacimiento = fake.date_of_birth(minimum_age=18, maximum_age=90)
             rfc, curp = identificadores_mx(aleatorio, nacimiento)
+            nombre = fake.name()
             registros.append({
-                "nombre": fake.name(),
-                "correo": f"cliente{indice + 1:05d}@example.test",
+                "nombre": nombre,
+                "correo": correo_desde_nombre(nombre, aleatorio),
                 "telefono": fake.phone_number()[:30],
                 "direccion": fake.address().replace("\n", ", ")[:300],
                 "rfc": rfc,
@@ -119,11 +129,12 @@ def generar_registros(tipo: TipoDato, cantidad: int, locale: str, semilla: int) 
                 "rfc": rfc,
             })
         elif tipo == "proveedores":
+            contacto = fake.name()
             registros.append({
                 "empresa": fake.company(),
-                "contacto": fake.name(),
+                "contacto": contacto,
                 "telefono": fake.phone_number()[:30],
-                "correo": f"proveedor{indice + 1:05d}@example.test",
+                "correo": correo_desde_nombre(contacto, aleatorio),
                 "direccion": fake.address().replace("\n", ", ")[:300],
             })
         elif tipo == "direcciones":
@@ -144,10 +155,12 @@ def generar_registros(tipo: TipoDato, cantidad: int, locale: str, semilla: int) 
                 "cvv": "NO-VALIDO",
             })
         else:
+            nombre_usuario = fake.name()
+            username = correo_desde_nombre(nombre_usuario, aleatorio).split("@", 1)[0]
             registros.append({
-                "username": f"usuario{indice + 1:05d}",
+                "username": username,
                 "password": fake.password(length=16, special_chars=False),
-                "correo": f"usuario{indice + 1:05d}@example.test",
+                "correo": f"{username}@gmail.com",
                 "fecha_registro": fake.date_time_between(start_date="-3y", end_date="now").isoformat(),
             })
 

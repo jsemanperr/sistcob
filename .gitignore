@@ -12,3 +12,5 @@ correos_falsos.txt
 .DS_Store
 node_modules/
 dist/
+usuarios.csv
+cookies.txt

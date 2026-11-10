@@ -252,5 +252,137 @@ class PosApiTests(unittest.TestCase):
         self.assertTrue(cliente.es_prueba)
 
 
+    def _venta(self, **kwargs):
+        datos = {"items": [{"producto_id": self.producto.id, "cantidad": 1}], "metodo_pago": "efectivo", "efectivo_recibido": Decimal("100")}
+        datos.update(kwargs)
+        return main.crear_venta(main.VentaIn(**datos), self.session, self.admin)
+
+    def test_totales_se_redondean_a_centavos_y_agrupan_productos_repetidos(self):
+        self.producto.precio_venta = Decimal("0.10")
+        self.session.commit()
+        resultado = self._venta(
+            items=[
+                {"producto_id": self.producto.id, "cantidad": 1},
+                {"producto_id": self.producto.id, "cantidad": 2},
+            ],
+            efectivo_recibido=Decimal("0.35"),
+        )
+        self.assertEqual(resultado["subtotal"], Decimal("0.30"))
+        self.assertEqual(resultado["iva"], Decimal("0.05"))
+        self.assertEqual(resultado["total"], Decimal("0.35"))
+        self.assertEqual(resultado["cambio"], Decimal("0.00"))
+        venta = self.session.get(main.Venta, resultado["id"])
+        self.assertEqual(len(venta.detalles), 1)
+        self.session.refresh(self.producto)
+        self.assertEqual(self.producto.stock_actual, Decimal("7.000"))
+
+    def test_productos_repetidos_no_superan_existencia(self):
+        with self.assertRaises(main.HTTPException) as error:
+            self._venta(items=[
+                {"producto_id": self.producto.id, "cantidad": 6},
+                {"producto_id": self.producto.id, "cantidad": 6},
+            ], efectivo_recibido=Decimal("1000"))
+        self.assertEqual(error.exception.status_code, 400)
+
+    def test_pago_con_tarjeta_no_registra_efectivo_y_mixto_valida_montos(self):
+        tarjeta = self._venta(metodo_pago="tarjeta", efectivo_recibido=Decimal("500"))
+        self.assertEqual(tarjeta["efectivo_recibido"], Decimal("0.00"))
+        self.assertEqual(tarjeta["cambio"], Decimal("0.00"))
+        mixto = self._venta(metodo_pago="mixto", efectivo_recibido=Decimal("5"))
+        self.assertEqual(mixto["cambio"], Decimal("0.00"))
+        with self.assertRaises(main.HTTPException):
+            self._venta(metodo_pago="mixto", efectivo_recibido=Decimal("11.60"))
+        with self.assertRaises(main.HTTPException):
+            self._venta(metodo_pago="efectivo", efectivo_recibido=Decimal("11.59"))
+        # El descuento nunca supera el subtotal ni genera totales negativos.
+        gratis = self._venta(descuento=Decimal("50"), efectivo_recibido=Decimal("0"))
+        self.assertEqual(gratis["total"], Decimal("0.00"))
+
+    def test_ticket_escapa_html_y_pdf_no_falla_por_tipo_de_respuesta(self):
+        self.producto.nombre = '<img src=x onerror="alert(1)">'
+        self.session.commit()
+        venta = self._venta()
+        respuesta = main.ticket(venta["id"], self.session, self.admin)
+        cuerpo = respuesta.body.decode()
+        self.assertNotIn("<img src=x", cuerpo)
+        self.assertIn("&lt;img src=x", cuerpo)
+        if main.HTML is None:
+            with self.assertRaises(main.HTTPException) as error:
+                main.ticket_pdf(venta["id"], self.session, self.admin)
+            self.assertEqual(error.exception.status_code, 503)
+
+    def test_fechas_se_devuelven_con_zona_utc(self):
+        venta = self._venta()
+        guardada = self.session.get(main.Venta, venta["id"])
+        self.session.expire_all()
+        guardada = self.session.get(main.Venta, venta["id"])
+        self.assertIsNotNone(guardada.fecha.tzinfo)
+        self.assertEqual(main.reporte_ventas(None, None, self.session, self.admin)["ventas"], 1)
+
+    def test_login_normaliza_correo_y_rechaza_usuarios_inactivos(self):
+        self.admin.password_hash = main.pwd_context.hash("Secreta123")
+        cajero = main.Usuario(nombre="Cajero", email="cajero@example.test", rol="cajero", password_hash=main.pwd_context.hash("Secreta123"), activo=False)
+        self.session.add(cajero)
+        self.session.commit()
+
+        class Formulario:
+            def __init__(self, username, password):
+                self.username, self.password = username, password
+
+        with patch.dict(main.os.environ, {}, clear=True):
+            sesion = main.login(Formulario("  API-Test@Example.TEST ", "Secreta123"), self.session)
+            self.assertEqual(sesion["usuario"]["rol"], "admin")
+            with self.assertRaises(main.HTTPException) as error:
+                main.login(Formulario("cajero@example.test", "Secreta123"), self.session)
+            self.assertEqual(error.exception.status_code, 403)
+
+    def test_no_se_puede_quitar_el_ultimo_administrador(self):
+        with self.assertRaises(main.HTTPException) as error:
+            main.editar_usuario(self.admin.id, main.UsuarioUpdate(rol="cajero"), self.session, self.admin)
+        self.assertEqual(error.exception.status_code, 400)
+        otro = main.Usuario(nombre="Otro admin", email="otro@example.test", rol="admin", password_hash="x", activo=True)
+        self.session.add(otro)
+        self.session.commit()
+        main.editar_usuario(otro.id, main.UsuarioUpdate(rol="cajero"), self.session, self.admin)
+        with self.assertRaises(main.HTTPException) as error:
+            main.desactivar_usuario(self.admin.id, self.session, self.admin)
+        self.assertEqual(error.exception.status_code, 400)
+
+    def test_validaciones_de_entrada(self):
+        with self.assertRaises(ValueError):
+            main.ProductoIn(codigo_barras="  ", nombre="X", precio_venta=Decimal("1"))
+        with self.assertRaises(ValueError):
+            main.ProductoIn(codigo_barras="A1", nombre="X", precio_venta=Decimal("1"), imagen_url="javascript:alert(1)")
+        with self.assertRaises(ValueError):
+            main.PedidoIn(cliente_nombre="Ana", cliente_telefono="5551234567", cliente_email="no-es-correo", entrega_tipo="recoger", items=[{"producto_id": 1, "cantidad": 1}])
+        with self.assertRaises(ValueError):
+            main.PedidoIn(cliente_nombre="Ana", cliente_telefono="5551234567", entrega_tipo="recoger", items=[{"producto_id": 1, "cantidad": 1000}])
+        pedido = main.PedidoIn(cliente_nombre=" Ana ", cliente_telefono="5551234567", cliente_email="  ", entrega_tipo="recoger", items=[{"producto_id": 1, "cantidad": 2}])
+        self.assertIsNone(pedido.cliente_email)
+        self.assertEqual(pedido.cliente_nombre, "Ana")
+
+    def test_importar_productos_rechaza_numeros_invalidos_sin_error_500(self):
+        contenido = "codigo_barras,nombre,precio_venta\nX-1,Producto,abc\n".encode("utf-8")
+        archivo = UploadFile(filename="productos.csv", file=BytesIO(contenido))
+        with self.assertRaises(main.HTTPException) as error:
+            asyncio.run(main.importar_productos(archivo, self.session, self.admin))
+        self.assertEqual(error.exception.status_code, 400)
+        contenido = "codigo_barras,nombre,precio_venta,stock_actual\nX-2,Producto,12.50,4\nTEST-001,Duplicado,1,1\n".encode("utf-8")
+        archivo = UploadFile(filename="productos.csv", file=BytesIO(contenido))
+        resultado = asyncio.run(main.importar_productos(archivo, self.session, self.admin))
+        self.assertEqual(resultado["creados"], 1)
+
+    def test_pedido_web_reserva_existencias(self):
+        pedido = main.PedidoIn(
+            cliente_nombre="Ana", cliente_telefono="5551234567", cliente_email="Ana@Example.test",
+            entrega_tipo="recoger", items=[{"producto_id": self.producto.id, "cantidad": 3}],
+        )
+        resultado = main.crear_pedido(pedido, self.session)
+        self.assertEqual(resultado["total"], Decimal("34.80"))
+        self.session.refresh(self.producto)
+        self.assertEqual(self.producto.stock_actual, Decimal("7.000"))
+        self.assertEqual(self.session.query(main.Cliente).filter_by(email="ana@example.test").count(), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

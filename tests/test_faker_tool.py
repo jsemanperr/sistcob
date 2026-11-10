@@ -11,7 +11,7 @@ from app.faker_tool import SolicitudGeneracion, exportar, generar_registros
 
 
 class FakerToolTests(unittest.TestCase):
-    def test_generacion_reproducible_y_con_dominio_sintetico(self):
+    def test_generacion_reproducible_y_con_dominio_gmail(self):
         tipos = ("clientes", "productos", "ventas", "empleados", "proveedores", "direcciones", "tarjetas", "usuarios")
         for tipo in tipos:
             for locale in ("es_MX", "en_US", "es_ES"):
@@ -23,7 +23,7 @@ class FakerToolTests(unittest.TestCase):
                     self.assertEqual(len(primera), 3)
                     if tipo in {"clientes", "proveedores", "usuarios"}:
                         self.assertTrue(all(
-                            str(fila.get("correo", "")).endswith("@example.test")
+                            str(fila.get("correo", "")).endswith("@gmail.com")
                             for fila in primera
                         ))
 
@@ -48,11 +48,11 @@ class FakerToolTests(unittest.TestCase):
         sql = exportar(filas, "clientes", "sql", 5)
 
         self.assertTrue(csv.body.startswith(b"\xef\xbb\xbf"))
-        self.assertIn(b"@example.test", csv.body)
+        self.assertIn(b"@gmail.com", csv.body)
         self.assertTrue(excel.media_type.startswith("application/vnd.openxmlformats"))
         self.assertTrue(excel.body.startswith(b"PK"))
         self.assertIn(b"INSERT INTO faker_clientes", sql.body)
-        self.assertIn(b"example.test", sql.body)
+        self.assertIn(b"gmail.com", sql.body)
         workbook = load_workbook(io.BytesIO(excel.body), read_only=True)
         self.assertEqual(sum(1 for _ in workbook["clientes"].iter_rows()), 3)
         database = sqlite3.connect(":memory:")
