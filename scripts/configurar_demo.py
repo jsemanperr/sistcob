@@ -27,6 +27,7 @@ from app.main import (
     migrar_token_comprobante,
     settings,
 )
+from app.imagenes import es_foto_demo_anterior
 from scripts.importar_clientes import importar_clientes
 
 
@@ -57,42 +58,6 @@ PRODUCTOS_DEMO = (
     ("Mascotas", "Arena para gato 2 kg", "Arena absorbente para arenero", "58.00", 16),
 )
 
-FOTOS_DEMO = {
-    "Abarrotes": (
-        "photo-1542838132-92c53300491e",
-        "photo-1574323347407-f5e1ad6d020b",
-        "photo-1509440159596-0249088772ff",
-        "photo-1576045057995-568f588f82fb",
-        "photo-1604908176997-125f25cc6f3d",
-        "photo-1586201375761-83865001e31c",
-        "photo-1587049352851-8d4e89133924",
-        "photo-1509440159596-0249088772ff",
-    ),
-    "Bebidas": (
-        "photo-1544145945-f90425340c7e",
-        "photo-1551024709-8f23befc6f87",
-        "photo-1517701604599-bb29b565090c",
-        "photo-1551024709-8f23befc6f87",
-        "photo-1517701550927-30cf4ba1dba5",
-    ),
-    "Limpieza": (
-        "photo-1585421514738-01798e348b17",
-        "photo-1563453392212-326f5e854473",
-        "photo-1583947581924-860bda6a26df",
-        "photo-1581578731548-c64695cc6952",
-    ),
-    "Cuidado personal": (
-        "photo-1608248543803-ba4f8c70ae0b",
-        "photo-1556228720-195a672e8a03",
-        "photo-1608571423902-eed4a5ad8108",
-        "photo-1601049541289-9b1b7bbbfe19",
-    ),
-    "Mascotas": (
-        "photo-1450778869180-41d0601e046e",
-        "photo-1583337130417-3346a1be7dee",
-        "photo-1541599540903-216a46ca1dc0",
-    ),
-}
 
 
 def preparar_productos(engine) -> int:
@@ -106,19 +71,11 @@ def preparar_productos(engine) -> int:
             PRODUCTOS_DEMO, start=1
         ):
             codigo = f"DEMO-{indice:04d}"
-            fotos_categoria = FOTOS_DEMO[categoria]
-            url_foto = (
-                "https://images.unsplash.com/"
-                f"{fotos_categoria[(indice - 1) % len(fotos_categoria)]}"
-                "?auto=format&fit=crop&w=720&q=82"
-            )
             if codigo in existentes:
-                if (
-                    not existentes[codigo].imagen_url
-                    or "photo-1604719312566-8912e9c8a213" in existentes[codigo].imagen_url
-                    or "photo-1513558161293-cdaf765edfd7" in existentes[codigo].imagen_url
-                ):
-                    existentes[codigo].imagen_url = url_foto
+                # Las fotos demo anteriores no correspondían al producto; sin
+                # imagen propia se muestra la ilustración local adecuada.
+                if es_foto_demo_anterior(existentes[codigo].imagen_url):
+                    existentes[codigo].imagen_url = None
                 continue
             venta = Decimal(precio)
             sesion.add(
@@ -133,7 +90,7 @@ def preparar_productos(engine) -> int:
                     stock_minimo=Decimal("5"),
                     unidad_medida="pieza",
                     proveedor="Catálogo ficticio de demostración",
-                    imagen_url=url_foto,
+                    imagen_url=None,
                     activo=True,
                 )
             )

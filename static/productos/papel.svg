@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fde9f3"/><stop offset="1" stop-color="#f8c9df"/>
+    </linearGradient>
+    <linearGradient id="brillo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sombra" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".18"/>
+    </linearGradient>
+    <radialGradient id="piso" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <circle cx="200" cy="215" r="150" fill="#ffffff" opacity=".35"/>
+  <circle cx="330" cy="70" r="26" fill="#ffffff" opacity=".35"/>
+  <circle cx="62" cy="118" r="12" fill="#ffffff" opacity=".45"/>
+  <path d="M74 300 l6 -14 l6 14 l14 6 l-14 6 l-6 14 l-6 -14 l-14 -6 Z" fill="#ffffff" opacity=".7"/>
+  <ellipse cx="200" cy="336" rx="118" ry="16" fill="url(#piso)"/>
+
+  
+    <rect x="132" y="120" width="72" height="104" fill="#ffffff"/>
+    <rect x="184" y="120" width="20" height="104" fill="#000" opacity=".06"/>
+    <ellipse cx="168" cy="224" rx="36" ry="9" fill="#f2f2f2"/>
+    <ellipse cx="168" cy="120" rx="36" ry="9" fill="#f7f7f7"/>
+    <ellipse cx="168" cy="120" rx="11" ry="3.5" fill="#c9b79c"/>
+    <rect x="198" y="120" width="72" height="104" fill="#ffffff"/>
+    <rect x="250" y="120" width="20" height="104" fill="#000" opacity=".06"/>
+    <ellipse cx="234" cy="224" rx="36" ry="9" fill="#f2f2f2"/>
+    <ellipse cx="234" cy="120" rx="36" ry="9" fill="#f7f7f7"/>
+    <ellipse cx="234" cy="120" rx="11" ry="3.5" fill="#c9b79c"/>
+  
+    <rect x="124" y="222" width="72" height="104" fill="#ffffff"/>
+    <rect x="176" y="222" width="20" height="104" fill="#000" opacity=".06"/>
+    <ellipse cx="160" cy="326" rx="36" ry="9" fill="#f2f2f2"/>
+    <ellipse cx="160" cy="222" rx="36" ry="9" fill="#f7f7f7"/>
+    <ellipse cx="160" cy="222" rx="11" ry="3.5" fill="#c9b79c"/>
+    <rect x="204" y="222" width="72" height="104" fill="#ffffff"/>
+    <rect x="256" y="222" width="20" height="104" fill="#000" opacity=".06"/>
+    <ellipse cx="240" cy="326" rx="36" ry="9" fill="#f2f2f2"/>
+    <ellipse cx="240" cy="222" rx="36" ry="9" fill="#f7f7f7"/>
+    <ellipse cx="240" cy="222" rx="11" ry="3.5" fill="#c9b79c"/>
+  <rect x="116" y="104" width="168" height="230" rx="18" fill="#7fc8ff" opacity=".28"/>
+  <rect x="124" y="114" width="16" height="210" rx="8" fill="url(#brillo)"/>
+  <rect x="140" y="252" width="120" height="44" rx="10" fill="#1e88e5"/>
+  <text x="200" y="282" text-anchor="middle" font-family="'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif" font-size="24.0" font-weight="800" fill="#fff" letter-spacing="1">PAPEL</text>
+
+</svg>

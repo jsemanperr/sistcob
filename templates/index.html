@@ -1,8 +1,85 @@
 <!doctype html>
 <html lang="es">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102a36"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="POS Virtual"><link rel="manifest" href="/static/manifest.webmanifest"><link rel="icon" type="image/svg+xml" href="/static/icon.svg"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png"><title>POS Virtual · Punto de venta</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/style.css"><script src="https://unpkg.com/html5-qrcode" defer></script><script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script></head>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f16">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="POS Virtual">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<title>POS Virtual · Punto de venta</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css?v=20261110-diseno">
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" defer></script>
+</head>
 <body>
-<div id="login" class="login"><div class="login-card"><div class="brand"><img class="brand-icon" src="/static/icon.svg" alt=""><span class="brand-title">POS <span>VIRTUAL</span></span></div><p>Panel privado de ventas e inventario</p><form id="login-form"><input id="email" type="email" placeholder="Correo del equipo" autocomplete="username" required><input id="password" type="password" placeholder="Contraseña" autocomplete="current-password" required><button>Entrar al dashboard</button></form><p class="login-help">¿Buscas la tienda para comprar? <a href="/tienda">Abrir tienda pública</a></p><p class="login-help"><a href="/faker">Abrir generador de datos de prueba</a></p><p id="login-error" class="login-error" role="alert" hidden></p><p id="storage-warning" class="login-error" role="status" hidden></p></div></div>
-<div id="app" class="hidden"><aside><div class="brand"><img class="brand-icon" src="/static/icon.svg" alt=""><span class="brand-title">POS <span>VIRTUAL</span></span></div><nav><button data-view="dashboard">▦ <span>Dashboard</span></button><button data-view="pos">▣ <span>Punto de venta</span></button><button data-view="caja">▤ <span>Caja</span></button><button data-view="productos">□ <span>Productos</span></button><button data-view="inventario">◫ <span>Inventario</span></button><button data-view="clientes">♙ <span>Clientes</span></button><button data-view="pedidos">◉ <span>Pedidos web</span></button><button data-view="reportes">◈ <span>Reportes</span></button></nav><div class="user"><b id="user-name"></b><small id="user-role"></small><button id="logout">Cerrar sesión</button></div></aside><main><header><button id="menu" class="icon">☰</button><div><h1 id="view-title">Dashboard</h1><p id="today"></p></div><div class="header-actions"><button id="enable-notifications" class="secondary notification-button" type="button" role="switch" aria-checked="false" aria-label="Notificaciones apagadas"><span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span><span id="notification-label">Alertas apagadas</span></button><a class="secondary notification-button" href="/tienda" target="_blank" rel="noopener">Abrir tienda</a><span class="system-status"><span class="status-dot"></span> En línea</span></div></header><section id="view"></section></main></div>
-<div id="toast"></div><script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' });</script><script src="/static/app.js?v=20261002-simultaneous-sales"></script>
-</body></html>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></symbol>
+  <symbol id="i-pos" viewBox="0 0 24 24"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2"/><circle cx="10" cy="20.5" r="1.2"/><circle cx="18" cy="20.5" r="1.2"/></symbol>
+  <symbol id="i-caja" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="13" rx="2.5"/><circle cx="12" cy="12.5" r="2.6"/><path d="M6 9.5v.01M18 15.5v.01"/></symbol>
+  <symbol id="i-productos" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></symbol>
+  <symbol id="i-inventario" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-clientes" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.7 2.5 3 5.2"/></symbol>
+  <symbol id="i-pedidos" viewBox="0 0 24 24"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-reportes" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 6-6"/></symbol>
+</svg>
+
+<div id="login" class="login">
+  <div class="login-glow" aria-hidden="true"></div>
+  <div class="login-card">
+    <div class="brand"><img class="brand-icon" src="/static/icon.svg" alt=""><span class="brand-title">POS <span>VIRTUAL</span></span></div>
+    <h1 class="login-title">Bienvenido de vuelta</h1>
+    <p>Panel privado de ventas e inventario</p>
+    <form id="login-form">
+      <label class="login-field"><span>Correo</span><input id="email" type="email" placeholder="tu@correo.com" autocomplete="username" required></label>
+      <label class="login-field"><span>Contraseña</span><input id="password" type="password" placeholder="••••••••" autocomplete="current-password" required></label>
+      <button>Entrar al panel <span aria-hidden="true">→</span></button>
+    </form>
+    <p id="login-error" class="login-error" role="alert" hidden></p>
+    <p id="storage-warning" class="login-error" role="status" hidden></p>
+    <div class="login-links">
+      <a href="/tienda">🛍️ Abrir tienda pública</a>
+      <a href="/faker">🧪 Generador de datos de prueba</a>
+    </div>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <aside>
+    <div class="brand"><img class="brand-icon" src="/static/icon.svg" alt=""><span class="brand-title">POS <span>VIRTUAL</span></span></div>
+    <nav>
+      <button data-view="dashboard"><svg><use href="#i-dashboard"/></svg><span>Dashboard</span></button>
+      <button data-view="pos"><svg><use href="#i-pos"/></svg><span>Vender</span></button>
+      <button data-view="caja"><svg><use href="#i-caja"/></svg><span>Caja</span></button>
+      <button data-view="productos"><svg><use href="#i-productos"/></svg><span>Productos</span></button>
+      <button data-view="inventario"><svg><use href="#i-inventario"/></svg><span>Inventario</span></button>
+      <button data-view="clientes"><svg><use href="#i-clientes"/></svg><span>Clientes</span></button>
+      <button data-view="pedidos"><svg><use href="#i-pedidos"/></svg><span>Pedidos</span></button>
+      <button data-view="reportes"><svg><use href="#i-reportes"/></svg><span>Reportes</span></button>
+    </nav>
+    <div class="user"><span class="avatar" aria-hidden="true">👤</span><div><b id="user-name"></b><small id="user-role"></small></div><button id="logout">Cerrar sesión</button></div>
+  </aside>
+  <main>
+    <header>
+      <button id="menu" class="icon" aria-label="Menú">☰</button>
+      <div><h1 id="view-title">Dashboard</h1><p id="today"></p></div>
+      <div class="header-actions">
+        <button id="enable-notifications" class="secondary notification-button notification-toggle" type="button" role="switch" aria-checked="false" aria-label="Notificaciones apagadas"><span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span><span id="notification-label">Alertas apagadas</span></button>
+        <a class="secondary notification-button" href="/tienda" target="_blank" rel="noopener">🛍️ <span class="hide-sm">Abrir tienda</span></a>
+        <span class="system-status"><span class="status-dot"></span> En línea</span>
+      </div>
+    </header>
+    <section id="view"></section>
+  </main>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' });</script>
+<script src="/static/app.js?v=20261110-diseno"></script>
+</body>
+</html>

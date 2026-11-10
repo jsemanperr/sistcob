@@ -27,7 +27,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, computed_field, field_validator
 from pydantic_settings import BaseSettings
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, TypeDecorator, Integer, Numeric, String, Text, create_engine, event, func, inspect as sqlalchemy_inspect, or_, text, update
 from sqlalchemy.exc import IntegrityError
@@ -35,6 +35,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, rela
 from pywebpush import WebPushException, webpush
 from cryptography.hazmat.primitives import serialization
 from app.faker_tool import router as faker_router
+from app.imagenes import imagen_para
 try:
     from weasyprint import HTML
 except (ImportError, OSError):
@@ -392,6 +393,12 @@ class ProductoOut(BaseModel):
     activo: bool = True
     model_config = ConfigDict(from_attributes=True)
 
+    @computed_field
+    @property
+    def imagen(self) -> str:
+        """Imagen lista para mostrar: la registrada o una ilustración acorde."""
+        return imagen_para(self.imagen_url, self.nombre, self.categoria)
+
 
 class ItemVenta(BaseModel):
     producto_id: int = Field(gt=0)
@@ -526,32 +533,6 @@ class SuscripcionPushIn(BaseModel):
 SIMULACION_PREFIX = "[SIMULACION]"
 logger = logging.getLogger(__name__)
 _PUSH_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pos-push")
-IMAGENES_CATALOGO = {
-    "abarrotes": (
-        "photo-1542838132-92c53300491e",
-        "photo-1574323347407-f5e1ad6d020b",
-        "photo-1509440159596-0249088772ff",
-    ),
-    "bebidas": (
-        "photo-1544145945-f90425340c7e",
-        "photo-1551024709-8f23befc6f87",
-        "photo-1517701604599-bb29b565090c",
-    ),
-    "limpieza": (
-        "photo-1585421514738-01798e348b17",
-        "photo-1563453392212-326f5e854473",
-    ),
-    "cuidado personal": (
-        "photo-1608248543803-ba4f8c70ae0b",
-        "photo-1556228720-195a672e8a03",
-    ),
-    "mascotas": (
-        "photo-1450778869180-41d0601e046e",
-        "photo-1583337130417-3346a1be7dee",
-    ),
-}
-
-
 class CajaAbrirIn(BaseModel):
     efectivo_inicial: Decimal = Field(default=0, ge=0)
     denominaciones: dict[str, int] = Field(default_factory=dict)
@@ -693,14 +674,7 @@ def devolver_existencia(session: Session, producto: Producto, cantidad: Decimal)
 
 
 def imagen_producto(producto: Producto) -> str:
-    if producto.imagen_url:
-        return producto.imagen_url
-    fotos = IMAGENES_CATALOGO.get(
-        (producto.categoria or "").lower(),
-        IMAGENES_CATALOGO["abarrotes"],
-    )
-    foto = fotos[producto.id % len(fotos)]
-    return f"https://images.unsplash.com/{foto}?auto=format&fit=crop&w=720&q=82"
+    return imagen_para(producto.imagen_url, producto.nombre, producto.categoria)
 
 
 DENOMINACIONES = (1000, 500, 200, 100, 50, 20, 10, 5, 2, 1, 0.50, 0.20, 0.10)
@@ -2135,7 +2109,7 @@ def ticket_pdf(venta_id: int, session: Session = Depends(db), _: Usuario = Depen
 @app.get("/api/inventario")
 def inventario(session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
     productos = session.query(Producto).filter(Producto.activo.is_(True)).order_by(Producto.stock_actual).all()
-    return [{"id": p.id, "codigo_barras": p.codigo_barras, "nombre": p.nombre, "stock_actual": p.stock_actual, "stock_minimo": p.stock_minimo, "unidad_medida": p.unidad_medida, "bajo_stock": p.stock_actual < p.stock_minimo} for p in productos]
+    return [{"id": p.id, "codigo_barras": p.codigo_barras, "nombre": p.nombre, "stock_actual": p.stock_actual, "stock_minimo": p.stock_minimo, "unidad_medida": p.unidad_medida, "bajo_stock": p.stock_actual < p.stock_minimo, "imagen": imagen_producto(p)} for p in productos]
 
 
 @app.post("/api/inventario/{producto_id}/movimientos")

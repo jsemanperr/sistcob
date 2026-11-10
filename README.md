@@ -35,6 +35,31 @@ GET   /api/pedidos
 PATCH /api/pedidos/{id}/estado
 ```
 
+## Imágenes de productos
+
+Cada producto muestra una imagen en el POS, la tienda, el inventario y la tabla
+de productos. Prioridad:
+
+1. La imagen que registres en el producto (campo **Imagen** al crear o editar;
+   URL `https://…` o ruta `/static/…`).
+2. Si no hay imagen, una ilustración local que corresponde al nombre del
+   producto (arroz, aceite, atún, detergente, shampoo, etc.) o a su categoría.
+
+Las ilustraciones son SVG en `static/productos/`, funcionan sin conexión y se
+regeneran con:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\generar_ilustraciones.py
+```
+
+Las reglas para elegir ilustración por nombre están en `app/imagenes.py`.
+
+## Atajos del punto de venta
+
+- `/` enfoca la búsqueda; `Enter` agrega el producto si el código coincide
+  (funciona con lectores de código de barras USB).
+- `F2` abre el cobro; dentro del cobro, `Enter` confirma y `Esc` cancela.
+
 ## Caja y cancelaciones
 
 El POS incluye una pantalla de caja con apertura y corte físico mediante

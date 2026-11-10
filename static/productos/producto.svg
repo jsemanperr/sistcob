@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#eef2f7"/><stop offset="1" stop-color="#d5dee9"/>
+    </linearGradient>
+    <linearGradient id="brillo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sombra" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".18"/>
+    </linearGradient>
+    <radialGradient id="piso" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <circle cx="200" cy="215" r="150" fill="#ffffff" opacity=".35"/>
+  <circle cx="330" cy="70" r="26" fill="#ffffff" opacity=".35"/>
+  <circle cx="62" cy="118" r="12" fill="#ffffff" opacity=".45"/>
+  <path d="M74 300 l6 -14 l6 14 l14 6 l-14 6 l-6 14 l-6 -14 l-14 -6 Z" fill="#ffffff" opacity=".7"/>
+  <ellipse cx="200" cy="336" rx="118" ry="16" fill="url(#piso)"/>
+
+  <path d="M164 150 C164 96 236 96 236 150" fill="none" stroke="#2e7d6b" stroke-width="12" stroke-linecap="round"/>
+  <path d="M120 146 L280 146 L294 326 L106 326 Z" fill="#2e7d6b"/>
+  <path d="M244 146 L280 146 L294 326 L264 326 Z" fill="url(#sombra)"/>
+  <path d="M126 152 L142 152 L132 318 L114 318 Z" fill="url(#brillo)"/>
+  <circle cx="164" cy="168" r="6" fill="#000" opacity=".25"/>
+  <circle cx="236" cy="168" r="6" fill="#000" opacity=".25"/>
+  <g transform="translate(200 218) scale(1.6)" fill="#fff" color="#fff"><path d="M0 -18 L5 -6 L18 -6 L8 2 L12 15 L0 7 L-12 15 L-8 2 L-18 -6 L-5 -6Z"/></g>
+  <text x="200" y="282" text-anchor="middle" font-family="'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif" font-size="26.0" font-weight="800" fill="#fff" letter-spacing="1">PRODUCTO</text>
+  <text x="200" y="306" text-anchor="middle" font-family="'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif" font-size="13.0" font-weight="600" fill="#fff" letter-spacing="1">TIENDA LOCAL</text>
+
+</svg>

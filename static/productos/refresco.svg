@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e0f4ff"/><stop offset="1" stop-color="#b7e3ff"/>
+    </linearGradient>
+    <linearGradient id="brillo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sombra" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".18"/>
+    </linearGradient>
+    <radialGradient id="piso" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <circle cx="200" cy="215" r="150" fill="#ffffff" opacity=".35"/>
+  <circle cx="330" cy="70" r="26" fill="#ffffff" opacity=".35"/>
+  <circle cx="62" cy="118" r="12" fill="#ffffff" opacity=".45"/>
+  <path d="M74 300 l6 -14 l6 14 l14 6 l-14 6 l-6 14 l-6 -14 l-14 -6 Z" fill="#ffffff" opacity=".7"/>
+  <ellipse cx="200" cy="336" rx="118" ry="16" fill="url(#piso)"/>
+
+  <rect x="146" y="120" width="108" height="206" rx="14" fill="#e53935"/>
+  <ellipse cx="200" cy="120" rx="54" ry="11" fill="#d9dee4"/>
+  <ellipse cx="200" cy="118" rx="16" ry="4" fill="#9aa4ae"/>
+  <rect x="146" y="304" width="108" height="22" rx="10" fill="#c3cad2"/>
+  <rect x="156" y="132" width="16" height="170" rx="8" fill="url(#brillo)"/>
+  <rect x="226" y="126" width="28" height="186" rx="12" fill="url(#sombra)"/>
+  <g transform="translate(200 176) scale(1.1)" fill="#fff" color="#fff"><circle cx="-8" cy="4" r="11" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="11" cy="-8" r="7" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="12" cy="11" r="4"/></g>
+  <text x="200" y="236" text-anchor="middle" font-family="'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif" font-size="17.4" font-weight="800" fill="#fff" letter-spacing="1">REFRESCO</text>
+  <text x="200" y="262" text-anchor="middle" font-family="'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif" font-size="13.0" font-weight="600" fill="#fff" letter-spacing="1">355 ML</text>
+
+</svg>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e9f8ef"/><stop offset="1" stop-color="#bdebd0"/>
+    </linearGradient>
+    <linearGradient id="brillo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sombra" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".18"/>
+    </linearGradient>
+    <radialGradient id="piso" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <circle cx="200" cy="215" r="150" fill="#ffffff" opacity=".35"/>
+  <circle cx="330" cy="70" r="26" fill="#ffffff" opacity=".35"/>
+  <circle cx="62" cy="118" r="12" fill="#ffffff" opacity=".45"/>
+  <path d="M74 300 l6 -14 l6 14 l14 6 l-14 6 l-6 14 l-6 -14 l-14 -6 Z" fill="#ffffff" opacity=".7"/>
+  <ellipse cx="200" cy="336" rx="118" ry="16" fill="url(#piso)"/>
+
+  <path d="M166 92 L248 92 L266 112 L242 118 L242 134 L178 134 Z" fill="#34495e"/>
+  <rect x="266" y="104" width="16" height="10" rx="3" fill="#34495e"/>
+  <path d="M206 134 L226 134 L232 176 L200 176 Z" fill="#2c3e50"/>
+  <rect x="182" y="132" width="40" height="34" rx="6" fill="#ecf0f1"/>
+  <rect x="148" y="162" width="108" height="168" rx="26" fill="#26a69a"/>
+  <rect x="160" y="176" width="18" height="140" rx="9" fill="url(#brillo)"/>
+  <rect x="226" y="166" width="30" height="162" rx="20" fill="url(#sombra)"/>
+  <rect x="156" y="200" width="92" height="100" rx="10" fill="#fff"/><g transform="translate(202.0 227.0) scale(0.8)" fill="#26a69a" color="#26a69a"><path d="M0 -20 L5 -5 L20 0 L5 5 L0 20 L-5 5 L-20 0 L-5 -5Z"/></g><text x="202.0" y="268.0" text-anchor="middle" font-family="'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif" font-size="14.0" font-weight="800" fill="#26a69a" letter-spacing="1">LIMPIEZA</text><text x="202.0" y="288.0" text-anchor="middle" font-family="'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif" font-size="14.0" font-weight="600" fill="#26a69a" letter-spacing="0.5">HOGAR</text>
+
+</svg>

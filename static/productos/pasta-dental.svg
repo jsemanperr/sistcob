@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fde9f3"/><stop offset="1" stop-color="#f8c9df"/>
+    </linearGradient>
+    <linearGradient id="brillo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sombra" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".18"/>
+    </linearGradient>
+    <radialGradient id="piso" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <circle cx="200" cy="215" r="150" fill="#ffffff" opacity=".35"/>
+  <circle cx="330" cy="70" r="26" fill="#ffffff" opacity=".35"/>
+  <circle cx="62" cy="118" r="12" fill="#ffffff" opacity=".45"/>
+  <path d="M74 300 l6 -14 l6 14 l14 6 l-14 6 l-6 14 l-6 -14 l-14 -6 Z" fill="#ffffff" opacity=".7"/>
+  <ellipse cx="200" cy="336" rx="118" ry="16" fill="url(#piso)"/>
+
+  <rect x="176" y="296" width="48" height="34" rx="7" fill="#e53935"/>
+  <path d="M174 298 L226 298 L262 112 L138 112 Z" fill="#ffffff"/>
+  <rect x="134" y="94" width="132" height="22" rx="4" fill="#ffffff"/>
+  <g stroke="#000" stroke-opacity=".08" stroke-width="2"><path d="M140 96 V114"/><path d="M150 96 V114"/><path d="M160 96 V114"/><path d="M170 96 V114"/><path d="M180 96 V114"/><path d="M190 96 V114"/><path d="M200 96 V114"/><path d="M210 96 V114"/><path d="M220 96 V114"/><path d="M230 96 V114"/><path d="M240 96 V114"/><path d="M250 96 V114"/><path d="M260 96 V114"/></g>
+  <path d="M146 116 L162 116 L184 296 L176 296 Z" fill="url(#brillo)"/>
+  <path d="M152 150 L248 150 L236 250 L164 250 Z" fill="#e53935"/>
+  <g transform="translate(200 178) scale(0.95)" fill="#fff" color="#fff"><path d="M-14 -14 C-6 -20 6 -20 14 -14 C18 -6 14 6 10 18 C7 20 5 8 0 8 C-5 8 -7 20 -10 18 C-14 6 -18 -6 -14 -14Z"/></g>
+  <text x="200" y="228" text-anchor="middle" font-family="'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif" font-size="18.2" font-weight="800" fill="#fff" letter-spacing="1">DENTAL</text>
+  <text x="200" y="276" text-anchor="middle" font-family="'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif" font-size="13.0" font-weight="700" fill="#e53935" letter-spacing="1">100 ML</text>
+
+</svg>

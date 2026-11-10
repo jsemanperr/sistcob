@@ -58,8 +58,9 @@ async function api(url, options = {}) {
 function toast(msg) {
   const t = $('#toast');
   t.textContent = msg;
-  t.style.display = 'block';
-  setTimeout(() => { t.style.display = 'none'; }, 3000);
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), 3000);
 }
 
 async function init() {
@@ -882,89 +883,272 @@ async function caja() {
     <div class="card cash-actions">${actual.abierta ? `<button onclick="cerrarCaja(${actual.id})">Hacer corte y cerrar caja</button>` : '<button onclick="abrirCaja()">Abrir caja con conteo de efectivo</button>'}</div>`;
 }
 
+/* ======================= Punto de venta ======================= */
+const POS_FALLBACK_IMAGE = '/static/productos/producto.svg';
+const posState = { products: [], query: '', category: '', method: 'efectivo', paying: false };
+const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function productImage(p) {
+  return escapeHtml(p?.imagen || p?.imagen_url || POS_FALLBACK_IMAGE);
+}
+
 async function pos() {
-  const products = await api('/api/productos');
+  posState.products = await api('/api/productos');
+  posState.query = '';
+  posState.category = '';
+  const categories = [...new Set(posState.products.map((p) => p.categoria).filter(Boolean))].sort();
   $('#view').innerHTML = `
     <div class="pos-layout">
-      <div>
-        <div class="toolbar">
-          <input id="search" placeholder="Buscar por nombre o código..." oninput="filterProducts()">
-          <button class="secondary" onclick="scan()">▣ Escanear cámara</button>
+      <section class="pos-catalog">
+        <div class="pos-toolbar">
+          <label class="pos-search">
+            <span aria-hidden="true">⌕</span>
+            <input id="search" placeholder="Buscar o escanear código… (Enter agrega)" autocomplete="off" aria-label="Buscar producto o código de barras">
+            <kbd>/</kbd>
+          </label>
+          <button class="secondary scan-button" type="button" onclick="scan()"><span aria-hidden="true">▣</span> Cámara</button>
         </div>
-        <div id="products" class="product-grid">
-          ${products.map((p) => productCard(p)).join('')}
+        <div class="chip-row" id="pos-categories" role="toolbar" aria-label="Categorías">
+          <button class="chip active" type="button" data-cat="">Todo <span>${posState.products.length}</span></button>
+          ${categories.map((c) => `<button class="chip" type="button" data-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}
         </div>
-      </div>
-      <div class="card cart">
-        <h2>Carrito <span class="muted">(${state.cart.length})</span></h2>
-        <div id="cart-lines">${cartLines()}</div>
-        ${state.cart.length ? `
-          <div class="total-box">
-            <div class="total-row"><span>Subtotal</span><b>${money(cartSubtotal())}</b></div>
-            <div class="total-row"><span>IVA</span><b>${money(cartSubtotal() * Number(state.config.iva))}</b></div>
-            <div class="grand">${money(cartTotal())}</div>
-            <button class="full" onclick="payment()">Cobrar venta</button>
-          </div>
-        ` : '<div class="empty">Agrega productos para comenzar</div>'}
-      </div>
+        <div id="products" class="product-grid"></div>
+      </section>
+      <div class="card cart" id="pos-cart" role="region" aria-label="Venta actual"></div>
     </div>
+    <button id="pos-mobile-bar" class="pos-mobile-bar" type="button" hidden></button>
   `;
+
+  const search = $('#search');
+  search.addEventListener('input', () => {
+    posState.query = search.value;
+    renderPosProducts();
+  });
+  search.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const code = search.value.trim().toLowerCase();
+    if (!code) return;
+    const exact = posState.products.find((p) => String(p.codigo_barras).toLowerCase() === code);
+    const visible = filteredPosProducts();
+    const target = exact || (visible.length === 1 ? visible[0] : null);
+    if (target) {
+      add(target.id);
+      search.value = '';
+      posState.query = '';
+      renderPosProducts();
+    } else {
+      toast(visible.length ? 'Hay varios resultados: toca el producto que quieres' : 'No se encontró ese producto');
+    }
+  });
+  $('#pos-categories').addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-cat]');
+    if (!chip) return;
+    posState.category = chip.dataset.cat;
+    document.querySelectorAll('#pos-categories .chip').forEach((c) => c.classList.toggle('active', c === chip));
+    renderPosProducts();
+  });
+  $('#products').addEventListener('click', (event) => {
+    const card = event.target.closest('[data-pid]');
+    if (!card || card.disabled) return;
+    add(Number(card.dataset.pid), card);
+  });
+  $('#pos-cart').addEventListener('click', onCartClick);
+  $('#pos-mobile-bar').addEventListener('click', () => {
+    $('#pos-cart').classList.add('sheet-open');
+    document.body.classList.add('pos-sheet');
+  });
+
+  renderPosProducts();
+  renderPosCart();
+  if (window.matchMedia('(min-width: 801px)').matches) search.focus();
 }
 
-function productCard(p) {
-  return `<div class="product-card" data-name="${p.nombre.toLowerCase()} ${p.codigo_barras}" onclick="add(${p.id})">
-    <b>${p.nombre}</b>
-    <small class="muted">${p.codigo_barras} · Stock ${p.stock_actual}</small>
-    <div class="price">${money(p.precio_venta)}</div>
-  </div>`;
-}
-
-function filterProducts() {
-  const q = $('#search').value.toLowerCase();
-  document.querySelectorAll('.product-card').forEach((x) => {
-    x.style.display = x.dataset.name.includes(q) ? 'block' : 'none';
+function filteredPosProducts() {
+  const q = posState.query.trim().toLowerCase();
+  return posState.products.filter((p) => {
+    const text = `${p.nombre} ${p.codigo_barras} ${p.categoria || ''}`.toLowerCase();
+    return (!q || text.includes(q)) && (!posState.category || p.categoria === posState.category);
   });
 }
 
-function add(id) {
-  const product = state.cart.find((i) => i.id === id);
-  if (product) {
-    product.qty += 1;
-  } else {
-    const card = [...document.querySelectorAll('.product-card')].find((x) => x.onclick && x.onclick.toString().includes(`add(${id})`));
-    const name = card?.querySelector('b')?.textContent || 'Producto';
-    const price = Number((card?.querySelector('.price')?.textContent || '0').replace(/[^\d,.-]/g, '').replace(',', '.'));
-    state.cart.push({ id, qty: 1, name, price });
+function productCard(p, index = 0) {
+  const stock = Number(p.stock_actual);
+  const inCart = state.cart.find((i) => i.id === p.id)?.qty || 0;
+  const low = stock > 0 && stock <= Number(p.stock_minimo || 0);
+  return `<button type="button" class="product-card ${stock <= 0 ? 'is-out' : ''}" data-pid="${p.id}" style="--i:${Math.min(index, 16)}" ${stock <= 0 ? 'disabled' : ''} aria-label="Agregar ${escapeHtml(p.nombre)}, ${money(p.precio_venta)}">
+    <span class="pc-image"><img src="${productImage(p)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='${POS_FALLBACK_IMAGE}'">
+      ${inCart ? `<span class="pc-qty">${inCart}</span>` : ''}
+    </span>
+    <span class="pc-body">
+      <b>${escapeHtml(p.nombre)}</b>
+      <span class="pc-meta"><span class="stock-pill ${stock <= 0 ? 'out' : low ? 'low' : ''}">${stock <= 0 ? 'Agotado' : `${Number(stock).toLocaleString('es-MX')} en stock`}</span></span>
+      <span class="price">${money(p.precio_venta)}</span>
+    </span>
+  </button>`;
+}
+
+function renderPosProducts() {
+  const list = filteredPosProducts();
+  const grid = $('#products');
+  if (!grid) return;
+  grid.innerHTML = list.length
+    ? list.map((p, i) => productCard(p, i)).join('')
+    : `<div class="empty pos-empty"><span>🔍</span><b>Sin resultados</b><small>Prueba con otro nombre o código</small></div>`;
+}
+
+function filterProducts() {
+  posState.query = $('#search')?.value || '';
+  renderPosProducts();
+}
+
+function add(id, sourceCard) {
+  const product = posState.products.find((p) => p.id === id);
+  if (!product) {
+    toast('Producto no disponible');
+    return;
   }
-  pos();
+  const stock = Number(product.stock_actual);
+  const line = state.cart.find((i) => i.id === id);
+  if ((line?.qty || 0) + 1 > stock) {
+    toast(`Solo hay ${stock} en stock de ${product.nombre}`);
+    sourceCard?.classList.add('shake');
+    setTimeout(() => sourceCard?.classList.remove('shake'), 400);
+    return;
+  }
+  if (line) line.qty += 1;
+  else state.cart.push({ id, qty: 1, name: product.nombre, price: Number(product.precio_venta), image: product.imagen || product.imagen_url, stock });
+  posState.lastAdded = id;
+  const card = sourceCard || document.querySelector(`[data-pid="${id}"]`);
+  if (card && !reduceMotion) {
+    const plus = document.createElement('span');
+    plus.className = 'plus-one';
+    plus.textContent = '+1';
+    card.append(plus);
+    setTimeout(() => plus.remove(), 700);
+  }
+  refreshCardBadge(id);
+  renderPosCart();
+}
+
+function refreshCardBadge(id) {
+  const card = document.querySelector(`[data-pid="${id}"] .pc-image`);
+  if (!card) return;
+  const qty = state.cart.find((i) => i.id === id)?.qty || 0;
+  let badge = card.querySelector('.pc-qty');
+  if (!qty) { badge?.remove(); return; }
+  if (!badge) {
+    badge = document.createElement('span');
+    badge.className = 'pc-qty';
+    card.append(badge);
+  }
+  badge.textContent = qty;
+  badge.classList.remove('pop');
+  void badge.offsetWidth;
+  badge.classList.add('pop');
 }
 
 function cartSubtotal() {
-  return state.cart.reduce((sum, item) => sum + item.qty * item.price, 0);
+  return round2(state.cart.reduce((sum, item) => sum + round2(item.qty * item.price), 0));
+}
+
+function cartIva() {
+  return round2(cartSubtotal() * Number(state.config.iva));
 }
 
 function cartTotal() {
-  return cartSubtotal() * (1 + Number(state.config.iva));
+  return round2(cartSubtotal() + cartIva());
 }
 
 function cartLines() {
   return state.cart.map((i, n) => `
-    <div class="cart-line">
-      <div>
-        <b>${i.name}</b>
-        <small>${i.qty} × ${money(i.price)}</small>
+    <div class="cart-line ${posState.lastAdded === i.id ? 'flash' : ''}" data-index="${n}">
+      <img src="${escapeHtml(i.image || POS_FALLBACK_IMAGE)}" alt="" onerror="this.onerror=null;this.src='${POS_FALLBACK_IMAGE}'">
+      <div class="cl-info">
+        <b>${escapeHtml(i.name)}</b>
+        <small>${money(i.price)} c/u</small>
       </div>
-      <div>
-        <b>${money(i.qty * i.price)}</b>
-        <button class="danger" onclick="removeItem(${n})">×</button>
+      <b class="cl-total">${money(i.qty * i.price)}</b>
+      <div class="qty-stepper" role="group" aria-label="Cantidad de ${escapeHtml(i.name)}">
+        <button type="button" data-dec="${n}" aria-label="Quitar uno">${i.qty === 1 ? '🗑' : '−'}</button>
+        <span>${i.qty}</span>
+        <button type="button" data-inc="${n}" aria-label="Agregar uno">+</button>
       </div>
     </div>
   `).join('');
 }
 
-function removeItem(index) {
-  state.cart.splice(index, 1);
-  pos();
+function renderPosCart() {
+  const cart = $('#pos-cart');
+  if (!cart) return;
+  const items = state.cart.reduce((sum, i) => sum + i.qty, 0);
+  cart.innerHTML = `
+    <div class="cart-head">
+      <div><h2>Venta actual</h2><small class="muted">${items ? `${items} artículo${items === 1 ? '' : 's'}` : 'Sin productos'}</small></div>
+      <div class="cart-head-actions">
+        ${state.cart.length ? '<button class="ghost-btn" type="button" data-clear>Vaciar</button>' : ''}
+        <button class="ghost-btn sheet-close" type="button" data-close-sheet aria-label="Cerrar">✕</button>
+      </div>
+    </div>
+    <div id="cart-lines" class="cart-lines">${state.cart.length ? cartLines() : '<div class="empty cart-empty"><span class="cart-empty-icon">🛒</span><b>Listo para vender</b><small>Toca un producto o escanea su código</small></div>'}</div>
+    ${state.cart.length ? `
+      <div class="total-box">
+        <div class="total-row"><span>Subtotal</span><b>${money(cartSubtotal())}</b></div>
+        <div class="total-row"><span>IVA ${(Number(state.config.iva) * 100).toLocaleString('es-MX')}%</span><b>${money(cartIva())}</b></div>
+        <div class="grand-row"><span>Total</span><span class="grand" id="grand-total">${money(cartTotal())}</span></div>
+        <button class="full pay-button" type="button" data-pay>Cobrar ${money(cartTotal())} <kbd>F2</kbd></button>
+      </div>
+    ` : ''}
+  `;
+  const grand = $('#grand-total');
+  if (grand && !reduceMotion) grand.animate([{ transform: 'scale(1.08)', color: '#7cf0c0' }, { transform: 'scale(1)' }], { duration: 350, easing: 'ease-out' });
+  const flash = cart.querySelector('.cart-line.flash');
+  flash?.scrollIntoView({ block: 'nearest' });
+  posState.lastAdded = null;
+
+  const bar = $('#pos-mobile-bar');
+  if (bar) {
+    bar.hidden = !state.cart.length;
+    bar.innerHTML = `<span><b>${items}</b> art.</span><span>Ver venta</span><b>${money(cartTotal())}</b>`;
+    if (!state.cart.length) closeCartSheet();
+  }
+}
+
+function closeCartSheet() {
+  $('#pos-cart')?.classList.remove('sheet-open');
+  document.body.classList.remove('pos-sheet');
+}
+
+function onCartClick(event) {
+  const inc = event.target.closest('[data-inc]');
+  const dec = event.target.closest('[data-dec]');
+  if (inc) {
+    const item = state.cart[Number(inc.dataset.inc)];
+    if (item) add(item.id);
+  } else if (dec) {
+    removeItem(Number(dec.dataset.dec), 1);
+  } else if (event.target.closest('[data-clear]')) {
+    if (confirm('¿Vaciar la venta actual?')) {
+      const ids = state.cart.map((i) => i.id);
+      state.cart = [];
+      ids.forEach(refreshCardBadge);
+      renderPosCart();
+    }
+  } else if (event.target.closest('[data-pay]')) {
+    payment();
+  } else if (event.target.closest('[data-close-sheet]')) {
+    closeCartSheet();
+  }
+}
+
+function removeItem(index, amount = Infinity) {
+  const item = state.cart[index];
+  if (!item) return;
+  item.qty -= amount;
+  if (item.qty <= 0) state.cart.splice(index, 1);
+  refreshCardBadge(item.id);
+  renderPosCart();
 }
 
 async function scan() {
@@ -978,96 +1162,217 @@ async function scan() {
   modal.innerHTML = `
     <div class="modal-card">
       <h2>Escanear código</h2>
-      <div id="reader"></div>
-      <button class="secondary full" onclick="this.closest('.modal').remove()">Cerrar</button>
+      <p class="muted">Apunta la cámara al código de barras del producto.</p>
+      <div id="reader" class="reader"></div>
+      <button class="secondary full" type="button" data-close-scan>Cerrar</button>
     </div>
   `;
   document.body.append(modal);
 
   const scanner = new Html5Qrcode('reader');
-  await scanner.start(
-    { facingMode: 'environment' },
-    { fps: 10, qrbox: 250 },
-    async (code) => {
-      await scanner.stop();
-      modal.remove();
-      const products = await api('/api/productos?q=' + encodeURIComponent(code));
-      const product = products[0];
-      if (product) add(product.id);
-      else toast('Producto no encontrado; créalo desde Productos');
-    },
-    () => {}
-  );
+  const close = async () => {
+    try { await scanner.stop(); } catch { /* ya detenido */ }
+    modal.remove();
+  };
+  modal.querySelector('[data-close-scan]').onclick = close;
+  try {
+    await scanner.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: 250 },
+      async (code) => {
+        await close();
+        const product = posState.products.find((p) => p.codigo_barras === code)
+          || (await api('/api/productos?q=' + encodeURIComponent(code)))[0];
+        if (product) {
+          if (!posState.products.some((p) => p.id === product.id)) posState.products.push(product);
+          add(product.id);
+          toast(`${product.nombre} agregado`);
+        } else {
+          toast('Producto no encontrado; créalo desde Productos');
+        }
+      },
+      () => {}
+    );
+  } catch (error) {
+    modal.remove();
+    toast('No se pudo abrir la cámara. Revisa los permisos del navegador.');
+  }
+}
+
+function quickCashOptions(total) {
+  const options = new Set([Math.ceil(total)]);
+  [20, 50, 100, 200, 500, 1000].forEach((bill) => {
+    const value = Math.ceil(total / bill) * bill;
+    if (value >= total) options.add(value);
+  });
+  return [...options].filter((v) => v >= total).sort((a, b) => a - b).slice(0, 5);
 }
 
 async function payment() {
+  if (!state.cart.length || document.querySelector('.pay-modal')) return;
+  closeCartSheet();
   const total = cartTotal();
+  posState.method = 'efectivo';
   const modal = document.createElement('div');
-  modal.className = 'modal';
+  modal.className = 'modal pay-modal';
   modal.innerHTML = `
-    <div class="modal-card">
-      <h2>Confirmar cobro</h2>
-      <p class="grand">${money(total)}</p>
-      <select id="pay-method" onchange="toggleCash()">
-        <option value="efectivo">Efectivo</option>
-        <option value="tarjeta">Tarjeta</option>
-        <option value="transferencia">Transferencia</option>
-        <option value="mixto">Mixto</option>
-      </select>
-      <div id="cash-field">
-        <label>Monto recibido</label>
-        <input id="cash" type="number" step="0.01" oninput="changeCalc()" placeholder="${total.toFixed(2)}">
-        <div id="card-field" style="display:none">
-          <label>Tarjeta (calculada)</label>
-          <input id="card-amount" type="number" step="0.01" readonly>
-        </div>
-        <p id="change" class="green"></p>
+    <div class="modal-card pay-card" role="dialog" aria-modal="true" aria-labelledby="pay-title">
+      <div class="pay-header">
+        <span class="muted" id="pay-title">Total a cobrar</span>
+        <p class="grand">${money(total)}</p>
       </div>
+      <div class="method-grid" role="radiogroup" aria-label="Método de pago">
+        ${[['efectivo', '💵', 'Efectivo'], ['tarjeta', '💳', 'Tarjeta'], ['transferencia', '🏦', 'Transferencia'], ['mixto', '🔀', 'Mixto']].map(([value, icon, label]) => `
+          <button type="button" class="method ${value === 'efectivo' ? 'active' : ''}" role="radio" aria-checked="${value === 'efectivo'}" data-method="${value}"><span>${icon}</span>${label}</button>`).join('')}
+      </div>
+      <select id="pay-method" hidden><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option><option value="mixto">Mixto</option></select>
+      <div id="cash-field" class="cash-field">
+        <label for="cash">Efectivo recibido</label>
+        <input id="cash" type="number" inputmode="decimal" min="0" step="0.01" placeholder="${total.toFixed(2)}">
+        <div class="quick-cash">${quickCashOptions(total).map((v) => `<button type="button" class="chip" data-cash="${v}">${v === Math.ceil(total) && v - total < 1 ? 'Exacto ' : ''}${money(v)}</button>`).join('')}</div>
+        <div id="card-field" class="card-field" hidden><span>Con tarjeta</span><b id="card-amount">${money(0)}</b></div>
+        <div id="change" class="change-box"><span>Cambio</span><b>—</b></div>
+      </div>
+      <p id="pay-error" class="pay-error" role="alert" hidden></p>
       <div class="modal-actions">
-        <button class="secondary" onclick="this.closest('.modal').remove()">Cancelar</button>
-        <button onclick="finishPayment(this)">Confirmar cobro</button>
+        <button class="secondary" type="button" data-cancel>Cancelar <kbd>Esc</kbd></button>
+        <button type="button" class="confirm-pay" data-confirm>Confirmar cobro <kbd>Enter</kbd></button>
       </div>
     </div>
   `;
   document.body.append(modal);
+  const cash = modal.querySelector('#cash');
+  modal.querySelectorAll('[data-method]').forEach((button) => {
+    button.onclick = () => {
+      posState.method = button.dataset.method;
+      $('#pay-method').value = posState.method;
+      modal.querySelectorAll('[data-method]').forEach((b) => {
+        b.classList.toggle('active', b === button);
+        b.setAttribute('aria-checked', String(b === button));
+      });
+      toggleCash();
+    };
+  });
+  modal.querySelectorAll('[data-cash]').forEach((button) => {
+    button.onclick = () => {
+      cash.value = Number(button.dataset.cash).toFixed(2);
+      changeCalc();
+      modal.querySelector('[data-confirm]').focus();
+    };
+  });
+  cash.addEventListener('input', changeCalc);
+  modal.querySelector('[data-cancel]').onclick = () => modal.remove();
+  modal.querySelector('[data-confirm]').onclick = (event) => finishPayment(event.currentTarget);
+  modal.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') modal.remove();
+    if (event.key === 'Enter' && event.target.tagName !== 'BUTTON') {
+      event.preventDefault();
+      finishPayment(modal.querySelector('[data-confirm]'));
+    }
+  });
+  modal.addEventListener('click', (event) => { if (event.target === modal) modal.remove(); });
+  setTimeout(() => cash.focus(), 60);
 }
 
 function toggleCash() {
-  const method = $('#pay-method').value;
-  $('#cash-field').style.display = method === 'efectivo' || method === 'mixto' ? 'block' : 'none';
-  $('#card-field').style.display = method === 'mixto' ? 'block' : 'none';
-  if (method === 'mixto') changeCalc();
+  const method = posState.method;
+  const needsCash = method === 'efectivo' || method === 'mixto';
+  $('#cash-field').hidden = !needsCash;
+  $('#card-field').hidden = method !== 'mixto';
+  $('#change').hidden = method === 'mixto';
+  $('#pay-error').hidden = true;
+  if (needsCash) setTimeout(() => $('#cash')?.focus(), 30);
+  changeCalc();
 }
 
 function changeCalc() {
-  const x = Number($('#cash').value || 0) - cartTotal();
-  $('#change').textContent = x >= 0 ? `Cambio: ${money(x)}` : 'Falta efectivo';
+  const total = cartTotal();
+  const received = Number($('#cash')?.value || 0);
+  const box = $('#change');
+  if (box) {
+    const diff = round2(received - total);
+    box.classList.toggle('ok', received > 0 && diff >= 0);
+    box.classList.toggle('missing', received > 0 && diff < 0);
+    box.innerHTML = !received
+      ? '<span>Cambio</span><b>—</b>'
+      : diff >= 0 ? `<span>Cambio</span><b>${money(diff)}</b>` : `<span>Falta</span><b>${money(-diff)}</b>`;
+  }
   const card = $('#card-amount');
-  if (card) card.value = Math.max(0, cartTotal() - Number($('#cash').value || 0)).toFixed(2);
+  if (card) card.textContent = money(Math.max(0, total - received));
 }
 
 async function finishPayment(btn) {
+  if (posState.paying) return;
+  const method = posState.method;
+  const total = cartTotal();
+  const received = round2(Number($('#cash')?.value || 0));
+  const error = $('#pay-error');
+  const fail = (message) => {
+    error.textContent = message;
+    error.hidden = false;
+    btn.closest('.modal-card')?.animate([{ transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'none' }], { duration: 260 });
+  };
+  if (method === 'efectivo' && received < total) return fail(`El efectivo debe cubrir el total (${money(total)}).`);
+  if (method === 'mixto' && (received <= 0 || received >= total)) return fail('En pago mixto, el efectivo debe ser mayor a $0 y menor al total.');
+
+  posState.paying = true;
+  const label = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Cobrando…';
   try {
-    const method = $('#pay-method').value;
     const response = await api('/api/ventas', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         items: state.cart.map((i) => ({ producto_id: i.id, cantidad: i.qty })),
         metodo_pago: method,
-        efectivo_recibido: Number($('#cash')?.value || 0),
+        efectivo_recibido: method === 'efectivo' || method === 'mixto' ? received : 0,
       }),
     });
 
     btn.closest('.modal').remove();
     state.cart = [];
-    toast(`Venta ${response.folio} registrada`);
+    showSaleSuccess(response);
     await pos();
-    await verTicket(response.id, response.folio);
+    setTimeout(() => verTicket(response.id, response.folio), reduceMotion ? 0 : 1300);
   } catch (e) {
-    toast(e.message);
+    fail(e.message);
+    btn.disabled = false;
+    btn.innerHTML = label;
+  } finally {
+    posState.paying = false;
   }
 }
+
+function showSaleSuccess(sale) {
+  const overlay = document.createElement('div');
+  overlay.className = 'sale-success';
+  overlay.innerHTML = `
+    <div class="sale-success-card">
+      <svg class="check" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="39"/><path d="M26 43 L37 54 L59 31"/></svg>
+      <h2>¡Venta registrada!</h2>
+      <p class="muted">${escapeHtml(sale.folio)}</p>
+      <p class="grand">${money(sale.total)}</p>
+      ${Number(sale.cambio) > 0 ? `<p class="sale-change">Cambio: <b>${money(sale.cambio)}</b></p>` : ''}
+    </div>`;
+  document.body.append(overlay);
+  setTimeout(() => overlay.classList.add('out'), reduceMotion ? 900 : 1150);
+  setTimeout(() => overlay.remove(), reduceMotion ? 1000 : 1450);
+}
+
+document.addEventListener('keydown', (event) => {
+  if (activeView !== 'pos' || document.querySelector('.modal')) return;
+  const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  if (event.key === 'F2') {
+    event.preventDefault();
+    payment();
+  } else if (event.key === '/' && !typing) {
+    event.preventDefault();
+    $('#search')?.focus();
+  } else if (event.key === 'Escape') {
+    closeCartSheet();
+  }
+});
 
 async function verTicket(ventaId, folio) {
   try {
@@ -1147,11 +1452,11 @@ async function productos() {
         <tbody>
           ${products.map((p) => `
             <tr>
-              <td>${p.nombre}</td>
-              <td>${p.codigo_barras}</td>
+              <td><span class="prod-cell"><img src="${productImage(p)}" alt="" loading="lazy"><span>${escapeHtml(p.nombre)}<small class="muted">${escapeHtml(p.categoria || 'Sin categoría')}</small></span></span></td>
+              <td>${escapeHtml(p.codigo_barras)}</td>
               <td>${money(p.precio_venta)}</td>
               <td>${p.stock_actual}</td>
-              <td>${p.activo ? 'Activo' : 'Inactivo'}</td>
+              <td><span class="status-pill ${p.activo ? 'on' : 'off'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td>
               <td>
                 ${['admin', 'supervisor'].includes(state.user.rol) ? `<button class="secondary" data-edit-product="${p.id}">Editar</button>` : ''}
                 ${state.user.rol === 'admin' && p.activo ? `<button class="danger" data-delete-product="${p.id}" data-product-name="${encodeURIComponent(p.nombre)}">Eliminar</button>` : ''}
@@ -1193,7 +1498,9 @@ function newProduct() {
         <label>Stock mínimo<input id="new-min" type="number" min="0" step="0.001" value="0"></label>
         <label>Categoría<input id="new-category" placeholder="Bebidas, abarrotes..."></label>
         <label>Unidad<select id="new-unit"><option value="pieza">Pieza</option><option value="kg">Kilogramo</option><option value="litro">Litro</option><option value="caja">Caja</option></select></label>
+        <label class="span-2">Descripción<input id="new-description" maxlength="500" placeholder="Se muestra en la tienda en línea"></label>
       </div>
+      ${imageField('new', '')}
       <div class="modal-actions">
         <button class="secondary" onclick="this.closest('.modal').remove()">Cancelar</button>
         <button onclick="saveProduct(this)">Guardar producto</button>
@@ -1201,6 +1508,7 @@ function newProduct() {
     </div>
   `;
   document.body.append(modal);
+  wireImageField('new');
 }
 
 function editarProducto(producto) {
@@ -1211,23 +1519,49 @@ function editarProducto(producto) {
     <div class="modal-card product-form">
       <h2>Editar producto</h2>
       <div class="form-grid">
-        <label>Nombre *<input id="edit-name" value="${producto.nombre.replace(/"/g, '&quot;')}"></label>
-        <label>Código de barras *<input id="edit-code" value="${producto.codigo_barras.replace(/"/g, '&quot;')}"></label>
+        <label>Nombre *<input id="edit-name" value="${escapeHtml(producto.nombre)}"></label>
+        <label>Código de barras *<input id="edit-code" value="${escapeHtml(producto.codigo_barras)}"></label>
         <label>Precio de venta *<input id="edit-sale" type="number" min="0" step="0.01" value="${producto.precio_venta}"></label>
         <label>Precio de compra<input id="edit-cost" type="number" min="0" step="0.01" value="${producto.precio_compra || 0}"></label>
         <label>Stock actual<input id="edit-stock" type="number" min="0" step="0.001" value="${producto.stock_actual}"></label>
         <label>Stock mínimo<input id="edit-min" type="number" min="0" step="0.001" value="${producto.stock_minimo}"></label>
-        <label>Categoría<input id="edit-category" value="${producto.categoria || ''}"></label>
+        <label>Categoría<input id="edit-category" value="${escapeHtml(producto.categoria || '')}"></label>
         <label>Unidad<select id="edit-unit"><option value="pieza">Pieza</option><option value="kg">Kilogramo</option><option value="litro">Litro</option><option value="caja">Caja</option></select></label>
+        <label class="span-2">Descripción<input id="edit-description" maxlength="500" value="${escapeHtml(producto.descripcion || '')}"></label>
       </div>
+      ${imageField('edit', producto.imagen_url || '', producto)}
       <div class="modal-actions">
         <button class="secondary" onclick="this.closest('.modal').remove()">Cancelar</button>
-        <button onclick="guardarEdicionProducto(${producto.id}, this)">Guardar cambios</button>
+        <button data-proveedor="${escapeHtml(producto.proveedor || '')}" onclick="guardarEdicionProducto(${producto.id}, this)">Guardar cambios</button>
       </div>
     </div>
   `;
   document.body.append(modal);
   $('#edit-unit').value = producto.unidad_medida || 'pieza';
+  wireImageField('edit', producto);
+}
+
+function imageField(prefix, value, producto = null) {
+  const preview = value || producto?.imagen || POS_FALLBACK_IMAGE;
+  return `<div class="image-field">
+    <img id="${prefix}-image-preview" src="${escapeHtml(preview)}" alt="Vista previa">
+    <label>Imagen del producto <small class="muted">(URL opcional; si la dejas vacía se usa una ilustración automática)</small>
+      <input id="${prefix}-image" type="url" maxlength="500" placeholder="https://…/foto.jpg" value="${escapeHtml(value)}">
+    </label>
+  </div>`;
+}
+
+function wireImageField(prefix, producto = null) {
+  const input = $(`#${prefix}-image`);
+  const preview = $(`#${prefix}-image-preview`);
+  if (!input || !preview) return;
+  const fallback = producto?.imagen && !producto?.imagen_url ? producto.imagen : POS_FALLBACK_IMAGE;
+  preview.onerror = () => { preview.onerror = null; preview.src = POS_FALLBACK_IMAGE; };
+  input.addEventListener('input', () => {
+    const value = input.value.trim();
+    preview.onerror = () => { preview.src = POS_FALLBACK_IMAGE; };
+    preview.src = /^https?:\/\//.test(value) || value.startsWith('/static/') ? value : fallback;
+  });
 }
 
 async function guardarEdicionProducto(id, btn) {
@@ -1240,6 +1574,9 @@ async function guardarEdicionProducto(id, btn) {
     stock_minimo: Number($('#edit-min').value || 0),
     categoria: $('#edit-category').value.trim() || null,
     unidad_medida: $('#edit-unit').value,
+    descripcion: $('#edit-description').value.trim() || null,
+    imagen_url: $('#edit-image').value.trim() || null,
+    proveedor: btn.dataset.proveedor || null,
     activo: true,
   };
   if (!data.nombre || !data.codigo_barras || data.precio_venta <= 0) {
@@ -1281,6 +1618,8 @@ async function saveProduct(btn) {
     stock_minimo: Number($('#new-min').value || 0),
     categoria: $('#new-category').value.trim() || null,
     unidad_medida: $('#new-unit').value,
+    descripcion: $('#new-description').value.trim() || null,
+    imagen_url: $('#new-image').value.trim() || null,
   };
 
   if (!data.nombre || !data.codigo_barras || !data.precio_venta) {
@@ -1335,11 +1674,11 @@ async function inventario() {
         <tbody>
           ${products.map((p) => `
             <tr>
-              <td><b>${p.nombre}</b></td>
-              <td>${p.codigo_barras}</td>
-              <td>${p.stock_actual} ${p.unidad_medida}</td>
+              <td><span class="prod-cell"><img src="${productImage(p)}" alt="" loading="lazy"><b>${escapeHtml(p.nombre)}</b></span></td>
+              <td>${escapeHtml(p.codigo_barras)}</td>
+              <td>${p.stock_actual} ${escapeHtml(p.unidad_medida)}</td>
               <td>${p.stock_minimo}</td>
-              <td class="${p.bajo_stock ? 'red' : 'green'}">${p.bajo_stock ? 'Bajo stock' : 'Correcto'}</td>
+              <td><span class="status-pill ${p.bajo_stock ? 'warn' : 'on'}">${p.bajo_stock ? 'Bajo stock' : 'Correcto'}</span></td>
               <td>
                 ${puedeMover ? `<button class="secondary" onclick="abrirMovimiento(${p.id},'${p.nombre.replace(/'/g, "&#39;")}',${p.stock_actual},'${p.unidad_medida}')">Gestionar stock</button>` : ''}
                 <button class="secondary" onclick="verHistorial(${p.id},'${p.nombre.replace(/'/g, "&#39;")}')">Historial</button>
