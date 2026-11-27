@@ -1,7 +1,7 @@
 {
-  "name": "pos-virtual-desktop",
-  "version": "1.0.0",
-  "description": "Aplicación de escritorio para el POS Virtual",
+  "name": "super-central-desktop",
+  "version": "2.0.0",
+  "description": "Aplicación de escritorio del sistema de supermercado Súper Central",
   "main": "desktop/main.js",
   "private": true,
   "scripts": {
@@ -13,8 +13,8 @@
     "electron-builder": "^26.0.12"
   },
   "build": {
-    "appId": "mx.mitienda.pos",
-    "productName": "POS Virtual",
+    "appId": "mx.supercentral.pos",
+    "productName": "Súper Central",
     "files": [
       "desktop/**/*",
       "static/icon.svg",

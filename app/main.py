@@ -43,7 +43,7 @@ except (ImportError, OSError):
 
 
 class Configuracion(BaseSettings):
-    tienda_nombre: str = "Mi Tienda"
+    tienda_nombre: str = "Súper Central"
     tienda_direccion: str = "Av. Juarez 123, CDMX"
     tienda_telefono: str = "+52 55 1234 5678"
     tienda_rfc: str = "XAXX010101000"
@@ -149,6 +149,7 @@ class Cliente(Base):
     curp: Mapped[Optional[str]] = mapped_column(String(18), nullable=True)
     fecha_nacimiento: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     es_prueba: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    puntos: Mapped[Optional[int]] = mapped_column(Integer, default=0, nullable=True)
 
 
 class ClienteApiIn(BaseModel):
@@ -212,6 +213,9 @@ class Producto(Base):
     imagen_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
     fecha_creacion: Mapped[datetime] = mapped_column(FechaUTC, default=lambda: datetime.now(timezone.utc))
+    precio_oferta: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    oferta_inicio: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    oferta_fin: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
 
 
 class Venta(Base):
@@ -229,8 +233,12 @@ class Venta(Base):
     cambio: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     estado: Mapped[str] = mapped_column(String(20), default="completada")
     notas: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    cliente_id: Mapped[Optional[int]] = mapped_column(ForeignKey("clientes.id"), nullable=True)
+    puntos_ganados: Mapped[Optional[int]] = mapped_column(Integer, default=0, nullable=True)
+    puntos_usados: Mapped[Optional[int]] = mapped_column(Integer, default=0, nullable=True)
     detalles: Mapped[list["DetalleVenta"]] = relationship(cascade="all, delete-orphan")
     cajero: Mapped[Usuario] = relationship()
+    cliente: Mapped[Optional[Cliente]] = relationship()
 
 
 class DetalleVenta(Base):
@@ -322,6 +330,90 @@ class ConteoCaja(Base):
     caja: Mapped[Caja] = relationship()
 
 
+class Ajuste(Base):
+    """Configuración del negocio editable desde el panel (clave/valor)."""
+
+    __tablename__ = "ajustes"
+    clave: Mapped[str] = mapped_column(String(60), primary_key=True)
+    valor: Mapped[str] = mapped_column(String(500), default="")
+
+
+class Auditoria(Base):
+    """Bitácora de acciones sensibles del sistema."""
+
+    __tablename__ = "auditoria"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fecha: Mapped[datetime] = mapped_column(FechaUTC, default=lambda: datetime.now(timezone.utc), index=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    usuario_nombre: Mapped[str] = mapped_column(String(120), default="Sistema")
+    accion: Mapped[str] = mapped_column(String(40), index=True)
+    detalle: Mapped[str] = mapped_column(String(400))
+
+
+class Proveedor(Base):
+    __tablename__ = "proveedores"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(150), index=True)
+    contacto: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    telefono: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    email: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
+    notas: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    fecha_creacion: Mapped[datetime] = mapped_column(FechaUTC, default=lambda: datetime.now(timezone.utc))
+
+
+class OrdenCompra(Base):
+    __tablename__ = "ordenes_compra"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    folio: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    proveedor_id: Mapped[int] = mapped_column(ForeignKey("proveedores.id"))
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    fecha: Mapped[datetime] = mapped_column(FechaUTC, default=lambda: datetime.now(timezone.utc), index=True)
+    fecha_recepcion: Mapped[Optional[datetime]] = mapped_column(FechaUTC, nullable=True)
+    estado: Mapped[str] = mapped_column(String(20), default="pendiente")
+    notas: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    total: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    detalles: Mapped[list["DetalleOrdenCompra"]] = relationship(cascade="all, delete-orphan")
+    proveedor: Mapped[Proveedor] = relationship()
+    usuario: Mapped[Usuario] = relationship()
+
+
+class DetalleOrdenCompra(Base):
+    __tablename__ = "detalle_orden_compra"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    orden_id: Mapped[int] = mapped_column(ForeignKey("ordenes_compra.id"))
+    producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"))
+    cantidad: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    costo_unitario: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    producto: Mapped[Producto] = relationship()
+
+
+class Devolucion(Base):
+    __tablename__ = "devoluciones"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    folio: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    venta_id: Mapped[int] = mapped_column(ForeignKey("ventas.id"), index=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    fecha: Mapped[datetime] = mapped_column(FechaUTC, default=lambda: datetime.now(timezone.utc), index=True)
+    motivo: Mapped[str] = mapped_column(String(250))
+    monto: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    metodo_reembolso: Mapped[str] = mapped_column(String(30), default="efectivo")
+    detalles: Mapped[list["DetalleDevolucion"]] = relationship(cascade="all, delete-orphan")
+    venta: Mapped[Venta] = relationship()
+    usuario: Mapped[Usuario] = relationship()
+
+
+class DetalleDevolucion(Base):
+    __tablename__ = "detalle_devolucion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    devolucion_id: Mapped[int] = mapped_column(ForeignKey("devoluciones.id"))
+    producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"))
+    cantidad: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    monto: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    producto: Mapped[Producto] = relationship()
+
+
 def correo_valido(valor: str) -> str:
     correo = valor.strip().lower()
     if (
@@ -337,6 +429,10 @@ def correo_valido(valor: str) -> str:
 ROLES_VALIDOS = {"admin", "supervisor", "cajero"}
 METODOS_PAGO_VENTA = {"efectivo", "tarjeta", "transferencia", "mixto"}
 CANTIDAD_MAXIMA_LINEA = Decimal("100000")
+# Programa de lealtad: se gana 1 punto por cada PESOS_POR_PUNTO del total pagado
+# y cada punto vale VALOR_PUNTO pesos de descuento al redimirlo.
+PESOS_POR_PUNTO = Decimal("20")
+VALOR_PUNTO = Decimal("1")
 
 
 class ProductoIn(BaseModel):
@@ -352,6 +448,25 @@ class ProductoIn(BaseModel):
     proveedor: Optional[str] = Field(default=None, max_length=150)
     imagen_url: Optional[str] = Field(default=None, max_length=500)
     activo: bool = True
+    precio_oferta: Optional[Decimal] = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    oferta_inicio: Optional[date] = None
+    oferta_fin: Optional[date] = None
+
+    @field_validator("precio_oferta")
+    @classmethod
+    def validar_precio_oferta(cls, valor: Optional[Decimal], info) -> Optional[Decimal]:
+        precio_venta = info.data.get("precio_venta")
+        if valor is not None and precio_venta is not None and valor >= precio_venta:
+            raise ValueError("El precio de oferta debe ser menor al precio normal")
+        return valor
+
+    @field_validator("oferta_fin")
+    @classmethod
+    def validar_vigencia(cls, valor: Optional[date], info) -> Optional[date]:
+        inicio = info.data.get("oferta_inicio")
+        if valor and inicio and valor < inicio:
+            raise ValueError("La oferta no puede terminar antes de empezar")
+        return valor
 
     @field_validator("codigo_barras", "nombre", "unidad_medida")
     @classmethod
@@ -376,6 +491,24 @@ class ProductoIn(BaseModel):
         return valor
 
 
+def oferta_activa(precio_oferta: Optional[Decimal], inicio: Optional[date], fin: Optional[date]) -> bool:
+    if precio_oferta is None or precio_oferta <= 0:
+        return False
+    hoy = hoy_local()
+    if inicio and hoy < inicio:
+        return False
+    if fin and hoy > fin:
+        return False
+    return True
+
+
+def precio_vigente(producto: "Producto") -> Decimal:
+    """Precio al que se vende hoy: el de oferta si está activa, si no el normal."""
+    if oferta_activa(producto.precio_oferta, producto.oferta_inicio, producto.oferta_fin):
+        return Decimal(producto.precio_oferta)
+    return Decimal(producto.precio_venta)
+
+
 class ProductoOut(BaseModel):
     # Respuesta sin restricciones de entrada para no fallar con registros históricos.
     id: int
@@ -391,6 +524,9 @@ class ProductoOut(BaseModel):
     proveedor: Optional[str] = None
     imagen_url: Optional[str] = None
     activo: bool = True
+    precio_oferta: Optional[Decimal] = None
+    oferta_inicio: Optional[date] = None
+    oferta_fin: Optional[date] = None
     model_config = ConfigDict(from_attributes=True)
 
     @computed_field
@@ -398,6 +534,16 @@ class ProductoOut(BaseModel):
     def imagen(self) -> str:
         """Imagen lista para mostrar: la registrada o una ilustración acorde."""
         return imagen_para(self.imagen_url, self.nombre, self.categoria)
+
+    @computed_field
+    @property
+    def en_oferta(self) -> bool:
+        return oferta_activa(self.precio_oferta, self.oferta_inicio, self.oferta_fin)
+
+    @computed_field
+    @property
+    def precio_actual(self) -> Decimal:
+        return Decimal(self.precio_oferta) if self.en_oferta else Decimal(self.precio_venta)
 
 
 class ItemVenta(BaseModel):
@@ -411,6 +557,8 @@ class VentaIn(BaseModel):
     metodo_pago: str = "efectivo"
     efectivo_recibido: Decimal = Field(default=0, ge=0, max_digits=12)
     notas: Optional[str] = Field(default=None, max_length=500)
+    cliente_id: Optional[int] = Field(default=None, gt=0)
+    puntos_usados: int = Field(default=0, ge=0, le=1_000_000)
 
 
 class UsuarioIn(BaseModel):
@@ -543,6 +691,65 @@ class CajaCerrarIn(BaseModel):
     denominaciones: dict[str, int] = Field(default_factory=dict)
 
 
+class ProveedorIn(BaseModel):
+    nombre: str = Field(min_length=2, max_length=150)
+    contacto: Optional[str] = Field(default=None, max_length=120)
+    telefono: Optional[str] = Field(default=None, max_length=30)
+    email: Optional[str] = Field(default=None, max_length=180)
+    notas: Optional[str] = Field(default=None, max_length=300)
+    activo: bool = True
+
+    @field_validator("nombre")
+    @classmethod
+    def limpiar_nombre(cls, valor: str) -> str:
+        valor = valor.strip()
+        if len(valor) < 2:
+            raise ValueError("El nombre del proveedor es obligatorio")
+        return valor
+
+    @field_validator("contacto", "telefono", "email", "notas")
+    @classmethod
+    def limpiar_opcionales(cls, valor: Optional[str]) -> Optional[str]:
+        if valor is None:
+            return None
+        return valor.strip() or None
+
+
+class ItemOrdenCompra(BaseModel):
+    producto_id: int = Field(gt=0)
+    cantidad: Decimal = Field(gt=0, le=CANTIDAD_MAXIMA_LINEA, max_digits=12, decimal_places=3)
+    costo_unitario: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+
+
+class OrdenCompraIn(BaseModel):
+    proveedor_id: int = Field(gt=0)
+    notas: Optional[str] = Field(default=None, max_length=500)
+    items: list[ItemOrdenCompra] = Field(min_length=1, max_length=500)
+
+
+class ItemDevolucion(BaseModel):
+    producto_id: int = Field(gt=0)
+    cantidad: Decimal = Field(gt=0, le=CANTIDAD_MAXIMA_LINEA, max_digits=12, decimal_places=3)
+
+
+class DevolucionIn(BaseModel):
+    items: list[ItemDevolucion] = Field(min_length=1, max_length=500)
+    motivo: str = Field(min_length=3, max_length=250)
+
+
+class AjustesIn(BaseModel):
+    nombre: str = Field(min_length=2, max_length=120)
+    direccion: str = Field(default="", max_length=250)
+    telefono: str = Field(default="", max_length=30)
+    rfc: str = Field(default="", max_length=20)
+    leyenda_ticket: str = Field(default="¡Gracias por su compra!", max_length=200)
+
+    @field_validator("nombre", "direccion", "telefono", "rfc", "leyenda_ticket")
+    @classmethod
+    def limpiar(cls, valor: str) -> str:
+        return valor.strip()
+
+
 def db():
     session = SessionLocal()
     try:
@@ -559,6 +766,39 @@ def registrar_notificacion(session: Session, tipo: str, mensaje: str) -> None:
     mensaje = mensaje[:300]
     session.add(Notificacion(tipo=tipo, mensaje=mensaje))
     session.info.setdefault("notificaciones_push_pendientes", []).append(mensaje)
+
+
+def registrar_auditoria(session: Session, usuario: Optional[Usuario], accion: str, detalle: str) -> None:
+    """Agrega una entrada a la bitácora; se confirma junto con la transacción en curso."""
+    session.add(Auditoria(
+        usuario_id=usuario.id if usuario else None,
+        usuario_nombre=(usuario.nombre if usuario else "Sistema")[:120],
+        accion=accion[:40],
+        detalle=detalle[:400],
+    ))
+
+
+def ajustes_por_defecto() -> dict[str, str]:
+    return {
+        "nombre": settings.tienda_nombre,
+        "direccion": settings.tienda_direccion,
+        "telefono": settings.tienda_telefono,
+        "rfc": settings.tienda_rfc,
+        "leyenda_ticket": "¡Gracias por su compra!",
+    }
+
+
+def obtener_ajustes(session: Session) -> dict[str, str]:
+    """Configuración del negocio: lo guardado en la base con respaldo en variables de entorno.
+
+    Un valor vacío guardado se respeta (por ejemplo, negocio sin RFC); solo el
+    nombre vuelve al predeterminado si queda vacío.
+    """
+    valores = ajustes_por_defecto()
+    for ajuste in session.query(Ajuste).all():
+        if ajuste.clave in valores and (ajuste.valor or ajuste.clave != "nombre"):
+            valores[ajuste.clave] = ajuste.valor
+    return valores
 
 
 def registrar_cliente_tienda(
@@ -785,6 +1025,31 @@ def migrar_token_comprobante(database_engine=None) -> None:
             pedido.ticket_token = secrets.token_urlsafe(32)
 
 
+def migrar_esquema(database_engine=None) -> None:
+    """Agrega columnas nuevas a bases existentes (SQLite y PostgreSQL)."""
+    database_engine = database_engine or engine
+    inspector = sqlalchemy_inspect(database_engine)
+    nuevas_columnas = {
+        "clientes": [("puntos", "puntos INTEGER DEFAULT 0")],
+        "ventas": [
+            ("cliente_id", "cliente_id INTEGER"),
+            ("puntos_ganados", "puntos_ganados INTEGER DEFAULT 0"),
+            ("puntos_usados", "puntos_usados INTEGER DEFAULT 0"),
+        ],
+        "productos": [
+            ("precio_oferta", "precio_oferta NUMERIC(12, 2)"),
+            ("oferta_inicio", "oferta_inicio DATE"),
+            ("oferta_fin", "oferta_fin DATE"),
+        ],
+    }
+    for tabla, columnas in nuevas_columnas.items():
+        existentes = {columna["name"] for columna in inspector.get_columns(tabla)}
+        for nombre, ddl in columnas:
+            if nombre not in existentes:
+                with database_engine.begin() as conexion:
+                    conexion.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {ddl}"))
+
+
 def agregar_compra_simulada(session: Session) -> str:
     clientes = session.query(Cliente).filter(Cliente.es_prueba.is_(True)).all()
     productos = session.query(Producto).filter(
@@ -905,6 +1170,7 @@ def service_worker():
 async def iniciar():
     global _SIMULADOR_COMPRAS
     Base.metadata.create_all(engine)
+    migrar_esquema()
     migrar_token_comprobante()
     asegurar_claves_push()
     en_railway = bool(os.getenv("RAILWAY_PROJECT_ID"))
@@ -1032,10 +1298,11 @@ def herramienta_faker():
 
 
 @app.get("/tienda", response_class=HTMLResponse)
-def tienda_publica():
+def tienda_publica(session: Session = Depends(db)):
+    nombre = obtener_ajustes(session)["nombre"]
     with open("templates/tienda.html", encoding="utf-8") as archivo:
         return HTMLResponse(
-            archivo.read().replace("{{ tienda_nombre }}", html.escape(settings.tienda_nombre))
+            archivo.read().replace("{{ tienda_nombre }}", html.escape(nombre))
         )
 
 
@@ -1052,7 +1319,10 @@ def catalogo_publico(session: Session = Depends(db)):
             "nombre": producto.nombre,
             "descripcion": producto.descripcion,
             "categoria": producto.categoria,
-            "precio_venta": producto.precio_venta,
+            # La tienda cobra el precio vigente (con oferta aplicada si está activa).
+            "precio_venta": precio_vigente(producto),
+            "precio_normal": producto.precio_venta,
+            "en_oferta": oferta_activa(producto.precio_oferta, producto.oferta_inicio, producto.oferta_fin),
             "stock_actual": producto.stock_actual,
             "unidad_medida": producto.unidad_medida,
             "imagen_url": imagen_producto(producto),
@@ -1176,7 +1446,7 @@ def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
         producto = session.get(Producto, producto_id)
         if not producto:
             raise HTTPException(404, "Uno de los productos ya no está disponible")
-        linea = dinero(cantidad * producto.precio_venta)
+        linea = dinero(cantidad * precio_vigente(producto))
         subtotal += linea
         detalles.append((producto, cantidad, linea))
 
@@ -1211,7 +1481,7 @@ def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
     if not administrador:
         raise HTTPException(503, "No hay un usuario administrador para registrar el movimiento")
     for producto, cantidad, linea in detalles:
-        pedido.detalles.append(DetallePedido(producto_id=producto.id, cantidad=cantidad, precio_unitario=producto.precio_venta, subtotal=linea))
+        pedido.detalles.append(DetallePedido(producto_id=producto.id, cantidad=cantidad, precio_unitario=precio_vigente(producto), subtotal=linea))
         session.add(MovimientoInventario(
             producto_id=producto.id,
             tipo="reserva_web",
@@ -1405,6 +1675,7 @@ def listar_clientes(
             "curp": cliente.curp,
             "fecha_nacimiento": cliente.fecha_nacimiento,
             "es_prueba": cliente.es_prueba,
+            "puntos": cliente.puntos or 0,
             "compras": cantidad,
             "total_compras": total_compras,
             "ultima_compra": ultima_compra,
@@ -1603,6 +1874,7 @@ def cambiar_estado_pedido(
         "pedido",
         f"Pedido {pedido.folio}: estado {data.estado.replace('_', ' ')}.",
     )
+    registrar_auditoria(session, usuario, "pedido", f"Cambió el pedido {pedido.folio} a estado {data.estado.replace('_', ' ')}.")
     session.commit()
     return {"id": pedido.id, "folio": pedido.folio, "estado": pedido.estado}
 
@@ -1660,6 +1932,8 @@ def login(form: OAuth2PasswordRequestForm = Depends(), session: Session = Depend
         raise HTTPException(401, "Correo o contraseña incorrectos")
     if not usuario.activo:
         raise HTTPException(403, "El usuario está desactivado; contacta al administrador")
+    registrar_auditoria(session, usuario, "sesion", "Inicio de sesión en el panel.")
+    session.commit()
     return {"access_token": token(usuario), "token_type": "bearer", "usuario": {"id": usuario.id, "nombre": usuario.nombre, "rol": usuario.rol}}
 
 
@@ -1687,7 +1961,7 @@ def listar_usuarios(
 def crear_usuario(
     data: UsuarioIn,
     session: Session = Depends(db),
-    _: Usuario = Depends(exigir_roles("admin")),
+    actual: Usuario = Depends(exigir_roles("admin")),
 ):
     if data.rol not in ROLES_VALIDOS:
         raise HTTPException(400, "Rol inválido")
@@ -1702,6 +1976,7 @@ def crear_usuario(
     )
     session.add(usuario)
     registrar_notificacion(session, "registro", f"Usuario registrado: {usuario.nombre}.")
+    registrar_auditoria(session, actual, "usuario", f"Creó el usuario {usuario.nombre} con rol {usuario.rol}.")
     session.commit()
     session.refresh(usuario)
     return {"id": usuario.id, "nombre": usuario.nombre, "email": usuario.email, "rol": usuario.rol, "activo": usuario.activo}
@@ -1737,6 +2012,7 @@ def editar_usuario(
     for clave, valor in cambios.items():
         setattr(usuario, clave, valor.strip() if isinstance(valor, str) else valor)
     registrar_notificacion(session, "registro", f"Usuario actualizado: {usuario.nombre}.")
+    registrar_auditoria(session, actual, "usuario", f"Actualizó el usuario {usuario.nombre} ({', '.join(cambios) or 'sin cambios'}).")
     session.commit()
     return {"id": usuario.id, "nombre": usuario.nombre, "email": usuario.email, "rol": usuario.rol, "activo": usuario.activo}
 
@@ -1758,6 +2034,7 @@ def desactivar_usuario(
         raise HTTPException(409, "Debe quedar al menos un administrador activo")
     usuario.activo = False
     registrar_notificacion(session, "registro", f"Usuario desactivado: {usuario.nombre}.")
+    registrar_auditoria(session, actual, "usuario", f"Desactivó el usuario {usuario.nombre}.")
     session.commit()
     return {"ok": True}
 
@@ -1784,6 +2061,7 @@ def crear_producto(data: ProductoIn, session: Session = Depends(db), _: Usuario 
     if producto.stock_actual:
         session.add(MovimientoInventario(producto_id=producto.id, tipo="entrada", cantidad=producto.stock_actual, motivo="Inventario inicial", usuario_id=_.id))
     registrar_notificacion(session, "producto", f"Producto registrado: {producto.nombre}.")
+    registrar_auditoria(session, _, "producto", f"Creó el producto {producto.nombre} ({producto.codigo_barras}).")
     session.commit()
     session.refresh(producto)
     return producto
@@ -1803,6 +2081,7 @@ def editar_producto(producto_id: int, data: ProductoIn, session: Session = Depen
     for clave, valor in data.model_dump().items():
         setattr(producto, clave, valor)
     registrar_notificacion(session, "producto", f"Producto actualizado: {producto.nombre}.")
+    registrar_auditoria(session, _, "producto", f"Editó el producto {producto.nombre} ({producto.codigo_barras}).")
     session.commit()
     session.refresh(producto)
     return producto
@@ -1815,6 +2094,7 @@ def eliminar_producto(producto_id: int, session: Session = Depends(db), _: Usuar
         raise HTTPException(404, "Producto no encontrado")
     producto.activo = False
     registrar_notificacion(session, "producto", f"Producto desactivado: {producto.nombre}.")
+    registrar_auditoria(session, _, "producto", f"Desactivó el producto {producto.nombre} ({producto.codigo_barras}).")
     session.commit()
     return {"ok": True}
 
@@ -1883,6 +2163,15 @@ def calcular_totales_venta(
 def crear_venta(data: VentaIn, session: Session = Depends(db), usuario: Usuario = Depends(usuario_actual)):
     if data.metodo_pago not in METODOS_PAGO_VENTA:
         raise HTTPException(400, "Método de pago inválido")
+    cliente = session.get(Cliente, data.cliente_id) if data.cliente_id else None
+    if data.cliente_id and not cliente:
+        raise HTTPException(404, "Cliente no encontrado")
+    if data.puntos_usados:
+        if not cliente:
+            raise HTTPException(400, "Para usar puntos primero indica el cliente")
+        disponibles = cliente.puntos or 0
+        if data.puntos_usados > disponibles:
+            raise HTTPException(400, f"El cliente solo tiene {disponibles} puntos disponibles")
     cantidades: dict[int, Decimal] = {}
     for item in data.items:
         cantidades[item.producto_id] = cantidades.get(item.producto_id, Decimal("0")) + item.cantidad
@@ -1893,10 +2182,18 @@ def crear_venta(data: VentaIn, session: Session = Depends(db), usuario: Usuario 
             raise HTTPException(404, f"Producto {producto_id} no encontrado")
         if producto.stock_actual < cantidad:
             raise HTTPException(400, f"Stock insuficiente para {producto.nombre} (disponible: {Decimal(producto.stock_actual).normalize():f})")
-        linea = dinero(cantidad * producto.precio_venta)
-        detalles.append((producto, cantidad, linea))
+        precio = precio_vigente(producto)
+        linea = dinero(cantidad * precio)
+        detalles.append((producto, cantidad, precio, linea))
+    subtotal_bruto = dinero(sum((linea for _, _, _, linea in detalles), Decimal("0")))
+    # El descuento manual se topa al subtotal; los puntos sí se validan estricto
+    # para no descontar puntos del cliente sin darle valor a cambio.
+    descuento_manual = min(dinero(data.descuento), subtotal_bruto)
+    descuento_puntos = dinero(Decimal(data.puntos_usados) * VALOR_PUNTO)
+    if descuento_puntos > subtotal_bruto - descuento_manual:
+        raise HTTPException(400, "Los puntos usados superan el importe a pagar")
     subtotal, descuento, iva, total = calcular_totales_venta(
-        [linea for _, _, linea in detalles], data.descuento, settings.tienda_iva
+        [linea for _, _, _, linea in detalles], descuento_manual + descuento_puntos, settings.tienda_iva
     )
     efectivo = dinero(data.efectivo_recibido)
     if data.metodo_pago == "efectivo":
@@ -1911,24 +2208,42 @@ def crear_venta(data: VentaIn, session: Session = Depends(db), usuario: Usuario 
         # Tarjeta o transferencia: no entra efectivo a la caja.
         efectivo = Decimal("0.00")
         cambio = Decimal("0.00")
-    venta = Venta(folio=f"V-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(4).upper()}", cajero_id=usuario.id, subtotal=subtotal, iva=iva, descuento=descuento, total=total, metodo_pago=data.metodo_pago, efectivo_recibido=efectivo, cambio=cambio, notas=data.notas.strip() if data.notas else None)
+    puntos_ganados = int(total // PESOS_POR_PUNTO) if cliente else 0
+    venta = Venta(folio=f"V-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(4).upper()}", cajero_id=usuario.id, subtotal=subtotal, iva=iva, descuento=descuento, total=total, metodo_pago=data.metodo_pago, efectivo_recibido=efectivo, cambio=cambio, notas=data.notas.strip() if data.notas else None, cliente_id=cliente.id if cliente else None, puntos_ganados=puntos_ganados, puntos_usados=data.puntos_usados if cliente else 0)
     session.add(venta)
     session.flush()
-    for producto, cantidad, linea in detalles:
+    for producto, cantidad, precio, linea in detalles:
         if not descontar_existencia(session, producto.id, cantidad):
             raise HTTPException(
                 409,
                 f"El inventario de {producto.nombre} cambió; actualiza y vuelve a intentar",
             )
-        venta.detalles.append(DetalleVenta(producto_id=producto.id, cantidad=cantidad, precio_unitario=producto.precio_venta, subtotal=linea))
+        venta.detalles.append(DetalleVenta(producto_id=producto.id, cantidad=cantidad, precio_unitario=precio, subtotal=linea))
         session.add(MovimientoInventario(producto_id=producto.id, tipo="venta", cantidad=-cantidad, motivo=venta.folio, usuario_id=usuario.id))
+    if cliente:
+        cliente.puntos = (cliente.puntos or 0) - venta.puntos_usados + puntos_ganados
     registrar_notificacion(
         session,
         "venta",
         f"Venta {venta.folio} · ${total:.2f} MXN · {usuario.nombre}.",
     )
+    registrar_auditoria(session, usuario, "venta", f"Registró la venta {venta.folio} por ${total:,.2f} ({venta.metodo_pago}){f' a {cliente.nombre}' if cliente else ''}.")
     session.commit()
-    return {"id": venta.id, "folio": venta.folio, "subtotal": subtotal, "iva": iva, "descuento": descuento, "total": total, "efectivo_recibido": efectivo, "cambio": cambio, "metodo_pago": venta.metodo_pago}
+    return {
+        "id": venta.id,
+        "folio": venta.folio,
+        "subtotal": subtotal,
+        "iva": iva,
+        "descuento": descuento,
+        "total": total,
+        "efectivo_recibido": efectivo,
+        "cambio": cambio,
+        "metodo_pago": venta.metodo_pago,
+        "cliente": cliente.nombre if cliente else None,
+        "puntos_ganados": puntos_ganados,
+        "puntos_usados": venta.puntos_usados,
+        "puntos_cliente": (cliente.puntos or 0) if cliente else None,
+    }
 
 
 @app.post("/api/ventas/{venta_id}/cancelar")
@@ -1948,12 +2263,17 @@ def cancelar_venta(
             devolver_existencia(session, producto, detalle.cantidad)
             session.add(MovimientoInventario(producto_id=producto.id, tipo="devolucion", cantidad=detalle.cantidad, motivo=f"Cancelación {venta.folio}", usuario_id=usuario.id))
     venta.estado = "cancelada"
+    if venta.cliente_id:
+        cliente = session.get(Cliente, venta.cliente_id)
+        if cliente:
+            cliente.puntos = (cliente.puntos or 0) + (venta.puntos_usados or 0) - (venta.puntos_ganados or 0)
     registrar_notificacion(
         session,
         "inventario",
         f"Existencias devueltas por cancelación de venta {venta.folio}.",
     )
     registrar_notificacion(session, "venta", f"Venta cancelada: {venta.folio}.")
+    registrar_auditoria(session, usuario, "venta", f"Canceló la venta {venta.folio} por ${venta.total:,.2f}; el inventario se devolvió.")
     session.commit()
     return {"id": venta.id, "folio": venta.folio, "estado": venta.estado}
 
@@ -1961,7 +2281,155 @@ def cancelar_venta(
 @app.get("/api/ventas")
 def listar_ventas(limite: int = 50, session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
     ventas = session.query(Venta).order_by(Venta.fecha.desc()).limit(max(1, min(limite, 200))).all()
-    return [{"id": v.id, "folio": v.folio, "fecha": v.fecha, "total": v.total, "metodo_pago": v.metodo_pago, "cajero": v.cajero.nombre, "estado": v.estado} for v in ventas]
+    devueltos = dict(session.query(Devolucion.venta_id, func.coalesce(func.sum(Devolucion.monto), 0)).group_by(Devolucion.venta_id).all())
+    return [{
+        "id": v.id,
+        "folio": v.folio,
+        "fecha": v.fecha,
+        "total": v.total,
+        "metodo_pago": v.metodo_pago,
+        "cajero": v.cajero.nombre,
+        "estado": v.estado,
+        "cliente": v.cliente.nombre if v.cliente else None,
+        "devuelto": devueltos.get(v.id, Decimal("0")),
+    } for v in ventas]
+
+
+def cantidades_devueltas(session: Session, venta_id: int) -> dict[int, Decimal]:
+    filas = session.query(
+        DetalleDevolucion.producto_id,
+        func.coalesce(func.sum(DetalleDevolucion.cantidad), 0),
+    ).join(Devolucion, Devolucion.id == DetalleDevolucion.devolucion_id).filter(
+        Devolucion.venta_id == venta_id
+    ).group_by(DetalleDevolucion.producto_id).all()
+    return {producto_id: Decimal(str(cantidad)) for producto_id, cantidad in filas}
+
+
+@app.get("/api/ventas/{venta_id}/detalle")
+def detalle_venta(venta_id: int, session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
+    venta = session.get(Venta, venta_id)
+    if not venta:
+        raise HTTPException(404, "Venta no encontrada")
+    devueltas = cantidades_devueltas(session, venta.id)
+    devoluciones = session.query(Devolucion).filter_by(venta_id=venta.id).order_by(Devolucion.fecha).all()
+    return {
+        "id": venta.id,
+        "folio": venta.folio,
+        "fecha": venta.fecha,
+        "estado": venta.estado,
+        "metodo_pago": venta.metodo_pago,
+        "subtotal": venta.subtotal,
+        "descuento": venta.descuento,
+        "iva": venta.iva,
+        "total": venta.total,
+        "cajero": venta.cajero.nombre,
+        "cliente": venta.cliente.nombre if venta.cliente else None,
+        "puntos_ganados": venta.puntos_ganados or 0,
+        "puntos_usados": venta.puntos_usados or 0,
+        "notas": venta.notas,
+        "lineas": [{
+            "producto_id": d.producto_id,
+            "nombre": d.producto.nombre,
+            "cantidad": d.cantidad,
+            "precio_unitario": d.precio_unitario,
+            "subtotal": d.subtotal,
+            "devuelto": devueltas.get(d.producto_id, Decimal("0")),
+        } for d in venta.detalles],
+        "devoluciones": [{
+            "folio": dev.folio,
+            "fecha": dev.fecha,
+            "monto": dev.monto,
+            "motivo": dev.motivo,
+            "usuario": dev.usuario.nombre,
+        } for dev in devoluciones],
+    }
+
+
+@app.post("/api/ventas/{venta_id}/devolver")
+def devolver_venta(
+    venta_id: int,
+    data: DevolucionIn,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    venta = session.get(Venta, venta_id)
+    if not venta:
+        raise HTTPException(404, "Venta no encontrada")
+    if venta.estado == "cancelada":
+        raise HTTPException(409, "La venta está cancelada; no admite devoluciones")
+    vendidas = {d.producto_id: Decimal(d.cantidad) for d in venta.detalles}
+    precios = {d.producto_id: Decimal(d.precio_unitario) for d in venta.detalles}
+    devueltas = cantidades_devueltas(session, venta.id)
+    cantidades: dict[int, Decimal] = {}
+    for item in data.items:
+        cantidades[item.producto_id] = cantidades.get(item.producto_id, Decimal("0")) + item.cantidad
+    # Se valida todo antes de crear registros para no dejar devoluciones a medias.
+    for producto_id, cantidad in cantidades.items():
+        if producto_id not in vendidas:
+            raise HTTPException(400, "Uno de los productos no pertenece a esta venta")
+        disponible = vendidas[producto_id] - devueltas.get(producto_id, Decimal("0"))
+        if cantidad > disponible:
+            producto = session.get(Producto, producto_id)
+            nombre = producto.nombre if producto else f"producto {producto_id}"
+            raise HTTPException(400, f"Solo quedan {disponible.normalize():f} por devolver de {nombre}")
+    # El reembolso reparte proporcionalmente descuento e IVA del ticket original.
+    factor = (Decimal(venta.total) / Decimal(venta.subtotal)) if Decimal(venta.subtotal) > 0 else Decimal("1")
+    devolucion = Devolucion(
+        folio=f"D-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}",
+        venta_id=venta.id,
+        usuario_id=usuario.id,
+        motivo=data.motivo.strip(),
+        monto=Decimal("0"),
+    )
+    session.add(devolucion)
+    session.flush()
+    monto_total = Decimal("0")
+    for producto_id, cantidad in cantidades.items():
+        producto = session.get(Producto, producto_id)
+        if producto:
+            devolver_existencia(session, producto, cantidad)
+            session.add(MovimientoInventario(producto_id=producto_id, tipo="devolucion", cantidad=cantidad, motivo=f"Devolución {devolucion.folio} ({venta.folio})", usuario_id=usuario.id))
+        monto_linea = dinero(precios[producto_id] * cantidad * factor)
+        monto_total += monto_linea
+        devolucion.detalles.append(DetalleDevolucion(producto_id=producto_id, cantidad=cantidad, monto=monto_linea))
+    devolucion.monto = dinero(monto_total)
+    todas_devueltas = all(
+        devueltas.get(pid, Decimal("0")) + cantidades.get(pid, Decimal("0")) >= vendidas[pid]
+        for pid in vendidas
+    )
+    if todas_devueltas:
+        venta.estado = "devuelta"
+    registrar_notificacion(session, "venta", f"Devolución {devolucion.folio} de la venta {venta.folio} · ${devolucion.monto:.2f} MXN.")
+    registrar_auditoria(session, usuario, "devolucion", f"Devolvió ${devolucion.monto:,.2f} de la venta {venta.folio} ({data.motivo.strip()}).")
+    session.commit()
+    return {
+        "id": devolucion.id,
+        "folio": devolucion.folio,
+        "venta_folio": venta.folio,
+        "monto": devolucion.monto,
+        "estado_venta": venta.estado,
+    }
+
+
+@app.get("/api/clientes/buscar")
+def buscar_clientes_pos(q: str = "", session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
+    """Búsqueda ligera para asociar cliente en el cobro (disponible para cajeros)."""
+    busqueda = q.strip()[:80]
+    if len(busqueda) < 2:
+        return []
+    patron = f"%{busqueda}%"
+    clientes = session.query(Cliente).filter(or_(
+        Cliente.nombre.ilike(patron),
+        Cliente.email.ilike(patron),
+        Cliente.telefono.ilike(patron),
+    )).order_by(Cliente.nombre).limit(8).all()
+    return [{
+        "id": c.id,
+        "nombre": c.nombre,
+        "email": c.email,
+        "telefono": c.telefono,
+        "puntos": c.puntos or 0,
+    } for c in clientes]
 
 
 def efectivo_neto_ventas(ventas: list["Venta"]) -> Decimal:
@@ -1969,6 +2437,16 @@ def efectivo_neto_ventas(ventas: list["Venta"]) -> Decimal:
         (v.efectivo_recibido - v.cambio for v in ventas if v.metodo_pago in {"efectivo", "mixto"}),
         Decimal("0"),
     ))
+
+
+def efectivo_devoluciones(session: Session, usuario_id: int, desde: datetime) -> Decimal:
+    """Reembolsos en efectivo entregados por el usuario desde la apertura de su caja."""
+    valor = session.query(func.coalesce(func.sum(Devolucion.monto), 0)).filter(
+        Devolucion.usuario_id == usuario_id,
+        Devolucion.fecha >= desde,
+        Devolucion.metodo_reembolso == "efectivo",
+    ).scalar()
+    return dinero(Decimal(str(valor or 0)))
 
 
 @app.post("/api/cajas/abrir")
@@ -1986,6 +2464,7 @@ def abrir_caja(data: CajaAbrirIn, session: Session = Depends(db), usuario: Usuar
         "caja",
         f"Caja abierta por {usuario.nombre} · ${contado:.2f} MXN de fondo.",
     )
+    registrar_auditoria(session, usuario, "caja", f"Abrió caja con ${contado:,.2f} de fondo.")
     session.commit()
     session.refresh(caja)
     if data.denominaciones:
@@ -1999,8 +2478,8 @@ def caja_actual(session: Session = Depends(db), usuario: Usuario = Depends(usuar
     caja = session.query(Caja).filter_by(usuario_id=usuario.id, estado="abierta").first()
     if not caja:
         return {"abierta": False}
-    ventas = session.query(Venta).filter(Venta.cajero_id == usuario.id, Venta.fecha >= caja.fecha_apertura, Venta.estado == "completada").all()
-    efectivo = efectivo_neto_ventas(ventas)
+    ventas = session.query(Venta).filter(Venta.cajero_id == usuario.id, Venta.fecha >= caja.fecha_apertura, Venta.estado.in_(["completada", "devuelta"])).all()
+    efectivo = efectivo_neto_ventas(ventas) - efectivo_devoluciones(session, usuario.id, caja.fecha_apertura)
     conteo = session.query(ConteoCaja).filter_by(caja_id=caja.id).first()
     return {"abierta": True, "id": caja.id, "efectivo_inicial": caja.efectivo_inicial, "denominaciones_apertura": json.loads(conteo.apertura) if conteo and conteo.apertura else {}, "ventas": len(ventas), "efectivo_esperado": dinero(caja.efectivo_inicial + efectivo)}
 
@@ -2012,8 +2491,8 @@ def cerrar_caja(caja_id: int, data: CajaCerrarIn, session: Session = Depends(db)
         raise HTTPException(404, "Caja no encontrada")
     if caja.estado != "abierta":
         raise HTTPException(409, "La caja ya está cerrada")
-    ventas = session.query(Venta).filter(Venta.cajero_id == usuario.id, Venta.fecha >= caja.fecha_apertura, Venta.estado == "completada").all()
-    efectivo_esperado = dinero(caja.efectivo_inicial + efectivo_neto_ventas(ventas))
+    ventas = session.query(Venta).filter(Venta.cajero_id == usuario.id, Venta.fecha >= caja.fecha_apertura, Venta.estado.in_(["completada", "devuelta"])).all()
+    efectivo_esperado = dinero(caja.efectivo_inicial + efectivo_neto_ventas(ventas) - efectivo_devoluciones(session, usuario.id, caja.fecha_apertura))
     contado = contar_denominaciones(data.denominaciones) if data.denominaciones else dinero(data.efectivo_final)
     if data.denominaciones and contado != dinero(data.efectivo_final):
         raise HTTPException(400, "El efectivo final no coincide con el desglose")
@@ -2030,6 +2509,7 @@ def cerrar_caja(caja_id: int, data: CajaCerrarIn, session: Session = Depends(db)
         "caja",
         f"Caja cerrada por {usuario.nombre} · diferencia ${caja.efectivo_final - efectivo_esperado:.2f} MXN.",
     )
+    registrar_auditoria(session, usuario, "caja", f"Cerró caja: contado ${contado:,.2f}, esperado ${efectivo_esperado:,.2f}, diferencia ${contado - efectivo_esperado:,.2f}.")
     session.commit()
     return {"id": caja.id, "estado": caja.estado, "efectivo_esperado": dinero(efectivo_esperado), "efectivo_final": caja.efectivo_final, "diferencia": dinero(caja.efectivo_final - efectivo_esperado), "ventas": len(ventas)}
 
@@ -2043,7 +2523,9 @@ def cantidad_legible(cantidad: Decimal) -> str:
     return f"{Decimal(cantidad).normalize():f}"
 
 
-def html_ticket_venta(venta: "Venta") -> str:
+def html_ticket_venta(venta: "Venta", negocio: Optional[dict[str, str]] = None) -> str:
+    negocio = negocio or ajustes_por_defecto()
+
     def e(valor) -> str:
         return html.escape(str(valor if valor is not None else ""))
 
@@ -2063,7 +2545,17 @@ def html_ticket_venta(venta: "Venta") -> str:
     efectivo = ""
     if venta.metodo_pago in {"efectivo", "mixto"}:
         efectivo = f"<br>Efectivo recibido: ${venta.efectivo_recibido:,.2f} · Cambio: ${venta.cambio:,.2f}"
-    cancelada = "<p class='cancelada'>VENTA CANCELADA</p>" if venta.estado != "completada" else ""
+    avisos = {"cancelada": "VENTA CANCELADA", "devuelta": "VENTA DEVUELTA"}
+    cancelada = f"<p class='cancelada'>{avisos[venta.estado]}</p>" if venta.estado in avisos else ""
+    linea_cliente = f"<br><b>Cliente:</b> {e(venta.cliente.nombre)}" if venta.cliente else ""
+    puntos = ""
+    if venta.cliente and ((venta.puntos_ganados or 0) or (venta.puntos_usados or 0)):
+        partes = []
+        if venta.puntos_usados:
+            partes.append(f"usaste {venta.puntos_usados} puntos")
+        if venta.puntos_ganados:
+            partes.append(f"ganaste {venta.puntos_ganados} puntos")
+        puntos = f"<p class='centro'>Programa de lealtad: {' y '.join(partes)}.</p>"
     return f"""<!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Ticket {e(venta.folio)}</title><style>
 body{{font:14px/1.45 -apple-system,'Segoe UI',Roboto,Arial,sans-serif;max-width:420px;margin:24px auto;padding:0 16px;color:#17202a;background:#fff}}
 h1{{font-size:20px;margin:0 0 4px;color:#0a6e86;text-align:center}}.centro{{text-align:center;color:#55606b;margin:0}}
@@ -2074,16 +2566,16 @@ td,th{{padding:6px 4px;border-bottom:1px solid #eceff2;text-align:left;vertical-
 .cancelada{{color:#b42318;font-weight:800;text-align:center;border:2px solid #b42318;padding:6px;border-radius:6px}}
 .acciones{{display:flex;justify-content:center;gap:10px;margin-top:14px}}.whatsapp{{padding:10px 16px;background:#25d366;color:#0b3d22;border-radius:8px;font-weight:700;text-decoration:none}}
 @media print{{.acciones{{display:none}}body{{margin:0}}}}</style></head><body>
-<h1>{e(settings.tienda_nombre)}</h1><p class='centro'>{e(settings.tienda_direccion)}<br>{e(settings.tienda_telefono)} · RFC {e(settings.tienda_rfc)}</p><hr>
-{cancelada}<p><b>Folio:</b> {e(venta.folio)}<br><b>Fecha:</b> {fecha_mexico(venta.fecha)}<br><b>Cajero:</b> {e(venta.cajero.nombre)}</p>
+<h1>{e(negocio["nombre"])}</h1><p class='centro'>{e(negocio["direccion"])}<br>{e(negocio["telefono"])}{f" · RFC {e(negocio['rfc'])}" if negocio.get("rfc") else ""}</p><hr>
+{cancelada}<p><b>Folio:</b> {e(venta.folio)}<br><b>Fecha:</b> {fecha_mexico(venta.fecha)}<br><b>Cajero:</b> {e(venta.cajero.nombre)}{linea_cliente}</p>
 <table><thead><tr><th>Cant.</th><th>Producto</th><th class='num'>Precio</th><th class='num'>Importe</th></tr></thead><tbody>{filas}</tbody></table>
 <div class='totales'><p><span>Subtotal</span><span>${venta.subtotal:,.2f}</span></p>
 <p><span>Descuento</span><span>-${venta.descuento:,.2f}</span></p>
 <p><span>IVA ({settings.tienda_iva:.0%})</span><span>${venta.iva:,.2f}</span></p>
 <p class='total'><span>TOTAL</span><span>${venta.total:,.2f}</span></p></div>
-<p>Método de pago: {e(metodos.get(venta.metodo_pago, venta.metodo_pago))}{efectivo}</p><hr>
+<p>Método de pago: {e(metodos.get(venta.metodo_pago, venta.metodo_pago))}{efectivo}</p>{puntos}<hr>
 <p class='centro'>Verificación digital</p><img class='qr' src='data:image/svg+xml;base64,{qr_ticket(venta.folio)}' alt='Código QR de verificación del ticket'>
-<p class='centro'>{e(venta.folio)}<br>¡Gracias por su compra!</p>
+<p class='centro'>{e(venta.folio)}<br>{e(negocio.get("leyenda_ticket") or "¡Gracias por su compra!")}</p>
 <div class="acciones"><a class="whatsapp" href="{enlace_whatsapp}" target="_blank" rel="noopener noreferrer">Compartir por WhatsApp</a></div></body></html>"""
 
 
@@ -2092,7 +2584,7 @@ def ticket(venta_id: int, session: Session = Depends(db), _: Usuario = Depends(u
     venta = session.get(Venta, venta_id)
     if not venta:
         raise HTTPException(404, "Venta no encontrada")
-    return HTMLResponse(html_ticket_venta(venta))
+    return HTMLResponse(html_ticket_venta(venta, obtener_ajustes(session)))
 
 
 @app.get("/api/ventas/{venta_id}/pdf")
@@ -2102,7 +2594,7 @@ def ticket_pdf(venta_id: int, session: Session = Depends(db), _: Usuario = Depen
     venta = session.get(Venta, venta_id)
     if not venta:
         raise HTTPException(404, "Venta no encontrada")
-    pdf = HTML(string=html_ticket_venta(venta)).write_pdf()
+    pdf = HTML(string=html_ticket_venta(venta, obtener_ajustes(session))).write_pdf()
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="ticket-{venta.folio}.pdf"'})
 
 
@@ -2138,6 +2630,7 @@ def mover_inventario(producto_id: int, data: MovimientoIn, session: Session = De
         "inventario",
         f"{data.tipo.title()} de inventario · {producto.nombre} · stock {nuevo_stock}.",
     )
+    registrar_auditoria(session, usuario, "inventario", f"Movimiento de {data.tipo} en {producto.nombre}: {delta} ({data.motivo.strip()}).")
     session.commit()
     session.refresh(movimiento)
     return {"id": movimiento.id, "producto_id": producto.id, "stock_anterior": nuevo_stock - delta, "stock_nuevo": nuevo_stock, "cantidad": delta, "tipo": data.tipo, "motivo": movimiento.motivo}
@@ -2149,6 +2642,255 @@ def historial_inventario(producto_id: int, session: Session = Depends(db), _: Us
         raise HTTPException(404, "Producto no encontrado")
     movimientos = session.query(MovimientoInventario).filter_by(producto_id=producto_id).order_by(MovimientoInventario.fecha.desc()).limit(100).all()
     return [{"id": m.id, "tipo": m.tipo, "cantidad": m.cantidad, "motivo": m.motivo, "fecha": m.fecha, "usuario": m.usuario.nombre if m.usuario else "—"} for m in movimientos]
+
+
+# ======================= Proveedores y órdenes de compra =======================
+
+@app.get("/api/proveedores")
+def listar_proveedores(
+    q: str = "",
+    incluir_inactivos: bool = False,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    consulta = session.query(Proveedor)
+    if not incluir_inactivos:
+        consulta = consulta.filter(Proveedor.activo.is_(True))
+    busqueda = q.strip()[:80]
+    if busqueda:
+        patron = f"%{busqueda}%"
+        consulta = consulta.filter(or_(Proveedor.nombre.ilike(patron), Proveedor.contacto.ilike(patron), Proveedor.email.ilike(patron)))
+    proveedores = consulta.order_by(Proveedor.nombre).limit(200).all()
+    return [{
+        "id": p.id,
+        "nombre": p.nombre,
+        "contacto": p.contacto,
+        "telefono": p.telefono,
+        "email": p.email,
+        "notas": p.notas,
+        "activo": p.activo,
+    } for p in proveedores]
+
+
+@app.post("/api/proveedores", status_code=201)
+def crear_proveedor(
+    data: ProveedorIn,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    proveedor = Proveedor(**data.model_dump())
+    session.add(proveedor)
+    registrar_auditoria(session, usuario, "proveedor", f"Registró el proveedor {proveedor.nombre}.")
+    session.commit()
+    session.refresh(proveedor)
+    return {"id": proveedor.id, "nombre": proveedor.nombre}
+
+
+@app.put("/api/proveedores/{proveedor_id}")
+def editar_proveedor(
+    proveedor_id: int,
+    data: ProveedorIn,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    proveedor = session.get(Proveedor, proveedor_id)
+    if not proveedor:
+        raise HTTPException(404, "Proveedor no encontrado")
+    for clave, valor in data.model_dump().items():
+        setattr(proveedor, clave, valor)
+    registrar_auditoria(session, usuario, "proveedor", f"Actualizó el proveedor {proveedor.nombre}.")
+    session.commit()
+    return {"id": proveedor.id, "nombre": proveedor.nombre, "activo": proveedor.activo}
+
+
+@app.delete("/api/proveedores/{proveedor_id}")
+def desactivar_proveedor(
+    proveedor_id: int,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin")),
+):
+    proveedor = session.get(Proveedor, proveedor_id)
+    if not proveedor:
+        raise HTTPException(404, "Proveedor no encontrado")
+    proveedor.activo = False
+    registrar_auditoria(session, usuario, "proveedor", f"Desactivó el proveedor {proveedor.nombre}.")
+    session.commit()
+    return {"ok": True}
+
+
+@app.get("/api/ordenes-compra/sugerencia")
+def sugerencia_orden_compra(
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    """Productos bajo mínimo con la cantidad sugerida para reponer el doble del mínimo."""
+    productos = session.query(Producto).filter(
+        Producto.activo.is_(True),
+        Producto.stock_actual < Producto.stock_minimo,
+    ).order_by(Producto.stock_actual).limit(200).all()
+    sugerencias = []
+    for p in productos:
+        objetivo = Decimal(p.stock_minimo) * 2
+        faltante = objetivo - Decimal(p.stock_actual)
+        if faltante <= 0:
+            faltante = Decimal("1")
+        sugerencias.append({
+            "producto_id": p.id,
+            "nombre": p.nombre,
+            "codigo_barras": p.codigo_barras,
+            "stock_actual": p.stock_actual,
+            "stock_minimo": p.stock_minimo,
+            "cantidad_sugerida": faltante,
+            "costo_unitario": p.precio_compra,
+            "proveedor": p.proveedor,
+        })
+    return sugerencias
+
+
+@app.get("/api/ordenes-compra")
+def listar_ordenes_compra(
+    limite: int = 50,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    ordenes = session.query(OrdenCompra).order_by(OrdenCompra.fecha.desc()).limit(max(1, min(limite, 200))).all()
+    return [{
+        "id": o.id,
+        "folio": o.folio,
+        "fecha": o.fecha,
+        "fecha_recepcion": o.fecha_recepcion,
+        "proveedor": o.proveedor.nombre,
+        "usuario": o.usuario.nombre,
+        "estado": o.estado,
+        "total": o.total,
+        "articulos": len(o.detalles),
+        "notas": o.notas,
+    } for o in ordenes]
+
+
+@app.get("/api/ordenes-compra/{orden_id}")
+def detalle_orden_compra(
+    orden_id: int,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    orden = session.get(OrdenCompra, orden_id)
+    if not orden:
+        raise HTTPException(404, "Orden de compra no encontrada")
+    return {
+        "id": orden.id,
+        "folio": orden.folio,
+        "fecha": orden.fecha,
+        "fecha_recepcion": orden.fecha_recepcion,
+        "proveedor": orden.proveedor.nombre,
+        "usuario": orden.usuario.nombre,
+        "estado": orden.estado,
+        "total": orden.total,
+        "notas": orden.notas,
+        "lineas": [{
+            "producto_id": d.producto_id,
+            "nombre": d.producto.nombre,
+            "codigo_barras": d.producto.codigo_barras,
+            "cantidad": d.cantidad,
+            "costo_unitario": d.costo_unitario,
+            "subtotal": d.subtotal,
+        } for d in orden.detalles],
+    }
+
+
+@app.post("/api/ordenes-compra", status_code=201)
+def crear_orden_compra(
+    data: OrdenCompraIn,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    proveedor = session.get(Proveedor, data.proveedor_id)
+    if not proveedor or not proveedor.activo:
+        raise HTTPException(404, "Proveedor no encontrado o inactivo")
+    cantidades: dict[int, ItemOrdenCompra] = {}
+    for item in data.items:
+        previo = cantidades.get(item.producto_id)
+        if previo:
+            previo.cantidad += item.cantidad
+        else:
+            cantidades[item.producto_id] = item.model_copy()
+    orden = OrdenCompra(
+        folio=f"OC-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}",
+        proveedor_id=proveedor.id,
+        usuario_id=usuario.id,
+        notas=data.notas.strip() if data.notas else None,
+        total=Decimal("0"),
+    )
+    session.add(orden)
+    session.flush()
+    total = Decimal("0")
+    for item in cantidades.values():
+        producto = session.get(Producto, item.producto_id)
+        if not producto or not producto.activo:
+            raise HTTPException(404, f"Producto {item.producto_id} no encontrado")
+        linea = dinero(item.cantidad * item.costo_unitario)
+        total += linea
+        orden.detalles.append(DetalleOrdenCompra(
+            producto_id=producto.id,
+            cantidad=item.cantidad,
+            costo_unitario=item.costo_unitario,
+            subtotal=linea,
+        ))
+    orden.total = dinero(total)
+    registrar_notificacion(session, "inventario", f"Orden de compra {orden.folio} a {proveedor.nombre} · ${orden.total:.2f} MXN.")
+    registrar_auditoria(session, usuario, "compra", f"Creó la orden {orden.folio} a {proveedor.nombre} por ${orden.total:,.2f}.")
+    session.commit()
+    return {"id": orden.id, "folio": orden.folio, "total": orden.total, "estado": orden.estado}
+
+
+@app.post("/api/ordenes-compra/{orden_id}/recibir")
+def recibir_orden_compra(
+    orden_id: int,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    orden = session.get(OrdenCompra, orden_id)
+    if not orden:
+        raise HTTPException(404, "Orden de compra no encontrada")
+    if orden.estado != "pendiente":
+        raise HTTPException(409, "La orden ya fue recibida o cancelada")
+    for detalle in orden.detalles:
+        producto = session.get(Producto, detalle.producto_id)
+        if not producto:
+            continue
+        producto.stock_actual = Decimal(producto.stock_actual) + Decimal(detalle.cantidad)
+        if detalle.costo_unitario > 0:
+            producto.precio_compra = detalle.costo_unitario
+        session.add(MovimientoInventario(
+            producto_id=producto.id,
+            tipo="entrada",
+            cantidad=detalle.cantidad,
+            motivo=f"Recepción {orden.folio}",
+            usuario_id=usuario.id,
+        ))
+    orden.estado = "recibida"
+    orden.fecha_recepcion = datetime.now(timezone.utc)
+    registrar_notificacion(session, "inventario", f"Mercancía recibida de la orden {orden.folio}.")
+    registrar_auditoria(session, usuario, "compra", f"Recibió la orden {orden.folio} de {orden.proveedor.nombre}; inventario y costos actualizados.")
+    session.commit()
+    return {"id": orden.id, "folio": orden.folio, "estado": orden.estado}
+
+
+@app.post("/api/ordenes-compra/{orden_id}/cancelar")
+def cancelar_orden_compra(
+    orden_id: int,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    orden = session.get(OrdenCompra, orden_id)
+    if not orden:
+        raise HTTPException(404, "Orden de compra no encontrada")
+    if orden.estado != "pendiente":
+        raise HTTPException(409, "Solo se puede cancelar una orden pendiente")
+    orden.estado = "cancelada"
+    registrar_auditoria(session, usuario, "compra", f"Canceló la orden {orden.folio} de {orden.proveedor.nombre}.")
+    session.commit()
+    return {"id": orden.id, "folio": orden.folio, "estado": orden.estado}
 
 
 @app.get("/api/reportes/resumen")
@@ -2177,7 +2919,7 @@ def reporte_dashboard(
         inicio_periodo = (inicio_periodo - timedelta(days=1)).replace(day=1)
     inicio_periodo_dt = inicio_dia_local(inicio_periodo)
     ventas = session.query(Venta).filter(
-        Venta.estado == "completada",
+        Venta.estado.in_(["completada", "devuelta"]),
         Venta.fecha >= inicio_periodo_dt,
         Venta.fecha < fin_manana,
     ).all()
@@ -2250,17 +2992,42 @@ def reporte_dashboard(
     clientes_recientes = session.query(Cliente).order_by(Cliente.id.desc()).limit(8).all()
     productos_activos = session.query(Producto).filter(Producto.activo.is_(True)).all()
 
+    def costo_ventas(inicio: datetime) -> Decimal:
+        """Costo estimado de lo vendido (al precio de compra vigente del producto)."""
+        valor = session.query(func.sum(DetalleVenta.cantidad * Producto.precio_compra)).join(
+            Producto, Producto.id == DetalleVenta.producto_id
+        ).join(Venta, Venta.id == DetalleVenta.venta_id).filter(
+            Venta.estado.in_(["completada", "devuelta"]),
+            Venta.fecha >= inicio,
+            Venta.fecha < fin_manana,
+        ).scalar()
+        return dinero(Decimal(str(valor or 0)))
+
+    devoluciones_hoy = session.query(func.coalesce(func.sum(Devolucion.monto), 0)).filter(
+        Devolucion.fecha >= inicio_dia_local(hoy),
+        Devolucion.fecha < fin_manana,
+    ).scalar()
+    ordenes_pendientes = session.query(OrdenCompra).filter_by(estado="pendiente").count()
+
+    venta_neta_hoy = sum((v.subtotal - v.descuento for v in ventas_hoy), Decimal("0"))
+    venta_neta_mes = sum((v.subtotal - v.descuento for v in ventas_del_mes), Decimal("0"))
+    ingresos_hoy = sum((v.total for v in ventas_hoy), Decimal("0"))
+
     return {
         "hoy": {
             "ventas": len(ventas_hoy),
-            "ingresos": sum((v.total for v in ventas_hoy), Decimal("0")),
+            "ingresos": ingresos_hoy,
             "gastos": sum((g.monto for g in gastos_hoy), Decimal("0")),
             "pedidos_web": len(pedidos_hoy),
+            "utilidad": dinero(venta_neta_hoy - costo_ventas(inicio_dia_local(hoy))),
+            "ticket_promedio": dinero(ingresos_hoy / len(ventas_hoy)) if ventas_hoy else Decimal("0.00"),
+            "devoluciones": dinero(Decimal(str(devoluciones_hoy or 0))),
         },
         "mes": {
             "ventas": len(ventas_del_mes),
             "ingresos": sum((v.total for v in ventas_del_mes), Decimal("0")),
             "gastos": sum((g.monto for g in gastos_del_mes), Decimal("0")),
+            "utilidad": dinero(venta_neta_mes - costo_ventas(inicio_dia_local(inicio_mes))),
             "pedidos_web": len(pedidos_del_mes),
             "pedidos_web_solicitado": sum(
                 (p.total for p in pedidos_del_mes), Decimal("0")
@@ -2269,6 +3036,7 @@ def reporte_dashboard(
             - sum((g.monto for g in gastos_del_mes), Decimal("0"))),
         },
         "pedidos_pendientes": pedidos_pendientes,
+        "ordenes_pendientes": ordenes_pendientes,
         "clientes": {
             "total": session.query(Cliente).count(),
             "con_correo": session.query(Cliente).filter(
@@ -2411,6 +3179,7 @@ def registrar_gasto(
         "gasto",
         f"Gasto registrado · {gasto.concepto} · ${gasto.monto}.",
     )
+    registrar_auditoria(session, usuario, "gasto", f"Registró el gasto {gasto.concepto} por ${gasto.monto:,.2f} ({gasto.categoria}).")
     session.commit()
     session.refresh(gasto)
     return {
@@ -2430,6 +3199,42 @@ def exportar_inventario(session: Session = Depends(db), _: Usuario = Depends(exi
     for p in session.query(Producto).filter_by(activo=True).all():
         escritor.writerow([p.codigo_barras, p.nombre, p.categoria or "", p.stock_actual, p.stock_minimo, p.precio_venta])
     return StreamingResponse(iter([salida.getvalue().encode("utf-8-sig")]), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=inventario.csv"})
+
+
+@app.get("/api/reportes/ventas.csv")
+def exportar_ventas(
+    desde: Optional[date] = None,
+    hasta: Optional[date] = None,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    desde = desde or hoy_local()
+    hasta = hasta or desde
+    if desde > hasta:
+        raise HTTPException(400, "La fecha inicial no puede ser posterior a la final")
+    if (hasta - desde).days > 366:
+        raise HTTPException(400, "El rango máximo del reporte es de un año")
+    ventas = session.query(Venta).filter(
+        Venta.fecha >= inicio_dia_local(desde),
+        Venta.fecha < inicio_dia_local(hasta + timedelta(days=1)),
+    ).order_by(Venta.fecha).all()
+    salida = io.StringIO()
+    escritor = csv.writer(salida)
+    escritor.writerow(["folio", "fecha", "cajero", "metodo_pago", "subtotal", "descuento", "iva", "total", "estado"])
+    for v in ventas:
+        escritor.writerow([v.folio, fecha_mexico(v.fecha), v.cajero.nombre, v.metodo_pago, v.subtotal, v.descuento, v.iva, v.total, v.estado])
+    nombre = f"ventas-{desde.isoformat()}-a-{hasta.isoformat()}.csv"
+    return StreamingResponse(iter([salida.getvalue().encode("utf-8-sig")]), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={nombre}"})
+
+
+@app.get("/api/reportes/clientes.csv")
+def exportar_clientes(session: Session = Depends(db), _: Usuario = Depends(exigir_roles("admin", "supervisor"))):
+    salida = io.StringIO()
+    escritor = csv.writer(salida)
+    escritor.writerow(["nombre", "email", "telefono", "direccion"])
+    for c in session.query(Cliente).order_by(Cliente.nombre).all():
+        escritor.writerow([c.nombre, c.email or "", c.telefono or "", c.direccion or ""])
+    return StreamingResponse(iter([salida.getvalue().encode("utf-8-sig")]), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=clientes.csv"})
 
 
 @app.get("/api/reportes/ventas")
@@ -2515,15 +3320,61 @@ def verificar_ticket(folio: str, session: Session = Depends(db)):
     return HTMLResponse(
         f"""<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>Verificación {folio}</title><body style="font-family:Arial;max-width:560px;margin:40px auto;padding:20px;color:#17202a">
-        <h1 style="color:#078dad">{html.escape(settings.tienda_nombre)}</h1><h2>Ticket {folio}</h2>
+        <h1 style="color:#078dad">{html.escape(obtener_ajustes(session)["nombre"])}</h1><h2>Ticket {folio}</h2>
         <p><b>Estado:</b> {estado}<br><b>Fecha:</b> {fecha_mexico(venta.fecha)}<br><b>Total:</b> ${venta.total:,.2f}</p>
         <p>Este comprobante fue generado por el sistema POS.</p></body></html>"""
     )
 
 
 @app.get("/api/configuracion")
-def configuracion(_: Usuario = Depends(usuario_actual)):
-    return {"nombre": settings.tienda_nombre, "direccion": settings.tienda_direccion, "telefono": settings.tienda_telefono, "rfc": settings.tienda_rfc, "moneda": settings.tienda_moneda, "iva": settings.tienda_iva}
+def configuracion(session: Session = Depends(db), _: Usuario = Depends(usuario_actual)):
+    negocio = obtener_ajustes(session)
+    return {"nombre": negocio["nombre"], "direccion": negocio["direccion"], "telefono": negocio["telefono"], "rfc": negocio["rfc"], "moneda": settings.tienda_moneda, "iva": settings.tienda_iva}
+
+
+@app.get("/api/ajustes")
+def leer_ajustes(session: Session = Depends(db), _: Usuario = Depends(exigir_roles("admin", "supervisor"))):
+    return obtener_ajustes(session)
+
+
+@app.put("/api/ajustes")
+def guardar_ajustes(
+    data: AjustesIn,
+    session: Session = Depends(db),
+    usuario: Usuario = Depends(exigir_roles("admin")),
+):
+    for clave, valor in data.model_dump().items():
+        ajuste = session.get(Ajuste, clave)
+        if ajuste:
+            ajuste.valor = valor
+        else:
+            session.add(Ajuste(clave=clave, valor=valor))
+    registrar_auditoria(session, usuario, "ajustes", f"Actualizó los datos del negocio ({data.nombre}).")
+    session.commit()
+    return obtener_ajustes(session)
+
+
+@app.get("/api/auditoria")
+def listar_auditoria(
+    accion: str = "",
+    limite: int = 100,
+    session: Session = Depends(db),
+    _: Usuario = Depends(exigir_roles("admin", "supervisor")),
+):
+    consulta = session.query(Auditoria)
+    if accion.strip():
+        consulta = consulta.filter(Auditoria.accion == accion.strip())
+    registros = consulta.order_by(Auditoria.fecha.desc()).limit(max(1, min(limite, 500))).all()
+    return [
+        {
+            "id": r.id,
+            "fecha": r.fecha,
+            "usuario": r.usuario_nombre,
+            "accion": r.accion,
+            "detalle": r.detalle,
+        }
+        for r in registros
+    ]
 
 
 def validar_pos_api_key(x_api_key: str = Header(default="")) -> bool:

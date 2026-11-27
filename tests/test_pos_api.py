@@ -108,7 +108,7 @@ class PosApiTests(unittest.TestCase):
             concepto="Compra de insumos",
             categoria="Insumos",
             monto=Decimal("7.50"),
-            fecha=main.date.today(),
+            fecha=main.hoy_local(),
         )
         main.registrar_gasto(gasto, self.session, self.admin)
 
@@ -371,6 +371,252 @@ class PosApiTests(unittest.TestCase):
         archivo = UploadFile(filename="productos.csv", file=BytesIO(contenido))
         resultado = asyncio.run(main.importar_productos(archivo, self.session, self.admin))
         self.assertEqual(resultado["creados"], 1)
+
+    def test_ajustes_se_guardan_y_aparecen_en_el_ticket(self):
+        predeterminados = main.obtener_ajustes(self.session)
+        self.assertEqual(predeterminados["nombre"], main.settings.tienda_nombre)
+
+        main.guardar_ajustes(
+            main.AjustesIn(
+                nombre="Abarrotes La Esquina",
+                direccion="Calle 5 #10",
+                telefono="5550001111",
+                rfc="",
+                leyenda_ticket="Vuelva pronto",
+            ),
+            self.session,
+            self.admin,
+        )
+        guardados = main.obtener_ajustes(self.session)
+        self.assertEqual(guardados["nombre"], "Abarrotes La Esquina")
+
+        main.crear_venta(
+            main.VentaIn(items=[{"producto_id": self.producto.id, "cantidad": 1}], metodo_pago="tarjeta"),
+            self.session,
+            self.admin,
+        )
+        venta = self.session.query(main.Venta).first()
+        ticket = main.html_ticket_venta(venta, guardados)
+        self.assertIn("Abarrotes La Esquina", ticket)
+        self.assertIn("Vuelva pronto", ticket)
+        self.assertNotIn("RFC", ticket)
+
+    def test_venta_con_descuento_calcula_iva_sobre_base(self):
+        resultado = main.crear_venta(
+            main.VentaIn(
+                items=[{"producto_id": self.producto.id, "cantidad": 2}],
+                descuento=Decimal("5.00"),
+                metodo_pago="efectivo",
+                efectivo_recibido=Decimal("20"),
+            ),
+            self.session,
+            self.admin,
+        )
+        self.assertEqual(resultado["subtotal"], Decimal("20.00"))
+        self.assertEqual(resultado["descuento"], Decimal("5.00"))
+        self.assertEqual(resultado["iva"], Decimal("2.40"))
+        self.assertEqual(resultado["total"], Decimal("17.40"))
+
+    def test_auditoria_registra_y_filtra_acciones(self):
+        main.crear_venta(
+            main.VentaIn(items=[{"producto_id": self.producto.id, "cantidad": 1}], metodo_pago="tarjeta"),
+            self.session,
+            self.admin,
+        )
+        main.guardar_ajustes(
+            main.AjustesIn(nombre="Mi Changarro"),
+            self.session,
+            self.admin,
+        )
+        todos = main.listar_auditoria("", 100, self.session, self.admin)
+        self.assertEqual({registro["accion"] for registro in todos}, {"venta", "ajustes"})
+        ventas = main.listar_auditoria("venta", 100, self.session, self.admin)
+        self.assertEqual(len(ventas), 1)
+        self.assertIn("Registró la venta", ventas[0]["detalle"])
+        self.assertEqual(ventas[0]["usuario"], self.admin.nombre)
+
+    def test_exportar_ventas_csv_incluye_folio_y_totales(self):
+        main.crear_venta(
+            main.VentaIn(
+                items=[{"producto_id": self.producto.id, "cantidad": 2}],
+                metodo_pago="efectivo",
+                efectivo_recibido=Decimal("25"),
+            ),
+            self.session,
+            self.admin,
+        )
+        venta = self.session.query(main.Venta).first()
+        hoy = main.hoy_local()
+        respuesta = main.exportar_ventas(hoy, hoy, self.session, self.admin)
+
+        async def leer_streaming(streaming):
+            return b"".join([parte async for parte in streaming.body_iterator])
+
+        contenido = asyncio.run(leer_streaming(respuesta)).decode("utf-8-sig")
+        self.assertIn(venta.folio, contenido)
+        self.assertIn("23.20", contenido)
+        with self.assertRaises(main.HTTPException) as error:
+            main.exportar_ventas(hoy, hoy - main.timedelta(days=1), self.session, self.admin)
+        self.assertEqual(error.exception.status_code, 400)
+
+    def test_dashboard_incluye_utilidad_y_ticket_promedio(self):
+        main.crear_venta(
+            main.VentaIn(
+                items=[{"producto_id": self.producto.id, "cantidad": 2}],
+                metodo_pago="efectivo",
+                efectivo_recibido=Decimal("25"),
+            ),
+            self.session,
+            self.admin,
+        )
+        dashboard = main.reporte_dashboard(self.session, self.admin)
+        # Venta neta 20.00 menos costo de compra 2 x 5.00 = utilidad 10.00.
+        self.assertEqual(dashboard["hoy"]["utilidad"], Decimal("10.00"))
+        self.assertEqual(dashboard["hoy"]["ticket_promedio"], Decimal("23.20"))
+        self.assertEqual(dashboard["mes"]["utilidad"], Decimal("10.00"))
+
+    def test_oferta_vigente_cambia_el_precio_de_venta(self):
+        hoy = main.hoy_local()
+        self.producto.precio_oferta = Decimal("8.00")
+        self.producto.oferta_inicio = hoy
+        self.producto.oferta_fin = hoy
+        self.session.commit()
+        self.assertEqual(main.precio_vigente(self.producto), Decimal("8.00"))
+
+        resultado = main.crear_venta(
+            main.VentaIn(items=[{"producto_id": self.producto.id, "cantidad": 1}], metodo_pago="tarjeta"),
+            self.session,
+            self.admin,
+        )
+        self.assertEqual(resultado["subtotal"], Decimal("8.00"))
+        self.assertEqual(resultado["total"], Decimal("9.28"))
+
+        # Fuera de vigencia vuelve el precio normal.
+        self.producto.oferta_fin = hoy - main.timedelta(days=1)
+        self.session.commit()
+        self.assertEqual(main.precio_vigente(self.producto), Decimal("10.00"))
+
+    def test_lealtad_gana_y_usa_puntos(self):
+        cliente = main.Cliente(nombre="Cliente fiel", email="fiel@example.test", puntos=10)
+        self.session.add(cliente)
+        self.session.commit()
+
+        resultado = main.crear_venta(
+            main.VentaIn(
+                items=[{"producto_id": self.producto.id, "cantidad": 2}],
+                metodo_pago="efectivo",
+                efectivo_recibido=Decimal("20"),
+                cliente_id=cliente.id,
+                puntos_usados=5,
+            ),
+            self.session,
+            self.admin,
+        )
+        # Subtotal 20 − 5 puntos ($5) = base 15; IVA 2.40; total 17.40 (<$20: no gana puntos).
+        self.assertEqual(resultado["descuento"], Decimal("5.00"))
+        self.assertEqual(resultado["total"], Decimal("17.40"))
+        self.assertEqual(resultado["puntos_usados"], 5)
+        self.assertEqual(resultado["puntos_ganados"], 0)
+        self.session.refresh(cliente)
+        self.assertEqual(cliente.puntos, 5)
+
+        with self.assertRaises(main.HTTPException) as error:
+            main.crear_venta(
+                main.VentaIn(
+                    items=[{"producto_id": self.producto.id, "cantidad": 1}],
+                    metodo_pago="tarjeta",
+                    cliente_id=cliente.id,
+                    puntos_usados=100,
+                ),
+                self.session,
+                self.admin,
+            )
+        self.assertEqual(error.exception.status_code, 400)
+
+        # La búsqueda ligera del POS encuentra al cliente con sus puntos.
+        encontrados = main.buscar_clientes_pos("fiel", self.session, self.admin)
+        self.assertEqual(encontrados[0]["puntos"], 5)
+
+    def test_devolucion_parcial_regresa_stock_y_calcula_reembolso(self):
+        venta = main.crear_venta(
+            main.VentaIn(
+                items=[{"producto_id": self.producto.id, "cantidad": 2}],
+                metodo_pago="efectivo",
+                efectivo_recibido=Decimal("25"),
+            ),
+            self.session,
+            self.admin,
+        )
+        self.session.refresh(self.producto)
+        self.assertEqual(self.producto.stock_actual, Decimal("8.000"))
+
+        primera = main.devolver_venta(
+            venta["id"],
+            main.DevolucionIn(items=[{"producto_id": self.producto.id, "cantidad": 1}], motivo="Dañado"),
+            self.session,
+            self.admin,
+        )
+        # Reembolso proporcional con IVA: 10.00 × 1 × (23.20 / 20) = 11.60.
+        self.assertEqual(primera["monto"], Decimal("11.60"))
+        self.assertEqual(primera["estado_venta"], "completada")
+        self.session.refresh(self.producto)
+        self.assertEqual(self.producto.stock_actual, Decimal("9.000"))
+
+        with self.assertRaises(main.HTTPException) as error:
+            main.devolver_venta(
+                venta["id"],
+                main.DevolucionIn(items=[{"producto_id": self.producto.id, "cantidad": 2}], motivo="Exceso"),
+                self.session,
+                self.admin,
+            )
+        self.assertEqual(error.exception.status_code, 400)
+
+        segunda = main.devolver_venta(
+            venta["id"],
+            main.DevolucionIn(items=[{"producto_id": self.producto.id, "cantidad": 1}], motivo="Cambio de opinión"),
+            self.session,
+            self.admin,
+        )
+        self.assertEqual(segunda["estado_venta"], "devuelta")
+        detalle = main.detalle_venta(venta["id"], self.session, self.admin)
+        self.assertEqual(len(detalle["devoluciones"]), 2)
+        self.assertEqual(detalle["lineas"][0]["devuelto"], Decimal("2.000"))
+
+    def test_orden_de_compra_recibe_mercancia_y_actualiza_costos(self):
+        proveedor = main.crear_proveedor(
+            main.ProveedorIn(nombre="Distribuidora Norte", telefono="5550009999"),
+            self.session,
+            self.admin,
+        )
+        orden = main.crear_orden_compra(
+            main.OrdenCompraIn(
+                proveedor_id=proveedor["id"],
+                items=[{"producto_id": self.producto.id, "cantidad": 5, "costo_unitario": Decimal("6.50")}],
+            ),
+            self.session,
+            self.admin,
+        )
+        self.assertEqual(orden["total"], Decimal("32.50"))
+        self.assertEqual(orden["estado"], "pendiente")
+
+        recibida = main.recibir_orden_compra(orden["id"], self.session, self.admin)
+        self.assertEqual(recibida["estado"], "recibida")
+        self.session.refresh(self.producto)
+        self.assertEqual(self.producto.stock_actual, Decimal("15.000"))
+        self.assertEqual(self.producto.precio_compra, Decimal("6.50"))
+
+        with self.assertRaises(main.HTTPException) as error:
+            main.cancelar_orden_compra(orden["id"], self.session, self.admin)
+        self.assertEqual(error.exception.status_code, 409)
+
+    def test_sugerencia_de_compra_lista_productos_bajo_minimo(self):
+        self.producto.stock_actual = Decimal("1")
+        self.producto.stock_minimo = Decimal("4")
+        self.session.commit()
+        sugerencias = main.sugerencia_orden_compra(self.session, self.admin)
+        self.assertEqual(len(sugerencias), 1)
+        self.assertEqual(sugerencias[0]["producto_id"], self.producto.id)
+        self.assertEqual(sugerencias[0]["cantidad_sugerida"], Decimal("7"))
 
     def test_pedido_web_reserva_existencias(self):
         pedido = main.PedidoIn(

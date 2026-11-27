@@ -156,6 +156,7 @@ function renderProducts() {
       <article class="product" style="--i:${Math.min(index, 12)}" data-product="${product.id}">
         <button class="product-image" type="button" data-view="${product.id}" aria-label="Ver detalles de ${escapeHtml(product.nombre)}">
           ${badgeHtml(stock)}
+          ${product.en_oferta ? '<span class="badge-offer">OFERTA</span>' : ''}
           <img src="${escapeHtml(safeImageUrl(product.imagen_url))}" alt="${escapeHtml(product.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${FALLBACK_IMAGE}'">
         </button>
         <div class="product-body">
@@ -163,7 +164,7 @@ function renderProducts() {
           <div class="product-name">${escapeHtml(product.nombre)}</div>
           <div class="product-description">${escapeHtml(product.descripcion || 'Disponible para entrega local')}</div>
           <div class="product-footer">
-            <div class="product-price">${money(product.precio_venta)}</div>
+            <div class="product-price">${product.en_oferta ? `<s class="price-before">${money(product.precio_normal)}</s> <span class="price-offer">${money(product.precio_venta)}</span>` : money(product.precio_venta)}</div>
             <div class="product-action">${actionHtml(product)}</div>
           </div>
         </div>

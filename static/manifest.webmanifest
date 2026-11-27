@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "POS Virtual · Punto de venta",
-  "short_name": "POS Virtual",
+  "name": "Súper Central · Sistema de supermercado",
+  "short_name": "Súper Central",
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0b0e14",
   "theme_color": "#102a36",
-  "description": "Punto de venta, inventario y tienda conectada.",
+  "description": "Supermercado completo: cajas, inventario, compras, lealtad y tienda en línea.",
   "icons": [
     {
       "src": "/static/icon-192.png",

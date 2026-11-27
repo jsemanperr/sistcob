@@ -1,5 +1,5 @@
-const CACHE = 'pos-tienda-v10';
-const APP_SHELL = ['/', '/tienda', '/static/style.css?v=20261110-diseno', '/static/app.js?v=20261110-diseno', '/static/tienda.css?v=20261110-diseno', '/static/tienda.js?v=20261110-diseno', '/static/productos/producto.svg', '/static/manifest.webmanifest', '/static/icon.svg', '/static/icon-maskable.svg', '/static/icon-192.png', '/static/icon-512.png', '/static/icon-maskable-512.png', '/static/apple-touch-icon.png'];
+const CACHE = 'pos-tienda-v12';
+const APP_SHELL = ['/', '/tienda', '/static/style.css?v=20261127-super', '/static/app.js?v=20261127-super', '/static/tienda.css?v=20261127-super', '/static/tienda.js?v=20261127-super', '/static/productos/producto.svg', '/static/manifest.webmanifest', '/static/icon.svg', '/static/icon-maskable.svg', '/static/icon-192.png', '/static/icon-512.png', '/static/icon-maskable-512.png', '/static/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)));

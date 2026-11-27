@@ -308,3 +308,62 @@ table button{min-height:36px;padding:8px 12px;font-size:12px}
   .scan-button{padding:0 14px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* ===== Mejoras profesionales: historial, ajustes, reportes, cobro ===== */
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;background:var(--card);border:1px solid var(--line);color:var(--muted)}
+.badge-ok{background:#12301f;border-color:#1f7a4255;color:#7cf0c0}
+.badge-off{background:#3b2027;border-color:#ff6b6b44;color:#ff9b9b}
+.table-toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.table-toolbar input{flex:1;min-width:200px}
+.table-toolbar select{min-width:170px}
+.table-scroll{overflow-x:auto}
+.row-actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.row-actions button{min-height:32px;padding:5px 11px;font-size:12px}
+.report-toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+.report-toolbar label{display:grid;gap:6px;color:var(--muted);font-size:12px}
+.report-toolbar .toolbar-spacer{flex:1}
+.ajustes-layout{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:20px;align-items:start}
+.audit-card{max-height:560px;overflow-y:auto}
+.audit-card td{font-size:13px;vertical-align:top}
+.holds-list{display:grid;gap:10px;margin:14px 0;max-height:50vh;overflow-y:auto}
+.hold-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.hold-row small{display:block;margin-top:2px}
+.hold-actions{display:flex;gap:6px}
+.hold-actions button{min-height:34px;padding:6px 12px;font-size:12px}
+.pay-extra{display:grid;grid-template-columns:140px 1fr;gap:10px;margin:12px 0}
+.pay-extra label{display:grid;gap:6px;color:var(--muted);font-size:12px}
+.pay-breakdown{margin:4px 0 0;font-size:12px}
+@media(max-width:800px){
+  .ajustes-layout{grid-template-columns:1fr}
+  .pay-extra{grid-template-columns:1fr}
+  .report-toolbar .toolbar-spacer{display:none}
+}
+
+/* ===== Supermercado: ofertas, lealtad, devoluciones y compras ===== */
+.offer-pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:10px;font-weight:800;letter-spacing:.5px;background:#4a1d10;color:#ffb38a;border:1px solid #ff8a4d55}
+.offer-price,.price .muted+*{color:#7cf0c0}
+.price s{opacity:.55;font-weight:500;margin-right:4px}
+.pay-client{margin:12px 0 0}
+.pay-client label{display:grid;gap:6px;color:var(--muted);font-size:12px}
+.client-results{display:grid;gap:4px;margin-top:6px;max-height:220px;overflow-y:auto}
+.client-results button{display:grid;text-align:left;gap:2px;padding:9px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);box-shadow:none;min-height:0}
+.client-results button:hover{border-color:var(--line-2);transform:none}
+.client-results small{font-weight:400}
+.client-selected{margin-top:8px;display:grid;gap:8px}
+.client-chip{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#12301f;border:1px solid #1f7a4255}
+.client-chip small{display:block}
+.points-use{display:grid;gap:6px;color:var(--muted);font-size:12px}
+.sale-points{margin:8px 0 0;font-size:13px;color:#7cf0c0}
+.return-lines{display:grid;gap:8px;margin:12px 0;max-height:45vh;overflow-y:auto}
+.return-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.return-row small{display:block;margin-top:2px}
+.return-row input{width:110px;text-align:right}
+.return-reason{display:grid;gap:6px;color:var(--muted);font-size:12px;margin-bottom:10px}
+.compras-layout{display:grid;grid-template-columns:minmax(340px,480px) 1fr;gap:20px;align-items:start}
+.oc-items{display:grid;gap:8px;margin:12px 0}
+.oc-item{display:grid;grid-template-columns:1fr auto auto auto auto;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.oc-item label{display:grid;gap:3px;font-size:10px;color:var(--muted)}
+.oc-item input{width:86px;min-height:34px;padding:5px 8px}
+.oc-line-total{font-weight:700;color:var(--cyan,#25d8ff)}
+@media(max-width:1100px){.compras-layout{grid-template-columns:1fr}}
+@media(max-width:600px){.oc-item{grid-template-columns:1fr auto;grid-auto-flow:row}}

@@ -1,6 +1,7 @@
 const state = { token: localStorage.getItem('pos_token'), user: null, cart: [], config: null, pushEnabled: false, notificationsEnabled: false };
 const $ = (s) => document.querySelector(s);
 const money = (n) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n || 0));
+const fechaLocalISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;',
   '<': '&lt;',
@@ -73,7 +74,15 @@ async function init() {
     $('#user-name').textContent = state.user.nombre;
     $('#user-role').textContent = state.user.rol;
     if (state.user.rol === 'cajero') {
-      document.querySelector('nav button[data-view="clientes"]').hidden = true;
+      ['clientes', 'dashboard', 'reportes', 'ajustes', 'compras'].forEach((view) => {
+        const button = document.querySelector(`nav button[data-view="${view}"]`);
+        if (button) button.hidden = true;
+      });
+    }
+    if (state.config?.nombre) {
+      document.title = `${state.config.nombre} · Sistema de supermercado`;
+      const marca = $('#brand-name');
+      if (marca) marca.textContent = state.config.nombre;
     }
     $('#today').textContent = new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
     loadView(state.user.rol === 'cajero' ? 'pos' : 'dashboard');
@@ -419,14 +428,16 @@ async function loadView(view) {
     }, 30000);
   }
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-  $('#view-title').textContent = { dashboard: 'Dashboard', pos: 'Punto de venta', caja: 'Caja y corte', productos: 'Productos', inventario: 'Inventario', clientes: 'Clientes', pedidos: 'Pedidos web', reportes: 'Reportes' }[view];
+  $('#view-title').textContent = { dashboard: 'Dashboard', pos: 'Punto de venta', caja: 'Caja y corte', ventas: 'Historial de ventas', productos: 'Productos', inventario: 'Inventario', compras: 'Compras y proveedores', clientes: 'Clientes', pedidos: 'Pedidos web', reportes: 'Reportes', ajustes: 'Ajustes del negocio' }[view];
 
   try {
     if (view === 'dashboard') await dashboard();
     if (view === 'pos') await pos();
     if (view === 'caja') await caja();
+    if (view === 'ventas') await ventas();
     if (view === 'productos') await productos();
     if (view === 'inventario') await inventario();
+    if (view === 'compras') await compras();
     if (view === 'clientes') {
       clientesOffset = 0;
       clientesSinCorreoOffset = 0;
@@ -434,6 +445,7 @@ async function loadView(view) {
     }
     if (view === 'pedidos') await pedidosWeb();
     if (view === 'reportes') await reportes();
+    if (view === 'ajustes') await ajustes();
   } catch (e) {
     toast(e.message);
   }
@@ -675,6 +687,10 @@ async function dashboard() {
       </div>
     </div>
     <div class="grid dashboard-kpis dashboard-secondary-kpis">
+      <div class="card"><span class="muted">Utilidad de hoy (estimada)</span><div class="metric ${Number(data.hoy.utilidad ?? 0) >= 0 ? 'green' : 'red'}">${money(data.hoy.utilidad ?? 0)}</div><span class="muted">Venta sin IVA menos costo de compra · mes: ${money(data.mes.utilidad ?? 0)}</span></div>
+      <div class="card"><span class="muted">Ticket promedio hoy</span><div class="metric cyan">${money(data.hoy.ticket_promedio ?? 0)}</div><span class="muted">Por venta POS completada</span></div>
+      <div class="card"><span class="muted">Devoluciones de hoy</span><div class="metric ${Number(data.hoy.devoluciones ?? 0) > 0 ? 'red' : 'green'}">${money(data.hoy.devoluciones ?? 0)}</div><span class="muted">Reembolsos entregados en mostrador</span></div>
+      <div class="card"><span class="muted">Órdenes de compra</span><div class="metric ${Number(data.ordenes_pendientes ?? 0) > 0 ? 'cyan' : 'green'}">${data.ordenes_pendientes ?? 0}</div><span class="muted">Pendientes de recibir · <a href="#" onclick="loadView('compras');return false;">ir a compras</a></span></div>
       <div class="card"><span class="muted">Clientes</span><div class="metric">${Number(data.clientes.total).toLocaleString('es-MX')}</div><span class="muted">${Number(data.clientes.con_correo).toLocaleString('es-MX')} correos · ${Number(data.clientes.con_telefono).toLocaleString('es-MX')} teléfonos</span></div>
       <div class="card"><span class="muted">Productos activos</span><div class="metric">${Number(data.inventario.productos).toLocaleString('es-MX')}</div><span class="muted">${Number(data.inventario.unidades).toLocaleString('es-MX')} unidades en inventario</span></div>
       <div class="card"><span class="muted">Valor del inventario</span><div class="metric cyan">${money(data.inventario.valor_costo)}</div><span class="muted">Estimado al costo actual registrado</span></div>
@@ -747,7 +763,7 @@ async function dashboard() {
             <label>Monto (MXN)<input name="monto" type="number" min="0.01" max="9999999999.99" step="0.01" placeholder="0.00" required></label>
           </div>
           <div class="form-grid">
-            <label>Fecha<input name="fecha" type="date" value="${new Date().toISOString().slice(0, 10)}" required></label>
+            <label>Fecha<input name="fecha" type="date" value="${fechaLocalISO()}" required></label>
             <label>Método de pago<select name="metodo_pago"><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option><option value="otro">Otro</option></select></label>
           </div>
           <label>Notas (opcional)<input name="notas" maxlength="500" placeholder="Referencia o detalle"></label>
@@ -883,6 +899,491 @@ async function caja() {
     <div class="card cash-actions">${actual.abierta ? `<button onclick="cerrarCaja(${actual.id})">Hacer corte y cerrar caja</button>` : '<button onclick="abrirCaja()">Abrir caja con conteo de efectivo</button>'}</div>`;
 }
 
+/* ======================= Historial de ventas ======================= */
+let ventasCache = [];
+
+async function ventas() {
+  ventasCache = await api('/api/ventas?limite=200');
+  $('#view').innerHTML = `
+    <div class="section-title"><div><h2>Historial de ventas</h2><span class="muted">Últimas ${ventasCache.length} operaciones · reimprime tickets o cancela con devolución al inventario</span></div></div>
+    <div class="card">
+      <div class="table-toolbar">
+        <input id="ventas-search" placeholder="Buscar por folio o cajero…" aria-label="Buscar venta" autocomplete="off">
+        <select id="ventas-estado" aria-label="Filtrar por estado">
+          <option value="">Todos los estados</option>
+          <option value="completada">Completadas</option>
+          <option value="cancelada">Canceladas</option>
+        </select>
+      </div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Folio</th><th>Fecha</th><th>Cajero</th><th>Cliente</th><th>Método</th><th>Estado</th><th>Total</th><th></th></tr></thead>
+        <tbody id="ventas-body"></tbody>
+      </table></div>
+    </div>`;
+  $('#ventas-search').addEventListener('input', renderVentas);
+  $('#ventas-estado').addEventListener('change', renderVentas);
+  renderVentas();
+}
+
+function renderVentas() {
+  const cuerpo = $('#ventas-body');
+  if (!cuerpo) return;
+  const q = ($('#ventas-search')?.value || '').trim().toLowerCase();
+  const estado = $('#ventas-estado')?.value || '';
+  const puedeCancelar = ['admin', 'supervisor'].includes(state.user?.rol);
+  const filas = ventasCache.filter((v) => (!estado || v.estado === estado)
+    && (!q || `${v.folio} ${v.cajero} ${v.cliente || ''}`.toLowerCase().includes(q)));
+  const badgeEstado = (e) => (e === 'completada' ? 'badge-ok' : 'badge-off');
+  cuerpo.innerHTML = filas.map((v) => `
+    <tr>
+      <td>${escapeHtml(v.folio)}</td>
+      <td>${new Date(v.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}</td>
+      <td>${escapeHtml(v.cajero)}</td>
+      <td>${escapeHtml(v.cliente || '—')}</td>
+      <td>${escapeHtml(v.metodo_pago)}</td>
+      <td><span class="badge ${badgeEstado(v.estado)}">${escapeHtml(v.estado)}</span>${Number(v.devuelto) > 0 && v.estado !== 'devuelta' ? `<small class="muted"> −${money(v.devuelto)}</small>` : ''}</td>
+      <td class="cyan">${money(v.total)}</td>
+      <td class="row-actions">
+        <button class="secondary" type="button" data-ticket-id="${v.id}" data-ticket-folio="${escapeHtml(v.folio)}">Ticket</button>
+        ${puedeCancelar && ['completada'].includes(v.estado) ? `<button class="secondary" type="button" data-return-venta="${v.id}">Devolver</button>` : ''}
+        ${puedeCancelar && v.estado === 'completada' ? `<button class="secondary danger" type="button" data-cancel-venta="${v.id}" data-cancel-folio="${escapeHtml(v.folio)}">Cancelar</button>` : ''}
+      </td>
+    </tr>`).join('') || '<tr><td colspan="8" class="empty">No hay ventas con ese filtro</td></tr>';
+  cuerpo.querySelectorAll('[data-ticket-id]').forEach((b) => {
+    b.onclick = () => verTicket(b.dataset.ticketId, b.dataset.ticketFolio);
+  });
+  cuerpo.querySelectorAll('[data-cancel-venta]').forEach((b) => {
+    b.onclick = () => cancelarVentaUI(b.dataset.cancelVenta, b.dataset.cancelFolio);
+  });
+  cuerpo.querySelectorAll('[data-return-venta]').forEach((b) => {
+    b.onclick = () => abrirDevolucion(Number(b.dataset.returnVenta));
+  });
+}
+
+async function abrirDevolucion(ventaId) {
+  let venta;
+  try {
+    venta = await api(`/api/ventas/${ventaId}/detalle`);
+  } catch (e) {
+    toast(e.message);
+    return;
+  }
+  const pendientes = venta.lineas.filter((l) => Number(l.cantidad) - Number(l.devuelto) > 0);
+  if (!pendientes.length) {
+    toast('Esta venta ya no tiene artículos por devolver');
+    return;
+  }
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `
+    <div class="modal-card return-form">
+      <h2>Devolución · ${escapeHtml(venta.folio)}</h2>
+      <p class="muted">Indica cuántas piezas regresan; el reembolso reparte proporcionalmente descuento e IVA y las existencias vuelven al inventario.</p>
+      <div class="return-lines">
+        ${pendientes.map((l, n) => `
+          <div class="return-row">
+            <div><b>${escapeHtml(l.nombre)}</b><small class="muted">Vendidas: ${Number(l.cantidad).toLocaleString('es-MX')} · ya devueltas: ${Number(l.devuelto).toLocaleString('es-MX')} · ${money(l.precio_unitario)} c/u</small></div>
+            <input type="number" min="0" max="${Number(l.cantidad) - Number(l.devuelto)}" step="0.001" value="0" data-return-qty="${n}" aria-label="Cantidad a devolver de ${escapeHtml(l.nombre)}">
+          </div>`).join('')}
+      </div>
+      <label class="return-reason">Motivo *<input id="return-reason" maxlength="250" placeholder="Ej. Producto dañado"></label>
+      <p id="return-error" class="pay-error" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button class="secondary" type="button" onclick="this.closest('.modal').remove()">Cancelar</button>
+        <button type="button" data-confirm-return>Registrar devolución</button>
+      </div>
+    </div>`;
+  document.body.append(modal);
+  modal.addEventListener('click', (event) => { if (event.target === modal) modal.remove(); });
+  modal.querySelector('[data-confirm-return]').onclick = async (event) => {
+    const boton = event.currentTarget;
+    const error = modal.querySelector('#return-error');
+    const items = pendientes
+      .map((l, n) => ({ producto_id: l.producto_id, cantidad: Number(modal.querySelector(`[data-return-qty="${n}"]`).value || 0) }))
+      .filter((item) => item.cantidad > 0);
+    const motivo = modal.querySelector('#return-reason').value.trim();
+    if (!items.length) {
+      error.textContent = 'Indica al menos una cantidad a devolver.';
+      error.hidden = false;
+      return;
+    }
+    if (motivo.length < 3) {
+      error.textContent = 'Escribe el motivo de la devolución.';
+      error.hidden = false;
+      return;
+    }
+    boton.disabled = true;
+    try {
+      const resultado = await api(`/api/ventas/${ventaId}/devolver`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items, motivo }),
+      });
+      modal.remove();
+      toast(`Devolución ${resultado.folio}: reembolso de ${money(resultado.monto)}`);
+      await ventas();
+    } catch (e) {
+      error.textContent = e.message;
+      error.hidden = false;
+      boton.disabled = false;
+    }
+  };
+}
+
+async function cancelarVentaUI(id, folio) {
+  if (!confirm(`¿Cancelar la venta ${folio}? Las existencias se devolverán al inventario.`)) return;
+  try {
+    await api(`/api/ventas/${id}/cancelar`, { method: 'POST' });
+    toast(`Venta ${folio} cancelada`);
+    await ventas();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ======================= Ajustes y auditoría ======================= */
+const AUDITORIA_ACCIONES = [['', 'Todas las acciones'], ['sesion', 'Sesiones'], ['venta', 'Ventas'], ['caja', 'Caja'], ['producto', 'Productos'], ['inventario', 'Inventario'], ['gasto', 'Gastos'], ['usuario', 'Usuarios'], ['pedido', 'Pedidos'], ['ajustes', 'Ajustes']];
+
+async function ajustes() {
+  const negocio = await api('/api/ajustes');
+  const esAdmin = state.user?.rol === 'admin';
+  const soloLectura = esAdmin ? '' : 'disabled';
+  $('#view').innerHTML = `
+    <div class="ajustes-layout">
+      <div>
+        <div class="section-title"><div><h2>Datos del negocio</h2><span class="muted">Aparecen en el ticket de venta y en la verificación digital</span></div></div>
+        <form id="ajustes-form" class="card expense-form">
+          <label>Nombre del negocio<input name="nombre" maxlength="120" value="${escapeHtml(negocio.nombre)}" required ${soloLectura}></label>
+          <label>Dirección<input name="direccion" maxlength="250" value="${escapeHtml(negocio.direccion)}" ${soloLectura}></label>
+          <div class="form-grid">
+            <label>Teléfono<input name="telefono" maxlength="30" value="${escapeHtml(negocio.telefono)}" ${soloLectura}></label>
+            <label>RFC<input name="rfc" maxlength="20" value="${escapeHtml(negocio.rfc)}" ${soloLectura}></label>
+          </div>
+          <label>Leyenda del ticket<input name="leyenda_ticket" maxlength="200" value="${escapeHtml(negocio.leyenda_ticket)}" ${soloLectura}></label>
+          ${esAdmin ? '<button type="submit" class="full">Guardar ajustes</button>' : '<p class="muted">Solo un administrador puede modificar estos datos.</p>'}
+        </form>
+      </div>
+      <div>
+        <div class="section-title">
+          <div><h2>Bitácora de actividad</h2><span class="muted">Quién hizo qué y cuándo</span></div>
+          <select id="auditoria-accion" aria-label="Filtrar bitácora">${AUDITORIA_ACCIONES.map(([valor, texto]) => `<option value="${valor}">${texto}</option>`).join('')}</select>
+        </div>
+        <div class="card audit-card"><div class="table-scroll"><table>
+          <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr></thead>
+          <tbody id="auditoria-body"></tbody>
+        </table></div></div>
+      </div>
+    </div>`;
+  $('#auditoria-accion').addEventListener('change', cargarAuditoria);
+  if (esAdmin) {
+    $('#ajustes-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const datos = Object.fromEntries(new FormData(event.currentTarget).entries());
+      try {
+        await api('/api/ajustes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
+        state.config = await api('/api/configuracion');
+        document.title = `${state.config.nombre} · Sistema de supermercado`;
+        const marca = $('#brand-name');
+        if (marca) marca.textContent = state.config.nombre;
+        toast('Ajustes guardados; los tickets nuevos ya los usan');
+        await cargarAuditoria();
+      } catch (e) {
+        toast(e.message);
+      }
+    });
+  }
+  await cargarAuditoria();
+}
+
+async function cargarAuditoria() {
+  const accion = $('#auditoria-accion')?.value || '';
+  const registros = await api(`/api/auditoria?limite=100${accion ? `&accion=${encodeURIComponent(accion)}` : ''}`);
+  const cuerpo = $('#auditoria-body');
+  if (!cuerpo) return;
+  cuerpo.innerHTML = registros.map((r) => `
+    <tr>
+      <td>${new Date(r.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}</td>
+      <td>${escapeHtml(r.usuario)}</td>
+      <td><span class="badge">${escapeHtml(r.accion)}</span></td>
+      <td>${escapeHtml(r.detalle)}</td>
+    </tr>`).join('') || '<tr><td colspan="4" class="empty">Sin actividad registrada todavía</td></tr>';
+}
+
+async function descargarCsv(url, nombre) {
+  try {
+    const response = await api(url);
+    const blob = await response.blob();
+    const enlace = document.createElement('a');
+    enlace.href = URL.createObjectURL(blob);
+    enlace.download = nombre;
+    document.body.append(enlace);
+    enlace.click();
+    enlace.remove();
+    URL.revokeObjectURL(enlace.href);
+    toast(`Se descargó ${nombre}`);
+  } catch (e) {
+    toast(`No se pudo exportar: ${e.message}`);
+  }
+}
+
+/* ======================= Compras: proveedores y órdenes ======================= */
+const comprasState = { proveedores: [], ordenes: [], items: [] };
+
+async function compras() {
+  [comprasState.proveedores, comprasState.ordenes] = await Promise.all([
+    api('/api/proveedores'),
+    api('/api/ordenes-compra?limite=50'),
+  ]);
+  comprasState.items = [];
+  const badges = { pendiente: 'badge', recibida: 'badge badge-ok', cancelada: 'badge badge-off' };
+  $('#view').innerHTML = `
+    <div class="section-title"><div><h2>Compras y abastecimiento</h2><span class="muted">Proveedores, órdenes de compra y recepción de mercancía al inventario</span></div></div>
+    <div class="compras-layout">
+      <div>
+        <div class="section-title"><h2>Nueva orden de compra</h2><button class="secondary" type="button" id="oc-sugerir">⚡ Sugerir por stock bajo</button></div>
+        <div class="card expense-form">
+          <div class="form-grid">
+            <label>Proveedor *<select id="oc-proveedor">${comprasState.proveedores.map((p) => `<option value="${p.id}">${escapeHtml(p.nombre)}</option>`).join('') || '<option value="">Registra un proveedor primero</option>'}</select></label>
+            <label>Notas<input id="oc-notas" maxlength="500" placeholder="Condiciones, entrega…"></label>
+          </div>
+          <label>Agregar producto<input id="oc-buscar" placeholder="Escribe 2+ letras o el código…" autocomplete="off"></label>
+          <div id="oc-resultados" class="client-results" hidden></div>
+          <div id="oc-items" class="oc-items"></div>
+          <div class="total-box"><div class="total-row"><span>Total de la orden</span><b id="oc-total">${money(0)}</b></div></div>
+          <button type="button" class="full" id="oc-guardar">Guardar orden de compra</button>
+        </div>
+        <div class="section-title"><h2>Proveedores</h2></div>
+        <form id="proveedor-form" class="card expense-form">
+          <div class="form-grid">
+            <label>Nombre *<input name="nombre" maxlength="150" required placeholder="Ej. Distribuidora del Norte"></label>
+            <label>Contacto<input name="contacto" maxlength="120" placeholder="Nombre del vendedor"></label>
+          </div>
+          <div class="form-grid">
+            <label>Teléfono<input name="telefono" maxlength="30"></label>
+            <label>Correo<input name="email" maxlength="180" type="email"></label>
+          </div>
+          <button type="submit" class="full">Registrar proveedor</button>
+        </form>
+        <div class="card"><div class="table-scroll"><table>
+          <thead><tr><th>Proveedor</th><th>Contacto</th><th>Teléfono</th></tr></thead>
+          <tbody>${comprasState.proveedores.map((p) => `<tr><td>${escapeHtml(p.nombre)}</td><td>${escapeHtml(p.contacto || '—')}</td><td>${escapeHtml(p.telefono || '—')}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Aún no hay proveedores</td></tr>'}</tbody>
+        </table></div></div>
+      </div>
+      <div>
+        <div class="section-title"><h2>Órdenes de compra</h2></div>
+        <div class="card"><div class="table-scroll"><table>
+          <thead><tr><th>Folio</th><th>Fecha</th><th>Proveedor</th><th>Estado</th><th>Total</th><th></th></tr></thead>
+          <tbody>
+            ${comprasState.ordenes.map((o) => `
+              <tr>
+                <td>${escapeHtml(o.folio)}<br><small class="muted">${o.articulos} partida${o.articulos === 1 ? '' : 's'}</small></td>
+                <td>${new Date(o.fecha).toLocaleDateString('es-MX')}</td>
+                <td>${escapeHtml(o.proveedor)}</td>
+                <td><span class="${badges[o.estado] || 'badge'}">${escapeHtml(o.estado)}</span></td>
+                <td class="cyan">${money(o.total)}</td>
+                <td class="row-actions">
+                  <button class="secondary" type="button" data-oc-ver="${o.id}">Ver</button>
+                  ${o.estado === 'pendiente' ? `<button type="button" data-oc-recibir="${o.id}" data-oc-folio="${escapeHtml(o.folio)}">Recibir</button><button class="secondary danger" type="button" data-oc-cancelar="${o.id}" data-oc-folio="${escapeHtml(o.folio)}">Cancelar</button>` : ''}
+                </td>
+              </tr>`).join('') || '<tr><td colspan="6" class="empty">Sin órdenes de compra todavía</td></tr>'}
+          </tbody>
+        </table></div></div>
+      </div>
+    </div>`;
+
+  $('#proveedor-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const datos = Object.fromEntries(new FormData(event.currentTarget).entries());
+    try {
+      await api('/api/proveedores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
+      toast('Proveedor registrado');
+      await compras();
+    } catch (e) {
+      toast(e.message);
+    }
+  });
+
+  let ocTimer = null;
+  $('#oc-buscar').addEventListener('input', (event) => {
+    clearTimeout(ocTimer);
+    const q = event.target.value.trim();
+    ocTimer = setTimeout(() => buscarProductoOrden(q), 250);
+  });
+  $('#oc-sugerir').onclick = sugerirOrden;
+  $('#oc-guardar').onclick = guardarOrden;
+  document.querySelectorAll('[data-oc-ver]').forEach((b) => { b.onclick = () => verOrden(Number(b.dataset.ocVer)); });
+  document.querySelectorAll('[data-oc-recibir]').forEach((b) => { b.onclick = () => recibirOrden(Number(b.dataset.ocRecibir), b.dataset.ocFolio); });
+  document.querySelectorAll('[data-oc-cancelar]').forEach((b) => { b.onclick = () => cancelarOrden(Number(b.dataset.ocCancelar), b.dataset.ocFolio); });
+  renderOrdenItems();
+}
+
+async function buscarProductoOrden(q) {
+  const resultados = $('#oc-resultados');
+  if (!resultados) return;
+  if (q.length < 2) {
+    resultados.hidden = true;
+    resultados.innerHTML = '';
+    return;
+  }
+  try {
+    const productos = await api(`/api/productos?q=${encodeURIComponent(q)}`);
+    const lista = productos.slice(0, 8);
+    resultados.hidden = false;
+    resultados.innerHTML = lista.length
+      ? lista.map((p, n) => `<button type="button" data-oc-prod="${n}"><b>${escapeHtml(p.nombre)}</b><small class="muted">${escapeHtml(p.codigo_barras)} · stock ${Number(p.stock_actual).toLocaleString('es-MX')} · costo ${money(p.precio_compra)}</small></button>`).join('')
+      : '<span class="muted">Sin coincidencias</span>';
+    resultados.querySelectorAll('[data-oc-prod]').forEach((boton) => {
+      boton.onclick = () => {
+        agregarItemOrden(lista[Number(boton.dataset.ocProd)]);
+        resultados.hidden = true;
+        $('#oc-buscar').value = '';
+      };
+    });
+  } catch {
+    resultados.hidden = true;
+  }
+}
+
+function agregarItemOrden(producto, cantidad = 1, costo = null) {
+  const existente = comprasState.items.find((i) => i.producto_id === producto.id || i.producto_id === producto.producto_id);
+  if (existente) {
+    existente.cantidad += Number(cantidad);
+  } else {
+    comprasState.items.push({
+      producto_id: producto.producto_id ?? producto.id,
+      nombre: producto.nombre,
+      cantidad: Number(cantidad),
+      costo_unitario: Number(costo ?? producto.costo_unitario ?? producto.precio_compra ?? 0),
+    });
+  }
+  renderOrdenItems();
+}
+
+function renderOrdenItems() {
+  const contenedor = $('#oc-items');
+  if (!contenedor) return;
+  contenedor.innerHTML = comprasState.items.map((item, n) => `
+    <div class="oc-item">
+      <b>${escapeHtml(item.nombre)}</b>
+      <label>Cant.<input type="number" min="0.001" step="0.001" value="${item.cantidad}" data-oc-qty="${n}"></label>
+      <label>Costo<input type="number" min="0" step="0.01" value="${item.costo_unitario}" data-oc-cost="${n}"></label>
+      <span class="oc-line-total">${money(item.cantidad * item.costo_unitario)}</span>
+      <button class="ghost-btn" type="button" data-oc-quitar="${n}" aria-label="Quitar">✕</button>
+    </div>`).join('') || '<p class="muted">Agrega productos con el buscador o con la sugerencia automática.</p>';
+  contenedor.querySelectorAll('[data-oc-qty]').forEach((input) => {
+    input.addEventListener('input', () => {
+      comprasState.items[Number(input.dataset.ocQty)].cantidad = Number(input.value || 0);
+      actualizarTotalOrden();
+    });
+  });
+  contenedor.querySelectorAll('[data-oc-cost]').forEach((input) => {
+    input.addEventListener('input', () => {
+      comprasState.items[Number(input.dataset.ocCost)].costo_unitario = Number(input.value || 0);
+      actualizarTotalOrden();
+    });
+  });
+  contenedor.querySelectorAll('[data-oc-quitar]').forEach((boton) => {
+    boton.onclick = () => {
+      comprasState.items.splice(Number(boton.dataset.ocQuitar), 1);
+      renderOrdenItems();
+    };
+  });
+  actualizarTotalOrden();
+}
+
+function actualizarTotalOrden() {
+  const total = comprasState.items.reduce((suma, item) => suma + item.cantidad * item.costo_unitario, 0);
+  const etiqueta = $('#oc-total');
+  if (etiqueta) etiqueta.textContent = money(total);
+  comprasState.items.forEach((item, n) => {
+    const linea = document.querySelectorAll('.oc-line-total')[n];
+    if (linea) linea.textContent = money(item.cantidad * item.costo_unitario);
+  });
+}
+
+async function sugerirOrden() {
+  try {
+    const sugerencias = await api('/api/ordenes-compra/sugerencia');
+    if (!sugerencias.length) {
+      toast('No hay productos bajo mínimo; inventario sano');
+      return;
+    }
+    sugerencias.forEach((s) => agregarItemOrden(s, Number(s.cantidad_sugerida), Number(s.costo_unitario)));
+    toast(`${sugerencias.length} productos bajo mínimo agregados a la orden`);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function guardarOrden() {
+  const proveedorId = Number($('#oc-proveedor')?.value || 0);
+  if (!proveedorId) return toast('Registra y elige un proveedor primero');
+  const items = comprasState.items.filter((i) => i.cantidad > 0);
+  if (!items.length) return toast('Agrega al menos un producto a la orden');
+  try {
+    const orden = await api('/api/ordenes-compra', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        proveedor_id: proveedorId,
+        notas: $('#oc-notas').value.trim() || null,
+        items: items.map((i) => ({ producto_id: i.producto_id, cantidad: i.cantidad, costo_unitario: i.costo_unitario })),
+      }),
+    });
+    toast(`Orden ${orden.folio} creada por ${money(orden.total)}`);
+    await compras();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function verOrden(id) {
+  let orden;
+  try {
+    orden = await api(`/api/ordenes-compra/${id}`);
+  } catch (e) {
+    toast(e.message);
+    return;
+  }
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `
+    <div class="modal-card">
+      <h2>${escapeHtml(orden.folio)}</h2>
+      <p class="muted">${escapeHtml(orden.proveedor)} · ${new Date(orden.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })} · ${escapeHtml(orden.estado)}${orden.notas ? `<br>${escapeHtml(orden.notas)}` : ''}</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Producto</th><th>Cant.</th><th>Costo</th><th>Importe</th></tr></thead>
+        <tbody>${orden.lineas.map((l) => `<tr><td>${escapeHtml(l.nombre)}<br><small class="muted">${escapeHtml(l.codigo_barras)}</small></td><td>${Number(l.cantidad).toLocaleString('es-MX')}</td><td>${money(l.costo_unitario)}</td><td class="cyan">${money(l.subtotal)}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <div class="total-box"><div class="total-row"><span>Total</span><b>${money(orden.total)}</b></div></div>
+      <button class="secondary full" type="button" onclick="this.closest('.modal').remove()">Cerrar</button>
+    </div>`;
+  modal.addEventListener('click', (event) => { if (event.target === modal) modal.remove(); });
+  document.body.append(modal);
+}
+
+async function recibirOrden(id, folio) {
+  if (!confirm(`¿Recibir la orden ${folio}? Las cantidades entrarán al inventario y se actualizará el costo de compra.`)) return;
+  try {
+    await api(`/api/ordenes-compra/${id}/recibir`, { method: 'POST' });
+    toast(`Orden ${folio} recibida; inventario actualizado`);
+    await compras();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function cancelarOrden(id, folio) {
+  if (!confirm(`¿Cancelar la orden ${folio}?`)) return;
+  try {
+    await api(`/api/ordenes-compra/${id}/cancelar`, { method: 'POST' });
+    toast(`Orden ${folio} cancelada`);
+    await compras();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
 /* ======================= Punto de venta ======================= */
 const POS_FALLBACK_IMAGE = '/static/productos/producto.svg';
 const posState = { products: [], query: '', category: '', method: 'efectivo', paying: false };
@@ -983,8 +1484,8 @@ function productCard(p, index = 0) {
     </span>
     <span class="pc-body">
       <b>${escapeHtml(p.nombre)}</b>
-      <span class="pc-meta"><span class="stock-pill ${stock <= 0 ? 'out' : low ? 'low' : ''}">${stock <= 0 ? 'Agotado' : `${Number(stock).toLocaleString('es-MX')} en stock`}</span></span>
-      <span class="price">${money(p.precio_venta)}</span>
+      <span class="pc-meta"><span class="stock-pill ${stock <= 0 ? 'out' : low ? 'low' : ''}">${stock <= 0 ? 'Agotado' : `${Number(stock).toLocaleString('es-MX')} en stock`}</span>${p.en_oferta ? '<span class="offer-pill">OFERTA</span>' : ''}</span>
+      <span class="price">${p.en_oferta ? `<s class="muted">${money(p.precio_venta)}</s> ${money(p.precio_actual)}` : money(p.precio_venta)}</span>
     </span>
   </button>`;
 }
@@ -1018,7 +1519,7 @@ function add(id, sourceCard) {
     return;
   }
   if (line) line.qty += 1;
-  else state.cart.push({ id, qty: 1, name: product.nombre, price: Number(product.precio_venta), image: product.imagen || product.imagen_url, stock });
+  else state.cart.push({ id, qty: 1, name: product.nombre, price: Number(product.precio_actual ?? product.precio_venta), image: product.imagen || product.imagen_url, stock });
   posState.lastAdded = id;
   const card = sourceCard || document.querySelector(`[data-pid="${id}"]`);
   if (card && !reduceMotion) {
@@ -1087,6 +1588,8 @@ function renderPosCart() {
     <div class="cart-head">
       <div><h2>Venta actual</h2><small class="muted">${items ? `${items} artículo${items === 1 ? '' : 's'}` : 'Sin productos'}</small></div>
       <div class="cart-head-actions">
+        ${getHolds().length ? `<button class="ghost-btn" type="button" data-holds title="Ventas en espera">⏸ ${getHolds().length}</button>` : ''}
+        ${state.cart.length ? '<button class="ghost-btn" type="button" data-hold title="Guardar esta venta para después">En espera</button>' : ''}
         ${state.cart.length ? '<button class="ghost-btn" type="button" data-clear>Vaciar</button>' : ''}
         <button class="ghost-btn sheet-close" type="button" data-close-sheet aria-label="Cerrar">✕</button>
       </div>
@@ -1137,9 +1640,97 @@ function onCartClick(event) {
     }
   } else if (event.target.closest('[data-pay]')) {
     payment();
+  } else if (event.target.closest('[data-hold]')) {
+    holdCart();
+  } else if (event.target.closest('[data-holds]')) {
+    mostrarHolds();
   } else if (event.target.closest('[data-close-sheet]')) {
     closeCartSheet();
   }
+}
+
+/* ---- Ventas en espera (se guardan en este dispositivo) ---- */
+const HOLDS_KEY = 'pos_holds_v1';
+
+function getHolds() {
+  try {
+    return JSON.parse(localStorage.getItem(HOLDS_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+const setHolds = (holds) => localStorage.setItem(HOLDS_KEY, JSON.stringify(holds));
+
+function holdCart() {
+  if (!state.cart.length) return;
+  const holds = getHolds();
+  holds.push({ fecha: Date.now(), items: state.cart });
+  setHolds(holds);
+  const ids = state.cart.map((i) => i.id);
+  state.cart = [];
+  ids.forEach(refreshCardBadge);
+  renderPosCart();
+  toast('Venta guardada en espera');
+}
+
+function retomarHold(indice) {
+  const holds = getHolds();
+  const hold = holds[indice];
+  if (!hold) return;
+  if (state.cart.length && !confirm('La venta actual se reemplazará por la que está en espera. ¿Continuar?')) return;
+  holds.splice(indice, 1);
+  setHolds(holds);
+  const anteriores = state.cart.map((i) => i.id);
+  state.cart = hold.items;
+  [...anteriores, ...state.cart.map((i) => i.id)].forEach(refreshCardBadge);
+  renderPosCart();
+  toast('Venta retomada; revisa las cantidades y cobra');
+}
+
+function mostrarHolds() {
+  const holds = getHolds();
+  if (!holds.length) {
+    toast('No hay ventas en espera');
+    renderPosCart();
+    return;
+  }
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `<div class="modal-card">
+    <h2>Ventas en espera</h2>
+    <p class="muted">Guardadas en este dispositivo; el stock se valida al cobrar.</p>
+    <div class="holds-list">${holds.map((h, n) => `
+      <div class="hold-row">
+        <div>
+          <b>${h.items.reduce((s, i) => s + i.qty, 0)} art. · ${money(h.items.reduce((s, i) => s + i.qty * i.price, 0))}</b>
+          <small class="muted">${new Date(h.fecha).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })} · ${escapeHtml(h.items.slice(0, 3).map((i) => i.name).join(', '))}${h.items.length > 3 ? '…' : ''}</small>
+        </div>
+        <div class="hold-actions">
+          <button type="button" data-resume="${n}">Retomar</button>
+          <button type="button" class="secondary" data-drop="${n}">Borrar</button>
+        </div>
+      </div>`).join('')}</div>
+    <button class="secondary full" type="button" data-close-holds>Cerrar</button>
+  </div>`;
+  modal.addEventListener('click', (event) => {
+    const resume = event.target.closest('[data-resume]');
+    const drop = event.target.closest('[data-drop]');
+    if (resume) {
+      modal.remove();
+      retomarHold(Number(resume.dataset.resume));
+    } else if (drop) {
+      const restantes = getHolds();
+      restantes.splice(Number(drop.dataset.drop), 1);
+      setHolds(restantes);
+      modal.remove();
+      renderPosCart();
+      if (restantes.length) mostrarHolds();
+    } else if (event.target === modal || event.target.closest('[data-close-holds]')) {
+      modal.remove();
+    }
+  });
+  document.body.append(modal);
 }
 
 function removeItem(index, amount = Infinity) {
@@ -1208,18 +1799,121 @@ function quickCashOptions(total) {
   return [...options].filter((v) => v >= total).sort((a, b) => a - b).slice(0, 5);
 }
 
+function payTotals() {
+  const subtotal = cartSubtotal();
+  const descuento = Math.min(round2(Math.max(0, Number($('#pay-discount')?.value || 0))), subtotal);
+  // Cada punto vale $1; nunca se usan más puntos que el importe por pagar.
+  const maxPuntos = Math.max(0, Math.floor(subtotal - descuento));
+  const puntos = Math.min(
+    Math.max(0, Math.floor(Number($('#pay-points')?.value || 0))),
+    posState.cliente?.puntos ?? 0,
+    maxPuntos,
+  );
+  const base = round2(subtotal - descuento - puntos);
+  const iva = round2(base * Number(state.config.iva));
+  return { subtotal, descuento, puntos, base, iva, total: round2(base + iva) };
+}
+
+function renderClienteSeleccionado() {
+  const panel = $('#pay-client-selected');
+  const busqueda = $('#pay-client-search');
+  if (!panel) return;
+  if (!posState.cliente) {
+    panel.hidden = true;
+    panel.innerHTML = '';
+    if (busqueda) busqueda.hidden = false;
+    updatePayUI();
+    return;
+  }
+  const c = posState.cliente;
+  if (busqueda) busqueda.hidden = true;
+  panel.hidden = false;
+  panel.innerHTML = `
+    <div class="client-chip">
+      <div><b>${escapeHtml(c.nombre)}</b><small class="muted">⭐ ${Number(c.puntos).toLocaleString('es-MX')} puntos disponibles</small></div>
+      <button class="ghost-btn" type="button" data-clear-client aria-label="Quitar cliente">✕</button>
+    </div>
+    ${Number(c.puntos) > 0 ? `<label class="points-use">Usar puntos (1 punto = $1)<input id="pay-points" type="number" inputmode="numeric" min="0" max="${c.puntos}" step="1" placeholder="0"></label>` : ''}
+  `;
+  panel.querySelector('[data-clear-client]').onclick = () => {
+    posState.cliente = null;
+    renderClienteSeleccionado();
+  };
+  panel.querySelector('#pay-points')?.addEventListener('input', updatePayUI);
+  updatePayUI();
+}
+
+async function buscarClientePay(q) {
+  const resultados = $('#pay-client-results');
+  if (!resultados) return;
+  if (q.length < 2) {
+    resultados.hidden = true;
+    resultados.innerHTML = '';
+    return;
+  }
+  try {
+    const clientes = await api(`/api/clientes/buscar?q=${encodeURIComponent(q)}`);
+    resultados.hidden = false;
+    resultados.innerHTML = clientes.length
+      ? clientes.map((c, n) => `<button type="button" data-client="${n}"><b>${escapeHtml(c.nombre)}</b><small class="muted">${escapeHtml(c.email || c.telefono || '')} · ⭐ ${c.puntos}</small></button>`).join('')
+      : '<span class="muted">Sin coincidencias</span>';
+    resultados.querySelectorAll('[data-client]').forEach((boton) => {
+      boton.onclick = () => {
+        posState.cliente = clientes[Number(boton.dataset.client)];
+        resultados.hidden = true;
+        resultados.innerHTML = '';
+        const busqueda = $('#pay-client-search');
+        if (busqueda) busqueda.value = '';
+        renderClienteSeleccionado();
+      };
+    });
+  } catch {
+    resultados.hidden = true;
+  }
+}
+
+function quickCashHtml(total) {
+  return quickCashOptions(total).map((v) => `<button type="button" class="chip" data-cash="${v}">${v === Math.ceil(total) && v - total < 1 ? 'Exacto ' : ''}${money(v)}</button>`).join('');
+}
+
+function updatePayUI() {
+  const t = payTotals();
+  const totalLabel = $('#pay-total');
+  if (!totalLabel) return;
+  totalLabel.textContent = money(t.total);
+  $('#pay-iva').textContent = money(t.iva);
+  const quick = $('#quick-cash');
+  if (quick) quick.innerHTML = quickCashHtml(t.total);
+  const cash = $('#cash');
+  if (cash) cash.placeholder = t.total.toFixed(2);
+  changeCalc();
+}
+
 async function payment() {
   if (!state.cart.length || document.querySelector('.pay-modal')) return;
   closeCartSheet();
-  const total = cartTotal();
   posState.method = 'efectivo';
+  posState.cliente = null;
+  const subtotal = cartSubtotal();
+  const total = cartTotal();
+  const iva = cartIva();
   const modal = document.createElement('div');
   modal.className = 'modal pay-modal';
   modal.innerHTML = `
     <div class="modal-card pay-card" role="dialog" aria-modal="true" aria-labelledby="pay-title">
       <div class="pay-header">
         <span class="muted" id="pay-title">Total a cobrar</span>
-        <p class="grand">${money(total)}</p>
+        <p class="grand" id="pay-total">${money(total)}</p>
+        <p class="pay-breakdown muted">Subtotal ${money(subtotal)} · IVA <span id="pay-iva">${money(iva)}</span></p>
+      </div>
+      <div class="pay-client">
+        <label>Cliente (opcional, suma puntos)<input id="pay-client-search" placeholder="Busca por nombre, correo o teléfono…" autocomplete="off"></label>
+        <div id="pay-client-results" class="client-results" hidden></div>
+        <div id="pay-client-selected" class="client-selected" hidden></div>
+      </div>
+      <div class="pay-extra">
+        <label>Descuento (MXN)<input id="pay-discount" type="number" inputmode="decimal" min="0" max="${subtotal}" step="0.01" placeholder="0.00"></label>
+        <label>Nota (opcional)<input id="pay-notes" maxlength="500" placeholder="Referencia de la venta"></label>
       </div>
       <div class="method-grid" role="radiogroup" aria-label="Método de pago">
         ${[['efectivo', '💵', 'Efectivo'], ['tarjeta', '💳', 'Tarjeta'], ['transferencia', '🏦', 'Transferencia'], ['mixto', '🔀', 'Mixto']].map(([value, icon, label]) => `
@@ -1229,7 +1923,7 @@ async function payment() {
       <div id="cash-field" class="cash-field">
         <label for="cash">Efectivo recibido</label>
         <input id="cash" type="number" inputmode="decimal" min="0" step="0.01" placeholder="${total.toFixed(2)}">
-        <div class="quick-cash">${quickCashOptions(total).map((v) => `<button type="button" class="chip" data-cash="${v}">${v === Math.ceil(total) && v - total < 1 ? 'Exacto ' : ''}${money(v)}</button>`).join('')}</div>
+        <div class="quick-cash" id="quick-cash">${quickCashHtml(total)}</div>
         <div id="card-field" class="card-field" hidden><span>Con tarjeta</span><b id="card-amount">${money(0)}</b></div>
         <div id="change" class="change-box"><span>Cambio</span><b>—</b></div>
       </div>
@@ -1253,14 +1947,24 @@ async function payment() {
       toggleCash();
     };
   });
-  modal.querySelectorAll('[data-cash]').forEach((button) => {
-    button.onclick = () => {
-      cash.value = Number(button.dataset.cash).toFixed(2);
+  modal.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-cash]');
+    if (chip) {
+      cash.value = Number(chip.dataset.cash).toFixed(2);
       changeCalc();
       modal.querySelector('[data-confirm]').focus();
-    };
+      return;
+    }
+    if (event.target === modal) modal.remove();
   });
   cash.addEventListener('input', changeCalc);
+  modal.querySelector('#pay-discount').addEventListener('input', updatePayUI);
+  let clienteTimer = null;
+  modal.querySelector('#pay-client-search').addEventListener('input', (event) => {
+    clearTimeout(clienteTimer);
+    const q = event.target.value.trim();
+    clienteTimer = setTimeout(() => buscarClientePay(q), 250);
+  });
   modal.querySelector('[data-cancel]').onclick = () => modal.remove();
   modal.querySelector('[data-confirm]').onclick = (event) => finishPayment(event.currentTarget);
   modal.addEventListener('keydown', (event) => {
@@ -1270,7 +1974,6 @@ async function payment() {
       finishPayment(modal.querySelector('[data-confirm]'));
     }
   });
-  modal.addEventListener('click', (event) => { if (event.target === modal) modal.remove(); });
   setTimeout(() => cash.focus(), 60);
 }
 
@@ -1286,7 +1989,7 @@ function toggleCash() {
 }
 
 function changeCalc() {
-  const total = cartTotal();
+  const total = document.querySelector('.pay-modal') ? payTotals().total : cartTotal();
   const received = Number($('#cash')?.value || 0);
   const box = $('#change');
   if (box) {
@@ -1304,7 +2007,7 @@ function changeCalc() {
 async function finishPayment(btn) {
   if (posState.paying) return;
   const method = posState.method;
-  const total = cartTotal();
+  const { descuento, puntos, total } = payTotals();
   const received = round2(Number($('#cash')?.value || 0));
   const error = $('#pay-error');
   const fail = (message) => {
@@ -1326,7 +2029,11 @@ async function finishPayment(btn) {
       body: JSON.stringify({
         items: state.cart.map((i) => ({ producto_id: i.id, cantidad: i.qty })),
         metodo_pago: method,
+        descuento,
         efectivo_recibido: method === 'efectivo' || method === 'mixto' ? received : 0,
+        notas: $('#pay-notes')?.value.trim() || null,
+        cliente_id: posState.cliente?.id || null,
+        puntos_usados: puntos || 0,
       }),
     });
 
@@ -1354,6 +2061,7 @@ function showSaleSuccess(sale) {
       <p class="muted">${escapeHtml(sale.folio)}</p>
       <p class="grand">${money(sale.total)}</p>
       ${Number(sale.cambio) > 0 ? `<p class="sale-change">Cambio: <b>${money(sale.cambio)}</b></p>` : ''}
+      ${sale.cliente ? `<p class="sale-points">⭐ ${escapeHtml(sale.cliente)}: ${sale.puntos_usados ? `usó ${sale.puntos_usados}, ` : ''}ganó ${sale.puntos_ganados} puntos (saldo ${Number(sale.puntos_cliente).toLocaleString('es-MX')})</p>` : ''}
     </div>`;
   document.body.append(overlay);
   setTimeout(() => overlay.classList.add('out'), reduceMotion ? 900 : 1150);
@@ -1454,7 +2162,7 @@ async function productos() {
             <tr>
               <td><span class="prod-cell"><img src="${productImage(p)}" alt="" loading="lazy"><span>${escapeHtml(p.nombre)}<small class="muted">${escapeHtml(p.categoria || 'Sin categoría')}</small></span></span></td>
               <td>${escapeHtml(p.codigo_barras)}</td>
-              <td>${money(p.precio_venta)}</td>
+              <td>${p.en_oferta ? `<s class="muted">${money(p.precio_venta)}</s> <b class="offer-price">${money(p.precio_oferta)}</b>` : money(p.precio_venta)}</td>
               <td>${p.stock_actual}</td>
               <td><span class="status-pill ${p.activo ? 'on' : 'off'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td>
               <td>
@@ -1499,6 +2207,9 @@ function newProduct() {
         <label>Categoría<input id="new-category" placeholder="Bebidas, abarrotes..."></label>
         <label>Unidad<select id="new-unit"><option value="pieza">Pieza</option><option value="kg">Kilogramo</option><option value="litro">Litro</option><option value="caja">Caja</option></select></label>
         <label class="span-2">Descripción<input id="new-description" maxlength="500" placeholder="Se muestra en la tienda en línea"></label>
+        <label>Precio de oferta<input id="new-offer" type="number" min="0" step="0.01" placeholder="Vacío = sin oferta"></label>
+        <label>Oferta desde<input id="new-offer-start" type="date"></label>
+        <label>Oferta hasta<input id="new-offer-end" type="date"></label>
       </div>
       ${imageField('new', '')}
       <div class="modal-actions">
@@ -1528,6 +2239,9 @@ function editarProducto(producto) {
         <label>Categoría<input id="edit-category" value="${escapeHtml(producto.categoria || '')}"></label>
         <label>Unidad<select id="edit-unit"><option value="pieza">Pieza</option><option value="kg">Kilogramo</option><option value="litro">Litro</option><option value="caja">Caja</option></select></label>
         <label class="span-2">Descripción<input id="edit-description" maxlength="500" value="${escapeHtml(producto.descripcion || '')}"></label>
+        <label>Precio de oferta<input id="edit-offer" type="number" min="0" step="0.01" placeholder="Vacío = sin oferta" value="${producto.precio_oferta ?? ''}"></label>
+        <label>Oferta desde<input id="edit-offer-start" type="date" value="${producto.oferta_inicio || ''}"></label>
+        <label>Oferta hasta<input id="edit-offer-end" type="date" value="${producto.oferta_fin || ''}"></label>
       </div>
       ${imageField('edit', producto.imagen_url || '', producto)}
       <div class="modal-actions">
@@ -1578,6 +2292,9 @@ async function guardarEdicionProducto(id, btn) {
     imagen_url: $('#edit-image').value.trim() || null,
     proveedor: btn.dataset.proveedor || null,
     activo: true,
+    precio_oferta: $('#edit-offer').value ? Number($('#edit-offer').value) : null,
+    oferta_inicio: $('#edit-offer-start').value || null,
+    oferta_fin: $('#edit-offer-end').value || null,
   };
   if (!data.nombre || !data.codigo_barras || data.precio_venta <= 0) {
     toast('Completa nombre, código y precio de venta');
@@ -1620,6 +2337,9 @@ async function saveProduct(btn) {
     unidad_medida: $('#new-unit').value,
     descripcion: $('#new-description').value.trim() || null,
     imagen_url: $('#new-image').value.trim() || null,
+    precio_oferta: $('#new-offer').value ? Number($('#new-offer').value) : null,
+    oferta_inicio: $('#new-offer-start').value || null,
+    oferta_fin: $('#new-offer-end').value || null,
   };
 
   if (!data.nombre || !data.codigo_barras || !data.precio_venta) {
@@ -1785,32 +2505,97 @@ async function verHistorial(id, nombre) {
   }
 }
 
-async function reportes() {
-  const data = await api('/api/reportes/resumen');
-  $('#view').innerHTML = `
-    <div class="grid">
-      <div class="card"><span class="muted">Ventas registradas</span><div class="metric">${data.ventas_hoy}</div></div>
-      <div class="card"><span class="muted">Total vendido</span><div class="metric cyan">${money(data.total_hoy)}</div></div>
-    </div>
-    <div class="section-title"><h2>Resumen del día</h2></div>
-    <div class="card"><canvas id="chart" height="100"></canvas></div>
-  `;
+let reporteCharts = [];
 
-  new Chart($('#chart'), {
-    type: 'bar',
-    data: {
-      labels: ['Ventas', 'IVA'],
-      datasets: [{
-        label: 'MXN',
-        data: [data.total_hoy, data.iva_hoy],
-        backgroundColor: ['#00d4ff', '#32d583'],
-      }],
-    },
-    options: {
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true } },
-    },
-  });
+async function reportes() {
+  const hoy = fechaLocalISO();
+  const hace7 = fechaLocalISO(new Date(Date.now() - 6 * 86400000));
+  $('#view').innerHTML = `
+    <div class="section-title"><div><h2>Reportes de ventas</h2><span class="muted">Analiza un rango de fechas y exporta la información a CSV</span></div></div>
+    <div class="card report-toolbar">
+      <label>Desde<input id="rep-desde" type="date" value="${hace7}" max="${hoy}"></label>
+      <label>Hasta<input id="rep-hasta" type="date" value="${hoy}" max="${hoy}"></label>
+      <button id="rep-aplicar" type="button">Aplicar</button>
+      <span class="toolbar-spacer"></span>
+      <button class="secondary" type="button" id="rep-csv-ventas">⬇ Ventas CSV</button>
+      <button class="secondary" type="button" onclick="descargarCsv('/api/reportes/inventario.csv', 'inventario.csv')">⬇ Inventario CSV</button>
+      <button class="secondary" type="button" onclick="descargarCsv('/api/reportes/clientes.csv', 'clientes.csv')">⬇ Clientes CSV</button>
+    </div>
+    <div id="rep-contenido"><div class="empty">Cargando reporte…</div></div>
+  `;
+  $('#rep-aplicar').onclick = () => cargarReporte();
+  $('#rep-csv-ventas').onclick = () => {
+    const desde = $('#rep-desde').value;
+    const hasta = $('#rep-hasta').value;
+    if (!desde || !hasta) return toast('Elige las dos fechas');
+    descargarCsv(`/api/reportes/ventas.csv?desde=${desde}&hasta=${hasta}`, `ventas-${desde}-a-${hasta}.csv`);
+  };
+  await cargarReporte();
+}
+
+async function cargarReporte() {
+  const desde = $('#rep-desde')?.value;
+  const hasta = $('#rep-hasta')?.value;
+  if (!desde || !hasta) return toast('Elige las dos fechas');
+  let datos;
+  let top;
+  let cajeros;
+  try {
+    [datos, top, cajeros] = await Promise.all([
+      api(`/api/reportes/ventas?desde=${desde}&hasta=${hasta}`),
+      api('/api/reportes/productos-mas-vendidos?limite=8'),
+      api('/api/reportes/ventas-por-cajero'),
+    ]);
+  } catch (e) {
+    toast(e.message);
+    return;
+  }
+  reporteCharts.forEach((chart) => chart.destroy());
+  reporteCharts = [];
+  const metodos = { efectivo: '💵 Efectivo', tarjeta: '💳 Tarjeta', transferencia: '🏦 Transferencia', mixto: '🔀 Mixto' };
+  $('#rep-contenido').innerHTML = `
+    <div class="grid dashboard-kpis">
+      <div class="card"><span class="muted">Ventas completadas</span><div class="metric">${datos.ventas}</div><span class="muted">${datos.canceladas} canceladas en el rango</span></div>
+      <div class="card"><span class="muted">Total cobrado</span><div class="metric cyan">${money(datos.total)}</div><span class="muted">IVA incluido: ${money(datos.iva)}</span></div>
+      <div class="card"><span class="muted">Ticket promedio</span><div class="metric">${money(datos.ticket_promedio)}</div><span class="muted">Por venta completada</span></div>
+      <div class="card"><span class="muted">Descuentos otorgados</span><div class="metric ${Number(datos.descuento) > 0 ? 'red' : 'green'}">${money(datos.descuento)}</div><span class="muted">Sobre ${money(datos.subtotal)} de subtotal</span></div>
+    </div>
+    <div class="dashboard-charts">
+      <div class="card"><div class="section-title"><h2>Ingresos por día</h2></div><div class="chart-wrap"><canvas id="rep-chart-dias"></canvas></div></div>
+      <div class="card"><div class="section-title"><h2>Por método de pago</h2></div>
+        <table><thead><tr><th>Método</th><th>Ventas</th><th>Total</th></tr></thead>
+        <tbody>${datos.por_metodo.map((m) => `<tr><td>${metodos[m.metodo_pago] || escapeHtml(m.metodo_pago)}</td><td>${m.ventas}</td><td class="cyan">${money(m.total)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Sin ventas en el rango</td></tr>'}</tbody></table>
+      </div>
+    </div>
+    <div class="dashboard-charts">
+      <div class="card"><div class="section-title"><h2>Productos más vendidos (histórico)</h2></div>
+        <table><thead><tr><th>Producto</th><th>Unidades</th><th>Importe</th></tr></thead>
+        <tbody>${top.map((p) => `<tr><td>${escapeHtml(p.nombre)}</td><td>${Number(p.cantidad).toLocaleString('es-MX')}</td><td class="cyan">${money(p.importe)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Aún no hay ventas</td></tr>'}</tbody></table>
+      </div>
+      <div class="card"><div class="section-title"><h2>Ventas por cajero (histórico)</h2></div>
+        <table><thead><tr><th>Cajero</th><th>Ventas</th><th>Total</th></tr></thead>
+        <tbody>${cajeros.map((c) => `<tr><td>${escapeHtml(c.nombre)}</td><td>${c.ventas}</td><td class="cyan">${money(c.total)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Aún no hay ventas</td></tr>'}</tbody></table>
+      </div>
+    </div>
+  `;
+  if (typeof Chart === 'function') {
+    const porDia = new Map();
+    for (let dia = new Date(`${desde}T12:00:00`); fechaLocalISO(dia) <= hasta; dia.setDate(dia.getDate() + 1)) {
+      porDia.set(fechaLocalISO(dia), 0);
+    }
+    datos.detalle.filter((v) => v.estado === 'completada').forEach((v) => {
+      const dia = fechaLocalISO(new Date(v.fecha));
+      if (porDia.has(dia)) porDia.set(dia, porDia.get(dia) + Number(v.total));
+    });
+    reporteCharts.push(new Chart($('#rep-chart-dias'), {
+      type: 'bar',
+      data: {
+        labels: [...porDia.keys()].map((dia) => new Date(`${dia}T12:00:00`).toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })),
+        datasets: [{ label: 'Ingresos MXN', data: [...porDia.values()], backgroundColor: '#25d8ff' }],
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#91a0b2' }, grid: { color: '#2a3442' } }, y: { beginAtZero: true, ticks: { color: '#91a0b2', callback: (value) => money(value) }, grid: { color: '#2a3442' } } } },
+    }));
+  }
 }
 
 if (document.readyState === 'loading') {

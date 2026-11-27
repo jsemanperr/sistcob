@@ -1,6 +1,24 @@
-# POS Virtual México
+# Súper Central · Sistema de supermercado
 
-Sistema POS digital para celular y laptop, sin impresora, lector ni cajón físico.
+Sistema completo de supermercado para celular, laptop y escritorio: cajas,
+inventario, compras a proveedores, programa de lealtad, ofertas, devoluciones y
+tienda en línea. Funciona sin impresora, lector ni cajón físico. El nombre del
+negocio se cambia desde **Ajustes** y se refleja en el panel, los tickets y la
+tienda pública.
+
+## Aplicación de escritorio
+
+La carpeta `desktop/` contiene la aplicación Electron. En desarrollo:
+
+```powershell
+npm install
+npm run app
+```
+
+La aplicación arranca el servidor local automáticamente usando `.venv` y abre
+la ventana del supermercado. Para conectarla a un servidor existente define
+`POS_URL` (o crea `desktop/config.json` con `{ "url": "https://..." }`).
+El instalador de Windows se genera con `npm run dist`.
 
 ## Arranque local
 
@@ -59,6 +77,87 @@ Las reglas para elegir ilustración por nombre están en `app/imagenes.py`.
 - `/` enfoca la búsqueda; `Enter` agrega el producto si el código coincide
   (funciona con lectores de código de barras USB).
 - `F2` abre el cobro; dentro del cobro, `Enter` confirma y `Esc` cancela.
+
+## Cobro profesional
+
+- En el cobro puedes capturar **descuento en pesos** (el IVA se calcula sobre la
+  base con descuento) y una **nota** opcional que queda en la venta.
+- **Ventas en espera**: el botón "En espera" del carrito guarda la venta actual
+  en el dispositivo para atender a otro cliente; el botón `⏸ n` las retoma o
+  borra. El stock se valida al cobrar.
+- **Cliente y puntos**: en el cobro puedes asociar un cliente (búsqueda por
+  nombre, correo o teléfono). Gana 1 punto por cada $20 de compra y cada punto
+  vale $1 de descuento al redimirlo. Los puntos aparecen en el ticket y se
+  revierten si la venta se cancela.
+
+## Ofertas con vigencia
+
+Cada producto acepta **precio de oferta** con fechas de inicio y fin. Mientras
+la oferta está activa, el POS, la tienda en línea y los pedidos web cobran el
+precio de oferta y lo muestran tachando el precio normal.
+
+## Devoluciones parciales
+
+Desde **Ventas** (admin/supervisor) se devuelven piezas sueltas de un ticket:
+el reembolso reparte proporcionalmente descuento e IVA, las existencias
+regresan al inventario y el corte de caja descuenta los reembolsos en efectivo
+del turno. Si se devuelve todo, la venta queda en estado `devuelta`.
+
+```text
+GET  /api/ventas/{id}/detalle
+POST /api/ventas/{id}/devolver
+```
+
+## Compras y proveedores
+
+La sección **Compras** administra proveedores y órdenes de compra. El botón
+"Sugerir por stock bajo" arma la orden con los productos bajo mínimo
+(cantidad sugerida: el doble del mínimo). Al **recibir** una orden, las
+cantidades entran al inventario con movimiento auditado y el costo de compra
+del producto se actualiza al costo recibido.
+
+```text
+GET/POST /api/proveedores            PUT/DELETE /api/proveedores/{id}
+GET/POST /api/ordenes-compra         GET /api/ordenes-compra/{id}
+POST /api/ordenes-compra/{id}/recibir
+POST /api/ordenes-compra/{id}/cancelar
+GET  /api/ordenes-compra/sugerencia
+```
+
+## Historial de ventas
+
+La sección **Ventas** lista las últimas operaciones con filtro por folio,
+cajero y estado. Desde ahí se reimprime cualquier ticket y, con rol admin o
+supervisor, se cancela una venta con devolución automática al inventario.
+
+## Ajustes del negocio y auditoría
+
+La sección **Ajustes** (admin) guarda el nombre, dirección, teléfono, RFC y la
+leyenda del ticket; estos datos aparecen en el ticket, el PDF y la página de
+verificación sin tocar variables de entorno:
+
+```text
+GET /api/ajustes
+PUT /api/ajustes
+```
+
+La misma pantalla muestra la **bitácora de auditoría** (`GET /api/auditoria`),
+que registra sesiones, ventas, cancelaciones, caja, productos, inventario,
+gastos, usuarios, pedidos y cambios de ajustes, con filtro por acción.
+
+## Reportes y exportaciones
+
+La sección **Reportes** analiza un rango de fechas: ventas completadas y
+canceladas, total cobrado, ticket promedio, descuentos, ingresos por día y
+desglose por método de pago, además de productos más vendidos y ventas por
+cajero. El dashboard incluye utilidad estimada del día y del mes (venta sin IVA
+menos costo de compra registrado). Exportaciones CSV:
+
+```text
+GET /api/reportes/ventas.csv?desde=AAAA-MM-DD&hasta=AAAA-MM-DD
+GET /api/reportes/inventario.csv
+GET /api/reportes/clientes.csv
+```
 
 ## Caja y cancelaciones
 
