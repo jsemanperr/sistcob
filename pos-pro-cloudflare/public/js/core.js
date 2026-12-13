@@ -261,7 +261,7 @@ function campoHtml(c) {
   } else if (c.tipo === 'textarea') {
     control = `<textarea ${comunes} rows="3">${esc(v)}</textarea>`;
   } else if (c.tipo === 'checkbox') {
-    return `<label class="check ${c.ancho === 'completo' ? 'completo' : ''}"><input type="checkbox" ${comunes} ${v ? 'checked' : ''}> ${esc(c.etiqueta)}${c.ayuda ? `<small>${esc(c.ayuda)}</small>` : ''}</label>`;
+    return `<label class="check ${c.ancho === 'completo' ? 'completo' : ''}"><input type="checkbox" ${comunes} ${v ? 'checked' : ''}><span>${esc(c.etiqueta)}</span>${c.ayuda ? `<small>${esc(c.ayuda)}</small>` : ''}</label>`;
   } else {
     const tipo = c.tipo || 'text';
     control = `<input type="${tipo === 'number' ? 'text' : esc(tipo)}" ${tipo === 'number' ? `inputmode="decimal" data-numero="1"` : ''} value="${esc(v)}" ${comunes} autocomplete="off">`;

@@ -49,7 +49,7 @@ function pantallaSetup(requiereCodigo) {
       <label class="field"><span>Usuario</span><input name="usuario" required autocapitalize="none" placeholder="ej. jose"></label>
       <label class="field"><span>Contraseña (mín. 8)</span><input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
       <label class="field"><span>PIN rápido (4-8 dígitos)</span><input name="pin" inputmode="numeric" pattern="\\d{4,8}" placeholder="Opcional"></label>
-      <label class="check completo"><input type="checkbox" name="demo" checked> Cargar catálogo de ejemplo (64 productos de abarrotes, clientes y promociones)</label>
+      <label class="check completo"><input type="checkbox" name="demo" checked><span>Cargar catálogo de ejemplo (64 productos de abarrotes, clientes y promociones). Lo puedes borrar después.</span></label>
       <button class="btn primary lg completo" style="grid-column:1/-1">Crear mi tienda</button>
     </form></div></div>`;
   $('#f-setup').addEventListener('submit', async (e) => {
