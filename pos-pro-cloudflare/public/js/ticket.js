@@ -1,0 +1,110 @@
+// Generación de tickets (impresora térmica 58/80 mm) y corte de caja.
+import { esc, dinero, cantidad, fecha, imprimirHtml, estado, r2 } from './core.js';
+
+const METODO = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', vales: 'Vales', credito: 'Crédito tienda', puntos: 'Puntos' };
+export const nombreMetodo = (m) => METODO[m] || m;
+
+export function urlTicket(venta) {
+  return `${location.origin}/t/${venta.uid}`;
+}
+
+export function ticketHtml(v, tienda = estado.tienda, { copia = false } = {}) {
+  const t = tienda || {};
+  const ivas = {};
+  for (const i of v.items) {
+    if (i.iva > 0) {
+      const k = `${Math.round(i.iva * 100)}%`;
+      ivas[k] = r2((ivas[k] || 0) + i.total - i.total / (1 + i.iva));
+    }
+  }
+  const lineas = v.items.map((i) => `<tr><td colspan="3" class="nom">${esc(i.nombre)}</td></tr>
+    <tr><td>${esc(cantidad(i.cantidad, i.unidad))} × ${esc(dinero(i.precio))}</td><td></td><td class="d">${esc(dinero(i.cantidad * i.precio))}</td></tr>
+    ${i.descuento > 0 ? `<tr class="desc"><td colspan="2">  ${esc(i.promocion || 'Descuento')}</td><td class="d">-${esc(dinero(i.descuento))}</td></tr>` : ''}
+    ${i.devuelto > 0 ? `<tr class="desc"><td colspan="3">  Devuelto: ${esc(cantidad(i.devuelto, i.unidad))}</td></tr>` : ''}`).join('');
+  return `<div class="ticket">
+    <div class="c b g">${esc(t.tienda_nombre || '')}</div>
+    ${t.tienda_direccion ? `<div class="c">${esc(t.tienda_direccion)}</div>` : ''}
+    ${t.tienda_rfc ? `<div class="c">RFC: ${esc(t.tienda_rfc)}</div>` : ''}
+    ${t.tienda_telefono ? `<div class="c">Tel. ${esc(t.tienda_telefono)}</div>` : ''}
+    ${copia ? '<div class="c b">*** COPIA ***</div>' : ''}
+    ${v.estado === 'cancelada' ? '<div class="c b g">*** CANCELADA ***</div>' : ''}
+    <div class="sep"></div>
+    <div>Folio: <b>${esc(v.folio || 'PENDIENTE')}</b></div>
+    <div>Fecha: ${esc(v.fecha ? fecha(v.fecha) : new Date().toLocaleString('es-MX'))}</div>
+    <div>Atendió: ${esc(v.cajero || '')}${v.caja ? ` · ${esc(v.caja)}` : ''}</div>
+    ${v.cliente ? `<div>Cliente: ${esc(v.cliente)}</div>` : ''}
+    <div class="sep"></div>
+    <table>${lineas}</table>
+    <div class="sep"></div>
+    <table>
+      <tr><td>Artículos</td><td class="d">${esc(String(v.articulos ?? ''))}</td></tr>
+      <tr><td>Subtotal</td><td class="d">${esc(dinero(v.subtotal))}</td></tr>
+      ${v.descuento > 0 ? `<tr><td>Ahorro</td><td class="d">-${esc(dinero(v.descuento))}</td></tr>` : ''}
+      <tr class="tot"><td>TOTAL</td><td class="d">${esc(dinero(v.total))}</td></tr>
+      ${(v.pagos || []).map((p) => `<tr><td>${esc(nombreMetodo(p.metodo))}${p.referencia ? ` (${esc(p.referencia)})` : ''}</td><td class="d">${esc(dinero(p.metodo === 'efectivo' ? p.monto + (v.cambio || 0) : p.monto))}</td></tr>`).join('')}
+      ${v.cambio > 0 ? `<tr class="b"><td>Cambio</td><td class="d">${esc(dinero(v.cambio))}</td></tr>` : ''}
+    </table>
+    ${Object.keys(ivas).length ? `<div class="sep"></div>${Object.entries(ivas).map(([k, m]) => `<div>IVA ${k} incluido: ${esc(dinero(m))}</div>`).join('')}` : ''}
+    ${v.descuento > 0 ? `<div class="c b ahorro">¡Hoy ahorraste ${esc(dinero(v.descuento))}!</div>` : ''}
+    ${v.puntos_ganados > 0 ? `<div>Puntos ganados: ${esc(String(v.puntos_ganados))}${v.cliente_puntos !== undefined && v.cliente_puntos !== null ? ` · Saldo: ${esc(String(r2(v.cliente_puntos)))}` : ''}</div>` : ''}
+    ${(v.devoluciones || []).length ? `<div class="sep"></div>${v.devoluciones.map((d) => `<div>Devolución ${esc(fecha(d.fecha))}: -${esc(dinero(d.total))}</div>`).join('')}` : ''}
+    <div class="sep"></div>
+    <div class="c">${esc(t.ticket_pie || '¡Gracias por su compra!')}</div>
+    ${v.uid ? `<div class="c peq">Consulta tu ticket: ${esc(urlTicket(v))}</div>` : ''}
+  </div>`;
+}
+
+export function imprimirTicket(v, opciones = {}) {
+  const ancho = Number(estado.tienda.ticket_ancho) === 58 ? 58 : 80;
+  imprimirHtml(ticketHtml(v, estado.tienda, opciones), { ancho, titulo: `Ticket ${v.folio || ''}` });
+}
+
+export function compartirWhatsApp(v, telefono) {
+  const t = estado.tienda;
+  const tel = String(telefono || '').replace(/\D/gu, '');
+  const msg = `🧾 *${t.tienda_nombre}*\nTicket ${v.folio} · ${fecha(v.fecha)}\nTotal: *${dinero(v.total)}*` +
+    `${v.descuento > 0 ? `\nAhorraste: ${dinero(v.descuento)}` : ''}\n\nVer ticket: ${urlTicket(v)}\n\n${t.ticket_pie || '¡Gracias por su compra!'}`;
+  const destino = tel.length === 10 ? `52${tel}` : tel;
+  window.open(`https://wa.me/${destino}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+}
+
+export function corteHtml(c, tienda = estado.tienda) {
+  const t = c.turno;
+  const filas = (pares) => pares.map(([a, b, cls = '']) => `<tr class="${cls}"><td>${esc(a)}</td><td class="d">${esc(b)}</td></tr>`).join('');
+  return `<div class="ticket">
+    <div class="c b g">${esc(tienda.tienda_nombre || '')}</div>
+    <div class="c b">${t.cerrado ? 'CORTE DE CAJA (Z)' : 'CORTE PARCIAL (X)'}</div>
+    <div class="sep"></div>
+    <div>${esc(t.caja)} · Turno #${esc(String(t.id))}</div>
+    <div>Cajero: ${esc(t.usuario || '')}</div>
+    <div>Apertura: ${esc(fecha(t.abierto))}</div>
+    ${t.cerrado ? `<div>Cierre: ${esc(fecha(t.cerrado))}${t.cerro ? ` (${esc(t.cerro)})` : ''}</div>` : `<div>Impreso: ${esc(new Date().toLocaleString('es-MX'))}</div>`}
+    <div class="sep"></div>
+    <table>${filas([
+      ['Tickets', String(c.ventas.tickets)], ['Artículos', String(c.ventas.articulos)], ['Venta total', dinero(c.ventas.total), 'b'],
+      ['Ticket promedio', dinero(c.ventas.promedio)], ['Descuentos', dinero(c.ventas.descuentos)], ['IVA incluido', dinero(c.ventas.impuestos)],
+      ['Canceladas', `${c.canceladas.n} (${dinero(c.canceladas.total)})`],
+    ])}</table>
+    <div class="sep"></div><div class="b">Por forma de pago</div>
+    <table>${filas(Object.entries(c.por_metodo).map(([m, v]) => [nombreMetodo(m), dinero(v)]))}</table>
+    <div class="sep"></div><div class="b">Efectivo</div>
+    <table>${filas([
+      ['Fondo inicial', dinero(t.fondo)], ['+ Ventas en efectivo', dinero(c.por_metodo.efectivo || 0)],
+      ['+ Abonos en efectivo', dinero(c.abonos.filter((a) => a.metodo === 'efectivo').reduce((s, a) => s + a.total, 0))],
+      ['+ Entradas', dinero(c.entradas)], ['- Salidas', dinero(c.salidas)],
+      ['- Devoluciones', dinero(c.devoluciones.filter((d) => d.metodo === 'efectivo').reduce((s, d) => s + d.total, 0))],
+      ['= Esperado en caja', dinero(c.efectivo_esperado), 'b'],
+      ...(t.cerrado ? [['Contado', dinero(t.contado), 'b'], [t.diferencia >= 0 ? 'Sobrante' : 'Faltante', dinero(Math.abs(t.diferencia)), 'b']] : []),
+    ])}</table>
+    ${c.movimientos.length ? `<div class="sep"></div><div class="b">Movimientos</div><table>${filas(c.movimientos.map((m) =>
+      [`${m.tipo === 'entrada' ? '+' : '-'} ${m.motivo}`, dinero(m.monto)]))}</table>` : ''}
+    ${t.denominaciones ? `<div class="sep"></div><div class="b">Arqueo</div><table>${filas(Object.entries(t.denominaciones).filter(([, n]) => Number(n) > 0)
+      .map(([d, n]) => [`${n} × ${dinero(d)}`, dinero(Number(d) * Number(n))]))}</table>` : ''}
+    <div class="sep"></div><br><div class="c">_______________________</div><div class="c">Firma</div>
+  </div>`;
+}
+
+export function imprimirCorte(c) {
+  const ancho = Number(estado.tienda.ticket_ancho) === 58 ? 58 : 80;
+  imprimirHtml(corteHtml(c), { ancho, titulo: `Corte ${c.turno.caja}` });
+}

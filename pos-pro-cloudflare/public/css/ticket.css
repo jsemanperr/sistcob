@@ -1,0 +1,44 @@
+/* Tickets térmicos 58/80 mm y cortes */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: ui-monospace, "Courier New", monospace; color: #000; font-size: 12px; }
+body.t58 { width: 54mm; font-size: 10.5px; }
+body.t80 { width: 76mm; }
+.ticket { padding: 2mm 0; }
+.ticket .c { text-align: center; }
+.ticket .b { font-weight: 700; }
+.ticket .g { font-size: 1.35em; }
+.ticket .peq { font-size: .8em; word-break: break-all; margin-top: 4px; }
+.ticket .sep { border-top: 1px dashed #000; margin: 5px 0; }
+.ticket table { width: 100%; border-collapse: collapse; }
+.ticket td { padding: 1px 0; vertical-align: top; }
+.ticket td.d { text-align: right; white-space: nowrap; }
+.ticket .nom { font-weight: 700; padding-top: 3px; }
+.ticket .desc td { font-style: italic; }
+.ticket .tot td { font-size: 1.35em; font-weight: 700; padding-top: 4px; }
+.ticket .ahorro { margin-top: 6px; }
+
+/* etiquetas */
+body.carta { width: auto; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 11px; }
+.etiquetas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; }
+.etiqueta { border: 1px dashed #777; border-radius: 2mm; padding: 2.5mm 3mm; height: 42mm; display: flex; flex-direction: column; align-items: center; text-align: center; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
+.etiqueta .et-nombre { font-weight: 700; font-size: 11.5px; line-height: 1.2; max-height: 2.4em; overflow: hidden; width: 100%; }
+.etiqueta .et-precio { font-weight: 800; font-size: 30px; line-height: 1.05; margin-top: 1mm; letter-spacing: -.5px; }
+.etiqueta .et-signo { font-size: 16px; vertical-align: 11px; margin-right: 1px; }
+.etiqueta .et-cent { font-size: 15px; vertical-align: 11px; }
+.etiqueta .et-unidad { font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.etiqueta .et-mayoreo { font-size: 9.5px; margin-top: .5mm; }
+.etiqueta .et-barras { margin-top: auto; width: 100%; display: flex; justify-content: center; }
+.etiqueta .et-barras svg { height: 13mm; width: auto; max-width: 100%; }
+.etiqueta .sin-barras { font-family: ui-monospace, monospace; font-size: 10px; }
+.etiqueta .et-pie { font-size: 7.5px; color: #555; margin-top: .5mm; }
+/* documentos en hoja carta (pedido sugerido) */
+.doc h1 { font-size: 20px; margin: 0; }
+.doc .doc-sub { margin: 2px 0 10px; color: #444; }
+.doc h2 { font-size: 14px; margin: 14px 0 6px; border-bottom: 2px solid #000; padding-bottom: 3px; }
+.doc-tabla { width: 100%; border-collapse: collapse; font-size: 11px; break-inside: auto; }
+.doc-tabla th { text-align: left; border-bottom: 1px solid #000; padding: 3px 4px; font-size: 10px; text-transform: uppercase; }
+.doc-tabla td { border-bottom: 1px solid #ccc; padding: 4px; }
+.doc-tabla tr { break-inside: avoid; }
+.doc-tabla .num { text-align: right; white-space: nowrap; }
+.doc-tabla tfoot td { border-top: 1px solid #000; border-bottom: 0; font-weight: 700; }
+.doc-tabla .doc-linea { width: 22mm; border-bottom: 1px solid #000; }

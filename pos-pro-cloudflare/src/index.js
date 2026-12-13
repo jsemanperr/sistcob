@@ -1,0 +1,46 @@
+// POS Pro — Cloudflare Worker + D1
+import { HttpError, json, CABECERAS_SEGURIDAD } from './lib.js';
+import { manejarApi } from './api.js';
+import { ASSETS } from './assets.gen.js';
+
+function conCabeceras(resp) {
+  const r = new Response(resp.body, resp);
+  for (const [k, v] of Object.entries(CABECERAS_SEGURIDAD)) if (!r.headers.has(k)) r.headers.set(k, v);
+  return r;
+}
+
+function servirArchivo(ruta, request) {
+  let a = ASSETS[ruta];
+  // Rutas de la SPA y del ticket público caen en index.html / ticket.html
+  if (!a && ruta.startsWith('/t/')) a = ASSETS['/ticket.html'];
+  if (!a && !ruta.includes('.')) a = ASSETS['/index.html'];
+  if (!a) return new Response('No encontrado', { status: 404 });
+  const etag = `"${a.hash}"`;
+  const cache = a.tipo.startsWith('text/html') || ruta === '/sw.js' ? 'no-cache' : 'public, max-age=86400';
+  if (request.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': cache } });
+  return new Response(a.cuerpo, { headers: { 'Content-Type': a.tipo, ETag: etag, 'Cache-Control': cache } });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    // http → https y www → dominio principal
+    if (url.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(url.hostname)) {
+      url.protocol = 'https:';
+      return Response.redirect(url.toString(), 301);
+    }
+    if (url.hostname.startsWith('www.')) {
+      url.hostname = url.hostname.slice(4);
+      return Response.redirect(url.toString(), 301);
+    }
+    try {
+      if (url.pathname.startsWith('/api/')) return conCabeceras(await manejarApi(request, env, url));
+      if (request.method !== 'GET' && request.method !== 'HEAD') return conCabeceras(new Response('Método no permitido', { status: 405 }));
+      return conCabeceras(servirArchivo(url.pathname === '/' ? '/index.html' : url.pathname, request));
+    } catch (e) {
+      if (e instanceof HttpError) return conCabeceras(json({ error: e.message, ...e.extra }, e.status));
+      console.error('Error no controlado', e?.stack || e);
+      return conCabeceras(json({ error: 'Error interno, intenta de nuevo' }, 500));
+    }
+  },
+};

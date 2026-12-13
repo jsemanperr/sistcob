@@ -1,0 +1,13 @@
+name = "pos-pro"
+main = "src/index.js"
+compatibility_date = "2026-10-08"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pos-pro-db"
+database_id = "9e1a0596-82a1-4b9b-b492-91e1db6eb11a"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true

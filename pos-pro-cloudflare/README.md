@@ -1,0 +1,60 @@
+# POS Pro — punto de venta en Cloudflare (Workers + D1)
+
+Punto de venta general para supermercado, minisúper o abarrotes. Corre completo en Cloudflare: un Worker sirve la app y la API, y los datos viven en D1. No hay servidor propio que mantener.
+
+## Qué incluye
+
+**Caja (pantalla de cobro)**
+- Lector de código de barras (USB o teclado) y cámara del celular (BarcodeDetector). Multiplicador `3*código`.
+- Búsqueda por nombre y verificador de precios (F1).
+- Venta a granel por peso o por importe ("dame $30 de plátano").
+- Etiquetas de báscula EAN-13 (`20` + PLU + gramos). También se pueden configurar en modo precio.
+- Precio de mayoreo automático por cantidad. Promociones: porcentaje por producto, categoría o toda la tienda, y NxM (3x2).
+- Descuentos por renglón o generales, con límite por rol. Si se pasa del límite pide autorización de gerente con PIN. El cambio de precio también la pide.
+- Pago mixto: efectivo con billetes sugeridos y cambio, tarjeta, transferencia, vales, crédito de la tienda (fiado) y puntos.
+- Clientes con puntos de lealtad y límite de crédito.
+- Ventas en espera (F6/F7). Ticket térmico de 58/80 mm, envío por WhatsApp y ticket público en `/t/:uid`.
+- Atajos de teclado tipo caja de supermercado: F1–F12, flechas, +/−, Supr.
+- **Sin internet:** la app abre igual (service worker) y las ventas se guardan en el equipo. Se envían solas al volver la conexión; el `uid` evita duplicados.
+
+**Caja y cortes**
+- Varias cajas por tienda, con apertura y fondo inicial.
+- Entradas y salidas de efectivo.
+- Corte X (parcial) y corte Z con arqueo por denominación, sobrante o faltante, e historial.
+
+**Ventas:** historial con filtros, detalle, reimpresión, cancelación con motivo y devoluciones parciales. Ambas regresan el inventario y ajustan crédito y puntos.
+
+**Catálogo e inventario**
+- Productos con código, SKU y PLU, categorías, proveedores, costo, margen, IVA 16/8/0 y mínimos/máximos.
+- Importación y exportación CSV, y etiquetas de anaquel con código de barras.
+- Kardex por producto, ajustes, mermas y conteo físico.
+- Entradas de mercancía con costo promedio ponderado.
+- Pedido sugerido por proveedor.
+
+**Reportes:** ventas, utilidad y margen, ticket promedio y variación contra el periodo anterior. También por día, hora, método de pago, categoría y cajero, más top de productos y clientes, cartera de crédito y exportación CSV.
+
+**Administración**
+- Usuarios con roles (admin, gerente, cajero), contraseña y PIN rápido.
+- Configuración de tienda y ticket, bitácora de auditoría y respaldo completo en JSON.
+
+## Seguridad
+- Contraseñas y PIN con PBKDF2-SHA256 (100,000 iteraciones). Sesión firmada con HMAC en una cookie `HttpOnly; Secure; SameSite=Strict`.
+- Bloqueo tras 5 intentos fallidos durante 15 minutos, por usuario y por IP.
+- Cabecera `X-POS` obligatoria en escrituras (anti-CSRF). CSP estricta sin recursos externos, HSTS y `X-Frame-Options`.
+- El servidor recalcula todos los precios y totales: el navegador nunca decide cuánto se cobra.
+- Instalación protegida con `SETUP_TOKEN`, un secreto del Worker. Sin ese código nadie puede reclamar la tienda antes que el dueño.
+
+## Desarrollo local
+```bash
+npm install
+npx wrangler d1 migrations apply pos-pro-db --local
+npm run dev            # empaqueta public/ y arranca en http://localhost:8787
+```
+
+## Publicar
+```bash
+npx wrangler d1 migrations apply pos-pro-db --remote
+npx wrangler secret put SETUP_TOKEN    # código de instalación de un solo uso
+npm run deploy
+```
+`public/` se empaqueta dentro del Worker (`src/assets.gen.js`) con `scripts/empaquetar.mjs`.
