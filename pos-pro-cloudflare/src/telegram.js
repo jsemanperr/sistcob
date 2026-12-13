@@ -273,7 +273,7 @@ async function procesarUpdate(env, tg, upd) {
 
   if (cmd === '/start' && args[0]) return vincular(env, tg, chatId, nombre, args[0], responder);
   if (!vinculo || !vinculo.activo) {
-    return responder('👋 Soy el bot de <b>POS Pro</b>.\n\nEste chat aún no está vinculado. En el POS entra a <b>Mi cuenta → Telegram</b>, toca «Vincular» y abre el enlace (o mándame <code>/start CÓDIGO</code>).');
+    return responder('👋 Soy el bot de <b>POS Pro</b>.\n\nEste chat aún no está vinculado. Para vincularlo:\n1. Entra al POS con tu usuario.\n2. Toca <b>Mi cuenta → 📲 Vincular mi Telegram</b> (o el menú <b>Telegram → Vincular mi chat</b>).\n3. Toca <b>Abrir Telegram</b>, o mándame <code>/start</code> y el código de 6 números.');
   }
   const usuario = { id: vinculo.uid, nombre: vinculo.unombre, rol: vinculo.rol };
   const cfg = await leerConfig(env);
