@@ -8,6 +8,8 @@ import logging
 import os
 import random as aleatorio
 import secrets
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -20,7 +22,7 @@ from qrcode.image.svg import SvgPathImage
 from py_vapid import Vapid
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
@@ -52,7 +54,7 @@ class Configuracion(BaseSettings):
     database_url: str = "sqlite:///./pos.db"
     jwt_secret_key: str = "cambia-esta-clave"
     jwt_algorithm: str = "HS256"
-    jwt_expiration_minutes: int = 43_200
+    jwt_expiration_minutes: int = 10_080
     ticket_logo_url: str = ""
     public_url: str = ""
     admin_email: str = "admin@mitienda.mx"
@@ -61,6 +63,9 @@ class Configuracion(BaseSettings):
     push_vapid_private_key: str = ""
     push_vapid_subject: str = "mailto:admin@mitienda.mx"
     pos_api_key: str = ""
+    dominios_base: str = "jsemanper.win,jose.win"
+    login_max_intentos: int = 5
+    login_ventana_minutos: int = 15
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 
@@ -969,15 +974,18 @@ def exigir_roles(*roles: str):
 
 
 app = FastAPI(title="POS Virtual México", version="1.0.0")
+def dominios_base() -> list[str]:
+    return [d.strip().lower().strip(".") for d in settings.dominios_base.split(",") if d.strip()]
+
+
+def origenes_permitidos() -> list[str]:
+    subdominios = ("pos", "api.pos", "admin.pos", "tools", "api.tools")
+    return [f"https://{sub}.{base}" for base in dominios_base() for sub in subdominios]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://pos.jose.win",
-        "https://api.pos.jose.win",
-        "https://admin.pos.jose.win",
-        "https://tools.jose.win",
-        "https://api.tools.jose.win",
-    ],
+    allow_origins=origenes_permitidos(),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-API-Key"],
@@ -993,15 +1001,39 @@ async def direccionar_subdominios(request, call_next):
     host = request.headers.get("host", "").split(":", 1)[0].lower()
     path = request.url.path
     destino = None
-    if host == "tools.jose.win" and path == "/":
-        destino = "/faker"
-    elif host in {"admin.pos.jose.win", "api.pos.jose.win"} and path == "/":
-        destino = "/dashboard" if host.startswith("admin.") else "/docs"
-    elif host == "api.tools.jose.win" and path == "/":
-        destino = "/docs"
+    if path == "/":
+        for base in dominios_base():
+            if host == f"tools.{base}":
+                destino = "/faker"
+            elif host == f"admin.pos.{base}":
+                destino = "/dashboard"
+            elif host in {f"api.pos.{base}", f"api.tools.{base}"}:
+                destino = "/docs"
+            if destino:
+                break
     if destino:
         return RedirectResponse(destino, status_code=307)
     return await call_next(request)
+
+
+CABECERAS_SEGURIDAD = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    # La cámara se queda permitida para el escáner de códigos del propio POS.
+    "Permissions-Policy": "camera=(self), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+
+
+@app.middleware("http")
+async def cabeceras_seguridad(request, call_next):
+    respuesta = await call_next(request)
+    for nombre, valor in CABECERAS_SEGURIDAD.items():
+        respuesta.headers.setdefault(nombre, valor)
+    if request.url.path.startswith("/api/"):
+        respuesta.headers.setdefault("Cache-Control", "no-store")
+    return respuesta
 
 
 def migrar_token_comprobante(database_engine=None) -> None:
@@ -1916,8 +1948,69 @@ def reporte_compras_simuladas(
     }
 
 
+_INTENTOS_LOGIN: dict[str, list[float]] = {}
+_INTENTOS_LOCK = threading.Lock()
+
+
+def _ip_cliente(request: Optional[Request]) -> str:
+    if request is None:
+        return "local"
+    for cabecera in ("cf-connecting-ip", "x-real-ip"):
+        valor = request.headers.get(cabecera)
+        if valor:
+            return valor.strip()
+    reenviada = request.headers.get("x-forwarded-for")
+    if reenviada:
+        return reenviada.split(",")[0].strip()
+    return request.client.host if request.client else "desconocida"
+
+
+def _claves_login(request: Request, correo: str) -> tuple[str, str]:
+    return f"ip:{_ip_cliente(request)}", f"correo:{correo}"
+
+
+def _intentos_recientes(clave: str, ahora: float) -> list[float]:
+    ventana = settings.login_ventana_minutos * 60
+    vigentes = [t for t in _INTENTOS_LOGIN.get(clave, []) if ahora - t < ventana]
+    if vigentes:
+        _INTENTOS_LOGIN[clave] = vigentes
+    else:
+        _INTENTOS_LOGIN.pop(clave, None)
+    return vigentes
+
+
+def verificar_bloqueo_login(request: Request, correo: str) -> None:
+    ahora = time.time()
+    with _INTENTOS_LOCK:
+        for clave in _claves_login(request, correo):
+            # Por IP se toleran más fallos (varias cajeras detrás del mismo internet).
+            limite = settings.login_max_intentos * (4 if clave.startswith("ip:") else 1)
+            intentos = _intentos_recientes(clave, ahora)
+            if len(intentos) >= limite:
+                espera = int(settings.login_ventana_minutos * 60 - (ahora - intentos[0])) // 60 + 1
+                raise HTTPException(
+                    429,
+                    f"Demasiados intentos fallidos. Espera {espera} minuto(s) e inténtalo de nuevo.",
+                    headers={"Retry-After": str(espera * 60)},
+                )
+
+
+def registrar_fallo_login(request: Request, correo: str) -> None:
+    ahora = time.time()
+    with _INTENTOS_LOCK:
+        if len(_INTENTOS_LOGIN) > 10_000:
+            _INTENTOS_LOGIN.clear()
+        for clave in _claves_login(request, correo):
+            _INTENTOS_LOGIN.setdefault(clave, []).append(ahora)
+
+
+def limpiar_fallos_login(request: Request, correo: str) -> None:
+    with _INTENTOS_LOCK:
+        _INTENTOS_LOGIN.pop(f"correo:{correo}", None)
+
+
 @app.post("/api/auth/login")
-def login(form: OAuth2PasswordRequestForm = Depends(), session: Session = Depends(db)):
+def login(form: OAuth2PasswordRequestForm = Depends(), session: Session = Depends(db), request: Request = None):
     if os.getenv("RAILWAY_PROJECT_ID") and (
         not os.getenv("ADMIN_EMAIL")
         or not os.getenv("ADMIN_PASSWORD")
@@ -1927,9 +2020,13 @@ def login(form: OAuth2PasswordRequestForm = Depends(), session: Session = Depend
             503,
             "Configura ADMIN_EMAIL, ADMIN_PASSWORD y JWT_SECRET_KEY en Railway antes de iniciar sesión",
         )
-    usuario = session.query(Usuario).filter_by(email=form.username.strip().lower()).first()
+    correo = form.username.strip().lower()
+    verificar_bloqueo_login(request, correo)
+    usuario = session.query(Usuario).filter_by(email=correo).first()
     if not usuario or not pwd_context.verify(form.password, usuario.password_hash):
+        registrar_fallo_login(request, correo)
         raise HTTPException(401, "Correo o contraseña incorrectos")
+    limpiar_fallos_login(request, correo)
     if not usuario.activo:
         raise HTTPException(403, "El usuario está desactivado; contacta al administrador")
     registrar_auditoria(session, usuario, "sesion", "Inicio de sesión en el panel.")
@@ -3386,6 +3483,74 @@ def validar_pos_api_key(x_api_key: str = Header(default="")) -> bool:
     ):
         raise HTTPException(401, "API key inválida")
     return True
+
+
+@app.get("/api/externo/resumen")
+def resumen_externo(
+    session: Session = Depends(db),
+    _: bool = Depends(validar_pos_api_key),
+):
+    """Resumen de solo lectura para tableros externos (J.O.S. / Telegram)."""
+    hoy = hoy_local()
+    inicio_hoy = inicio_dia_local(hoy)
+    inicio_ayer = inicio_dia_local(hoy - timedelta(days=1))
+    inicio_semana = inicio_dia_local(hoy - timedelta(days=6))
+
+    def totales(desde: datetime, hasta: Optional[datetime] = None) -> tuple[Decimal, int]:
+        consulta = session.query(func.coalesce(func.sum(Venta.total), 0), func.count(Venta.id)).filter(
+            Venta.estado == "completada", Venta.fecha >= desde
+        )
+        if hasta is not None:
+            consulta = consulta.filter(Venta.fecha < hasta)
+        total, cantidad = consulta.one()
+        return dinero(Decimal(total or 0)), int(cantidad or 0)
+
+    total_hoy, ventas_hoy = totales(inicio_hoy)
+    total_ayer, ventas_ayer = totales(inicio_ayer, inicio_hoy)
+    total_semana, ventas_semana = totales(inicio_semana)
+    por_metodo = [
+        {"metodo": metodo, "total": float(dinero(Decimal(total or 0))), "ventas": int(n)}
+        for metodo, total, n in session.query(Venta.metodo_pago, func.sum(Venta.total), func.count(Venta.id))
+        .filter(Venta.estado == "completada", Venta.fecha >= inicio_hoy)
+        .group_by(Venta.metodo_pago)
+        .all()
+    ]
+    top = [
+        {"producto": nombre, "cantidad": float(cantidad or 0), "total": float(dinero(Decimal(total or 0)))}
+        for nombre, cantidad, total in session.query(Producto.nombre, func.sum(DetalleVenta.cantidad), func.sum(DetalleVenta.subtotal))
+        .join(DetalleVenta, DetalleVenta.producto_id == Producto.id)
+        .join(Venta, Venta.id == DetalleVenta.venta_id)
+        .filter(Venta.estado == "completada", Venta.fecha >= inicio_semana)
+        .group_by(Producto.nombre)
+        .order_by(func.sum(DetalleVenta.subtotal).desc())
+        .limit(5)
+        .all()
+    ]
+    stock_bajo = [
+        {"producto": p.nombre, "stock": float(p.stock_actual), "minimo": float(p.stock_minimo), "unidad": p.unidad_medida}
+        for p in session.query(Producto)
+        .filter(Producto.activo.is_(True), Producto.stock_minimo > 0, Producto.stock_actual <= Producto.stock_minimo)
+        .order_by((Producto.stock_actual - Producto.stock_minimo).asc())
+        .limit(10)
+        .all()
+    ]
+    sin_simulacion = or_(Pedido.notas.is_(None), ~Pedido.notas.startswith(SIMULACION_PREFIX))
+    pedidos_pendientes = session.query(func.count(Pedido.id)).filter(
+        Pedido.estado.in_(("pendiente", "confirmado", "en_camino")), sin_simulacion
+    ).scalar() or 0
+    caja = session.query(Caja).filter(Caja.fecha_cierre.is_(None)).order_by(Caja.id.desc()).first()
+    return {
+        "tienda": settings.tienda_nombre,
+        "fecha": hoy.isoformat(),
+        "hoy": {"total": float(total_hoy), "ventas": ventas_hoy, "ticket_promedio": float(dinero(total_hoy / ventas_hoy)) if ventas_hoy else 0.0},
+        "ayer": {"total": float(total_ayer), "ventas": ventas_ayer},
+        "semana": {"total": float(total_semana), "ventas": ventas_semana},
+        "por_metodo_hoy": por_metodo,
+        "mas_vendidos_semana": top,
+        "stock_bajo": stock_bajo,
+        "pedidos_pendientes": int(pedidos_pendientes),
+        "caja_abierta": caja is not None,
+    }
 
 
 def usuario_api(session: Session) -> Usuario:

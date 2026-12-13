@@ -39,6 +39,18 @@ Abre `http://localhost:8000`. En SQLite local, si no defines `ADMIN_EMAIL` y
 `ADMIN_PASSWORD`, el usuario inicial es `admin@mitienda.mx` con contraseña
 `Admin123!`; cambia esa contraseña antes de exponer el sistema.
 
+## Seguridad y resumen externo
+
+- El inicio de sesión se bloquea tras 5 intentos fallidos por correo (20 por IP)
+  durante 15 minutos (`LOGIN_MAX_INTENTOS`, `LOGIN_VENTANA_MINUTOS`).
+- Todas las respuestas llevan cabeceras de seguridad (nosniff, anti-clickjacking,
+  Referrer-Policy y Permissions-Policy con la cámara permitida para el escáner).
+- `GET /api/externo/resumen` (cabecera `X-API-Key: POS_API_KEY`) devuelve ventas de
+  hoy/ayer/semana, métodos de pago, más vendidos, stock bajo y pedidos pendientes.
+  Lo usa J.O.S. para el comando `/pos` en Telegram.
+- En Railway usa siempre Postgres (`DATABASE_URL`); con SQLite dentro del contenedor
+  los datos se pierden en cada despliegue.
+
 ## Tienda pública
 
 La tienda pública está disponible en `/tienda`. Usa el mismo catálogo e inventario
