@@ -192,7 +192,7 @@ const COMANDOS = [
   ['stock', 'Productos con stock bajo'],
   ['top', 'Más vendidos del mes'],
   ['deudores', 'Clientes con saldo pendiente'],
-  ['faker', 'Datos de prueba: /faker clientes 50 csv'],
+  ['faker', 'Datos de prueba: /faker clientes 50 (o /faker todo)'],
   ['alertas', 'Prender o apagar alertas'],
   ['desvincular', 'Desvincular este chat'],
   ['ayuda', 'Qué puedo hacer'],
@@ -267,7 +267,7 @@ async function procesarUpdate(env, tg, upd) {
     case '/stock': return stock(env, usuario, responder);
     case '/top': return top(env, cfg, usuario, responder);
     case '/deudores': return deudores(env, usuario, responder);
-    case '/faker': return faker(env, tg, chatId, usuario, responder, args);
+    case '/faker': case '/fake': case 'faker': case 'fake': case '/datos': return faker(env, tg, chatId, usuario, responder, args);
     case '/alertas': {
       const nuevo = args[0] ? (/^(on|si|sí|1|prender)$/iu.test(args[0]) ? 1 : 0) : (vinculo.alertas ? 0 : 1);
       await env.DB.prepare('UPDATE telegram_chats SET alertas = ? WHERE chat_id = ?').bind(nuevo, chatId).run();
@@ -392,30 +392,62 @@ async function deudores(env, usuario, responder) {
   return responder(`📒 <b>Clientes con saldo</b> · total ${pesos(total)}\n${results.map((c) => `• ${escTg(c.nombre)}: <b>${pesos(c.saldo)}</b> de ${pesos(c.limite_credito)}`).join('\n')}`);
 }
 
-async function faker(env, tg, chatId, usuario, responder, args) {
-  if (!puede(usuario, 'productos') && !puede(usuario, 'usuarios')) return sinPermiso(responder);
-  const [tipo, cant = '20', formato = 'csv'] = args.map((a) => a.toLowerCase());
-  if (!tipo || !TIPOS_FAKER.some((t) => t.id === tipo)) {
-    return responder(`🧪 <b>Generador de datos de prueba</b>\nUso: <code>/faker tipo cantidad formato</code>\n\nTipos: ${TIPOS_FAKER.map((t) => `<code>${t.id}</code>`).join(', ')}\nFormatos: <code>csv</code>, <code>json</code>, <code>sql</code> (hasta 5000 registros)\n\nEjemplo: <code>/faker clientes 50 csv</code>`, {
-      reply_markup: { inline_keyboard: [
-        [{ text: '👥 20 clientes', callback_data: '/faker clientes 20 csv' }, { text: '📦 20 productos', callback_data: '/faker productos 20 csv' }],
-        [{ text: '🧾 50 ventas', callback_data: '/faker ventas 50 csv' }, { text: '🚚 10 proveedores', callback_data: '/faker proveedores 10 csv' }],
-      ] },
-    });
-  }
-  if (!['csv', 'json', 'sql'].includes(formato)) return responder('Formato no válido. Usa csv, json o sql.');
-  const n = Math.floor(Number(cant));
-  if (!(n >= 1 && n <= 5000)) return responder('La cantidad va de 1 a 5000.');
+// Sinónimos para escribir natural: "fake clientes 50", "faker producto", "/faker todo 10 json"...
+const ALIAS_FAKER = {
+  cliente: 'clientes', clientes: 'clientes', customers: 'clientes',
+  producto: 'productos', productos: 'productos', products: 'productos',
+  venta: 'ventas', ventas: 'ventas', sales: 'ventas',
+  empleado: 'empleados', empleados: 'empleados', employees: 'empleados',
+  proveedor: 'proveedores', proveedores: 'proveedores', suppliers: 'proveedores',
+  direccion: 'direcciones', 'dirección': 'direcciones', direcciones: 'direcciones', addresses: 'direcciones',
+  tarjeta: 'tarjetas', tarjetas: 'tarjetas', cards: 'tarjetas',
+  usuario: 'usuarios', usuarios: 'usuarios', users: 'usuarios',
+  todo: 'todo', todos: 'todo', all: 'todo',
+};
+const ICONOS_FAKER = { clientes: '👥', productos: '📦', ventas: '🧾', empleados: '🧑‍💼', proveedores: '🚚', direcciones: '📍', tarjetas: '💳', usuarios: '🔐' };
+
+async function mandarArchivoFaker(env, tg, chatId, tipo, n, formato) {
   const { semilla, registros } = generarFaker(tipo, n);
   const arch = exportarFaker(registros, tipo, formato);
   const form = new FormData();
   form.append('chat_id', chatId);
-  form.append('caption', `🧪 ${n} ${tipo} de prueba (${formato.toUpperCase()}) · semilla ${semilla}\nSon datos inventados para probar el sistema.`);
+  form.append('caption', `${ICONOS_FAKER[tipo] || '🧪'} ${n} ${tipo} de prueba (${formato.toUpperCase()}) · semilla ${semilla}`);
   form.append('document', new Blob([arch.contenido], { type: arch.mime }), `${tipo}_${semilla}.${arch.extension}`);
   await llamarTelegram(env, tg.token, 'sendDocument', form, { multipart: true });
+  return registros;
+}
+
+async function faker(env, tg, chatId, usuario, responder, args) {
+  if (!puede(usuario, 'productos') && !puede(usuario, 'usuarios')) return sinPermiso(responder);
+  let tipo = null; let n = null; let formato = 'csv';
+  for (const a of args.map((x) => x.toLowerCase())) {
+    if (ALIAS_FAKER[a]) tipo = ALIAS_FAKER[a];
+    else if (/^\d+$/u.test(a)) n = Number(a);
+    else if (['csv', 'json', 'sql', 'excel'].includes(a)) formato = a === 'excel' ? 'csv' : a;
+    else return responder(`No entendí «${escTg(a)}». Ejemplo: <code>/faker clientes 50 csv</code> o <code>fake productos 20</code>.`);
+  }
+  if (!tipo) {
+    return responder(`🧪 <b>Generador de datos de prueba</b>\nEscribe <code>/faker tipo cantidad formato</code> (o sin diagonal: <code>fake clientes 50</code>).\n\n`
+      + `Tipos: ${TIPOS_FAKER.map((t) => `<code>${t.id}</code>`).join(', ')} o <code>todo</code>\nFormatos: <code>csv</code> (Excel, por defecto), <code>json</code>, <code>sql</code> · hasta 5000\n\nO toca un botón:`, {
+      reply_markup: { inline_keyboard: [
+        ...[['clientes', 'productos'], ['ventas', 'empleados'], ['proveedores', 'direcciones'], ['usuarios', 'tarjetas']].map((fila) => fila.map((t) => (
+          { text: `${ICONOS_FAKER[t]} 50 ${t}`, callback_data: `/faker ${t} 50 csv` }))),
+        [{ text: '🗂 Todo (50 de cada uno)', callback_data: '/faker todo 50 csv' }],
+      ] },
+    });
+  }
+  n = n ?? (tipo === 'todo' ? 50 : 20);
+  const max = tipo === 'todo' ? 1000 : 5000;
+  if (!(n >= 1 && n <= max)) return responder(`La cantidad va de 1 a ${max}${tipo === 'todo' ? ' cuando pides todo' : ''}.`);
+  if (tipo === 'todo') {
+    await responder(`⏳ Generando ${n} registros de cada tipo (${TIPOS_FAKER.length} archivos ${formato.toUpperCase()})…`);
+    for (const t of TIPOS_FAKER) await mandarArchivoFaker(env, tg, chatId, t.id, n, formato);
+    return responder('✅ Listo, ahí van todos. Son datos inventados para pruebas.');
+  }
+  const registros = await mandarArchivoFaker(env, tg, chatId, tipo, n, formato);
   if (registros.length) {
-    const muestra = Object.entries(registros[0]).slice(0, 6).map(([k, v]) => `${escTg(k)}: ${escTg(v)}`).join('\n');
-    await responder(`Ejemplo del primer registro:\n<code>${muestra}</code>`);
+    const muestra = Object.entries(registros[0]).map(([k, v]) => `${escTg(k)}: ${escTg(v)}`).join('\n');
+    await responder(`Primer registro:\n<code>${muestra}</code>`);
   }
 }
 

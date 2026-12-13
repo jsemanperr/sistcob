@@ -40,9 +40,10 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 - El administrador conecta su bot de @BotFather en el menú Telegram y cada usuario vincula su chat con un código de un solo uso.
 - Alertas al momento: ventas grandes, cancelaciones y devoluciones, cortes con sobrante o faltante y su arqueo, retiros de efectivo, productos que llegan al mínimo, entradas de administradores y bloqueos por intentos fallidos.
 - Consultas: `/hoy`, `/ayer`, `/semana`, `/mes`, `/cajas`, `/ultimas`, `/ticket`, `/precio`, `/stock`, `/top`, `/deudores` y `/faker`. Cada usuario solo ve lo que su rol permite.
+- Datos de prueba desde el chat: `/faker clientes 50`, `fake productos 20 json` (sin diagonal también) o `/faker todo` para recibir los 8 tipos. Si no pones tipo, salen botones.
 - Resumen del día a la hora configurada (cron cada hora).
 
-**Generador de datos de prueba (faker):** clientes, productos (con EAN-13 válido), ventas, empleados, proveedores, direcciones, usuarios y tarjetas de prueba (marcadores inválidos). Se descargan en CSV, JSON o SQL desde la web o desde Telegram; los productos, clientes y proveedores también se pueden cargar a la tienda para practicar.
+**Generador de datos de prueba (faker):** clientes, productos (con EAN-13 válido), ventas, empleados, proveedores, direcciones, usuarios y tarjetas de prueba (marcadores inválidos). Los correos son `@gmail.com` inventados. Se descargan en CSV, JSON o SQL desde la web o desde Telegram; los productos, clientes y proveedores también se pueden cargar a la tienda para practicar.
 
 **Administración**
 - Usuarios con roles (admin, gerente, cajero), contraseña y PIN rápido.

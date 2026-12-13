@@ -24,7 +24,7 @@ registrarRuta('datos-prueba', {
     cont.innerHTML = `${encabezado('Generador de datos de prueba')}
       <section class="card bo-cfg">
         <p class="muted">Crea datos inventados (nombres, teléfonos, RFC, productos con código de barras válido, ventas…) para probar el sistema,
-        capacitar cajeros o hacer demos. Son ficticios: los correos usan <code>example.com</code> y las «tarjetas» son marcadores inválidos.
+        capacitar cajeros o hacer demos. Son ficticios: los correos son <code>@gmail.com</code> inventados y las «tarjetas» son marcadores inválidos.
         También funciona desde Telegram con <code>/faker clientes 50 csv</code>.</p>
         <form id="fk-form" class="form-grid" novalidate>
           <label class="field"><span>Tipo de datos</span><select id="fk-tipo">${tipos.map((t) => `<option value="${esc(t.id)}">${esc(t.nombre)}</option>`).join('')}</select></label>

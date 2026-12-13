@@ -172,7 +172,7 @@ function baseCorreo(nombre, a) {
   return `${base.slice(0, 20)}${a.ent(10, 99)}`;
 }
 // Dominio reservado para pruebas (RFC 2606): nunca un proveedor real.
-const correoDesdeNombre = (nombre, a) => `${baseCorreo(nombre, a)}@example.com`;
+const correoDesdeNombre = (nombre, a) => `${baseCorreo(nombre, a)}@gmail.com`;
 
 function telefono(a, lada) {
   const l = lada || a.elegir(CIUDADES)[2];
@@ -269,7 +269,7 @@ const GENERADORES = {
     const desde = restarAnios(hoy, 3);
     const registro = desde + a.ent(0, Math.floor((hoy - desde) / 1000)) * 1000;
     return {
-      username, password: a.cadena(ALFANUM_PASS, 16), correo: `${username}@example.com`,
+      username, password: a.cadena(ALFANUM_PASS, 16), correo: `${username}@gmail.com`,
       fecha_registro: new Date(registro).toISOString().slice(0, 19),
     };
   },
