@@ -126,3 +126,65 @@ class ResumenExternoTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GranelYPedidosTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.engine = create_engine(f"sqlite:///{Path(self.tempdir.name) / 'granel.db'}")
+        main.Base.metadata.create_all(self.engine)
+        self.session = Session(self.engine)
+        self.cajero = main.Usuario(nombre="Caja", email="caja2@test.mx", rol="cajero", password_hash="x", activo=True)
+        self.jamon = main.Producto(codigo_barras="00123", nombre="Jamón de pierna", precio_compra=Decimal("90"), precio_venta=Decimal("180"),
+                                   stock_actual=Decimal("5"), stock_minimo=Decimal("1"), unidad_medida="kg", activo=True)
+        self.refresco = main.Producto(codigo_barras="R1", nombre="Refresco 600 ml", precio_compra=Decimal("10"), precio_venta=Decimal("18"),
+                                      stock_actual=Decimal("30"), stock_minimo=Decimal("5"), unidad_medida="pieza", activo=True)
+        self.session.add_all([self.cajero, self.jamon, self.refresco])
+        self.session.commit()
+        main._PEDIDOS_POR_IP.clear()
+
+    def tearDown(self):
+        main._PEDIDOS_POR_IP.clear()
+        self.session.close()
+        self.engine.dispose()
+        self.tempdir.cleanup()
+
+    def venta(self, producto, cantidad):
+        data = main.VentaIn(items=[main.ItemVenta(producto_id=producto.id, cantidad=Decimal(cantidad))], metodo_pago="tarjeta")
+        return main.crear_venta(data, self.session, self.cajero)
+
+    def test_vende_a_granel_con_decimales(self):
+        r = self.venta(self.jamon, "0.375")
+        self.session.refresh(self.jamon)
+        self.assertEqual(self.jamon.stock_actual, Decimal("4.625"))
+        self.assertEqual(Decimal(str(r["subtotal"] if isinstance(r, dict) else r.subtotal)), Decimal("67.50"))
+
+    def test_no_vende_media_pieza(self):
+        with self.assertRaises(main.HTTPException) as error:
+            self.venta(self.refresco, "1.5")
+        self.assertEqual(error.exception.status_code, 400)
+        self.assertIn("entera", error.exception.detail)
+
+    def test_unidades_granel(self):
+        self.assertTrue(main.es_unidad_granel("KG"))
+        self.assertTrue(main.es_unidad_granel("litro"))
+        self.assertFalse(main.es_unidad_granel("pieza"))
+        self.assertFalse(main.es_unidad_granel(None))
+
+    def test_limita_pedidos_por_ip(self):
+        req = peticion_falsa("198.51.100.20")
+        for n in range(main.PEDIDOS_MAX_POR_IP):
+            main.limitar_pedidos_publicos(req, self.session, f"55000000{n:02d}")
+        with self.assertRaises(main.HTTPException) as error:
+            main.limitar_pedidos_publicos(req, self.session, "5511112222")
+        self.assertEqual(error.exception.status_code, 429)
+
+    def test_limita_pedidos_pendientes_por_telefono(self):
+        for n in range(main.PEDIDOS_PENDIENTES_MAX_POR_TELEFONO):
+            self.session.add(main.Pedido(folio=f"P-T{n}", cliente_nombre="Ana", cliente_telefono="+52 55-1234-5678",
+                                         subtotal=Decimal("10"), iva=Decimal("0"), total=Decimal("10"), estado="pendiente"))
+        self.session.commit()
+        with self.assertRaises(main.HTTPException) as error:
+            main.limitar_pedidos_publicos(peticion_falsa("198.51.100.21"), self.session, "5512345678")
+        self.assertIn("pendientes", error.exception.detail)
+        main.limitar_pedidos_publicos(peticion_falsa("198.51.100.22"), self.session, "5599998888")

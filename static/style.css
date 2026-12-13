@@ -367,3 +367,19 @@ table button{min-height:36px;padding:8px 12px;font-size:12px}
 .oc-line-total{font-weight:700;color:var(--cyan,#25d8ff)}
 @media(max-width:1100px){.compras-layout{grid-template-columns:1fr}}
 @media(max-width:600px){.oc-item{grid-template-columns:1fr auto;grid-auto-flow:row}}
+/* ---- Granel, cantidades escritas y WhatsApp ---- */
+.qty-stepper .qty-edit{width:auto;min-width:30px;padding:0 6px;background:transparent;font-weight:800;font-size:13px;text-decoration:underline dotted #fff5;text-underline-offset:3px}
+.qty-stepper .qty-edit:hover{background:#2ee6c522}
+.qty-card{width:min(440px,100%)}
+.qty-card .muted{margin:-6px 0 14px}
+.qty-modo{padding-bottom:10px}
+.qty-input{display:grid;gap:6px;color:var(--muted);font-size:12px}
+.qty-input input{font-size:28px;font-weight:800;text-align:center;padding:14px;border-radius:14px;background:var(--card-2);border:1px solid var(--line-2);color:var(--text);width:100%}
+.qty-input input:focus{border-color:var(--cyan);outline:none;box-shadow:0 0 0 3px #2ee6c533}
+.qty-rapidos{padding-top:12px;flex-wrap:wrap}
+.qty-preview{min-height:22px;margin:6px 0 0;text-align:center;font-size:16px}
+.qty-preview b{color:#7cf0c0}
+.qty-preview .danger{color:var(--red)}
+.granel-pill{margin-left:6px;background:#10324a;color:#8ad8ff;border-color:#22b8ff55}
+.price small{font-size:11px;color:var(--muted);margin-left:2px;font-weight:600}
+.whatsapp-btn{background:#128c7e22;border:1px solid #25d36677;color:#7ef0a8}

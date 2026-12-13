@@ -434,6 +434,11 @@ def correo_valido(valor: str) -> str:
 ROLES_VALIDOS = {"admin", "supervisor", "cajero"}
 METODOS_PAGO_VENTA = {"efectivo", "tarjeta", "transferencia", "mixto"}
 CANTIDAD_MAXIMA_LINEA = Decimal("100000")
+UNIDADES_GRANEL = {"kg", "kilo", "kilogramo", "kilogramos", "g", "gramo", "gramos", "litro", "litros", "l", "lt", "ml"}
+
+
+def es_unidad_granel(unidad: Optional[str]) -> bool:
+    return (unidad or "").strip().lower() in UNIDADES_GRANEL
 # Programa de lealtad: se gana 1 punto por cada PESOS_POR_PUNTO del total pagado
 # y cada punto vale VALOR_PUNTO pesos de descuento al redimirlo.
 PESOS_POR_PUNTO = Decimal("20")
@@ -1454,10 +1459,41 @@ def eliminar_suscripcion_push(
     return {"eliminada": True}
 
 
+_PEDIDOS_POR_IP: dict[str, list[float]] = {}
+PEDIDOS_MAX_POR_IP = 5
+PEDIDOS_VENTANA_SEGUNDOS = 30 * 60
+PEDIDOS_PENDIENTES_MAX_POR_TELEFONO = 3
+
+
+def limitar_pedidos_publicos(request: Optional[Request], session: Session, telefono: str) -> None:
+    """Evita que alguien aparte todo el inventario con pedidos falsos desde la tienda pública."""
+    ahora = time.time()
+    ip = _ip_cliente(request)
+    with _INTENTOS_LOCK:
+        recientes = [t for t in _PEDIDOS_POR_IP.get(ip, []) if ahora - t < PEDIDOS_VENTANA_SEGUNDOS]
+        if len(recientes) >= PEDIDOS_MAX_POR_IP:
+            espera = int(PEDIDOS_VENTANA_SEGUNDOS - (ahora - recientes[0])) // 60 + 1
+            raise HTTPException(429, f"Hiciste muchos pedidos seguidos. Intenta de nuevo en {espera} minuto(s) o llama a la tienda.", headers={"Retry-After": str(espera * 60)})
+        recientes.append(ahora)
+        if len(_PEDIDOS_POR_IP) > 10_000:
+            _PEDIDOS_POR_IP.clear()
+        _PEDIDOS_POR_IP[ip] = recientes
+    solo_digitos = "".join(ch for ch in telefono if ch.isdigit())
+    if solo_digitos:
+        pendientes = session.query(func.count(Pedido.id)).filter(
+            Pedido.estado == "pendiente",
+            func.replace(func.replace(func.replace(Pedido.cliente_telefono, " ", ""), "-", ""), "+", "").like(f"%{solo_digitos[-10:]}"),
+            or_(Pedido.notas.is_(None), ~Pedido.notas.startswith(SIMULACION_PREFIX)),
+        ).scalar() or 0
+        if pendientes >= PEDIDOS_PENDIENTES_MAX_POR_TELEFONO:
+            raise HTTPException(429, "Ya tienes varios pedidos pendientes con ese teléfono. Espera a que los confirmemos.")
+
+
 @app.post("/api/tienda/pedidos")
-def crear_pedido(data: PedidoIn, session: Session = Depends(db)):
+def crear_pedido(data: PedidoIn, session: Session = Depends(db), request: Request = None):
     if (data.notas or "").strip().startswith(SIMULACION_PREFIX):
         raise HTTPException(400, "La nota de pedido utiliza un prefijo reservado")
+    limitar_pedidos_publicos(request, session, data.cliente_telefono)
     if data.entrega_tipo not in {"entrega", "recoger"}:
         raise HTTPException(400, "Tipo de entrega inválido")
     if data.entrega_tipo == "entrega" and not data.direccion:
@@ -2277,6 +2313,8 @@ def crear_venta(data: VentaIn, session: Session = Depends(db), usuario: Usuario 
         producto = session.get(Producto, producto_id)
         if not producto or not producto.activo:
             raise HTTPException(404, f"Producto {producto_id} no encontrado")
+        if not es_unidad_granel(producto.unidad_medida) and cantidad != cantidad.to_integral_value():
+            raise HTTPException(400, f"{producto.nombre} se vende por {producto.unidad_medida or 'pieza'}: la cantidad debe ser entera")
         if producto.stock_actual < cantidad:
             raise HTTPException(400, f"Stock insuficiente para {producto.nombre} (disponible: {Decimal(producto.stock_actual).normalize():f})")
         precio = precio_vigente(producto)
