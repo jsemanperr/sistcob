@@ -106,6 +106,40 @@ export function alertaCorte(c) {
     + `${den ? `\n💵 ${escTg(den)}` : ''}${t.notas ? `\n📝 ${escTg(t.notas)}` : ''}`;
 }
 
+async function huella(token) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return [...new Uint8Array(h)].slice(0, 8).map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** Valida el token, registra el webhook con un secreto nuevo y los comandos, y guarda la configuración. */
+async function registrarBot(env, token, origen) {
+  let yoBot;
+  try { yoBot = await llamarTelegram(env, token, 'getMe'); } catch (e) { throw Object.assign(new Error(`Telegram no aceptó el token: ${e.message}`), { status: 400 }); }
+  const secreto = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  try {
+    await llamarTelegram(env, token, 'setWebhook', {
+      url: `${origen}/api/telegram/webhook`, secret_token: secreto, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true,
+    });
+    await llamarTelegram(env, token, 'setMyCommands', { commands: COMANDOS.map(([command, description]) => ({ command, description })) });
+  } catch (e) { throw Object.assign(new Error(`No se pudo registrar el webhook: ${e.message}`), { status: 502 }); }
+  await guardarConfig(env, {
+    telegram_token: env.TELEGRAM_BOT_TOKEN ? null : token, telegram_secreto: secreto, telegram_bot: yoBot.username, telegram_huella: await huella(token),
+  });
+  return yoBot;
+}
+
+/**
+ * Si el token llegó como secreto del Worker (TELEGRAM_BOT_TOKEN) y aún no se registra
+ * (o cambió), conecta el bot solo. Se dispara desde /api/salud en el dominio público.
+ */
+export async function autoConfigurarTelegram(env, url) {
+  if (!env.TELEGRAM_BOT_TOKEN || url.hostname.endsWith('.workers.dev') || ['localhost', '127.0.0.1'].includes(url.hostname)) return;
+  const f = await env.DB.prepare("SELECT valor FROM config WHERE clave = 'telegram_huella'").first();
+  if (f?.valor === await huella(env.TELEGRAM_BOT_TOKEN)) return;
+  const bot = await registrarBot(env, env.TELEGRAM_BOT_TOKEN, url.origin);
+  await env.DB.prepare('INSERT INTO auditoria (usuario_id, accion, detalle, ip) VALUES (NULL, ?, ?, ?)').bind('telegram_conectado', `@${bot.username} (automático)`, 'sistema').run();
+}
+
 // ---------- Rutas del POS (/api/telegram/...) ----------
 export async function rutasTelegram(env, yo, request, partes, metodo, url) {
   const tg = await configTelegram(env);
@@ -123,22 +157,14 @@ export async function rutasTelegram(env, yo, request, partes, metodo, url) {
     const token = env.TELEGRAM_BOT_TOKEN || texto(b.token, 'Token del bot', { max: 100, requerido: true });
     if (!/^\d{5,15}:[\w-]{30,60}$/u.test(token)) throw new HttpError(400, 'Ese no parece un token de BotFather (se ve como 123456789:ABC...)');
     let yoBot;
-    try { yoBot = await llamarTelegram(env, token, 'getMe'); } catch (e) { throw new HttpError(400, `Telegram no aceptó el token: ${e.message}`); }
-    const secreto = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, '0')).join('');
-    try {
-      await llamarTelegram(env, token, 'setWebhook', {
-        url: `${url.origin}/api/telegram/webhook`, secret_token: secreto, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true,
-      });
-      await llamarTelegram(env, token, 'setMyCommands', { commands: COMANDOS.map(([command, description]) => ({ command, description })) });
-    } catch (e) { throw new HttpError(502, `No se pudo registrar el webhook: ${e.message}`); }
-    await guardarConfig(env, { telegram_token: env.TELEGRAM_BOT_TOKEN ? null : token, telegram_secreto: secreto, telegram_bot: yoBot.username });
+    try { yoBot = await registrarBot(env, token, url.origin); } catch (e) { throw new HttpError(e.status || 400, e.message); }
     await auditar(env, yo, 'telegram_conectado', `@${yoBot.username}`, request);
     return json({ ok: true, bot: yoBot.username });
   }
   if (sub === 'desconectar' && metodo === 'POST') {
     exigir(yo, 'usuarios');
     if (tg.token) await llamarTelegram(env, tg.token, 'deleteWebhook', {}).catch(() => {});
-    await guardarConfig(env, { telegram_token: null, telegram_secreto: null, telegram_bot: null });
+    await guardarConfig(env, { telegram_token: null, telegram_secreto: null, telegram_bot: null, telegram_huella: null });
     await env.DB.prepare('DELETE FROM telegram_chats').run();
     await auditar(env, yo, 'telegram_desconectado', null, request);
     return json({ ok: true });

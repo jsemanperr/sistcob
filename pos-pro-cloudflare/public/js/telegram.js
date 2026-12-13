@@ -18,7 +18,12 @@ export async function vincularTelegram() {
   });
 }
 
-async function conectar(recargar) {
+async function conectar(recargar, desdeSecreto = false) {
+  if (desdeSecreto) {
+    const r = await api('/telegram/configurar', { method: 'POST', body: {} });
+    toast(`Bot @${r.bot} conectado`);
+    return recargar();
+  }
   const r = await modal({
     titulo: '🤖 Conectar el bot de Telegram', ancho: 560,
     cuerpo: `<ol class="pasos-tg">
@@ -75,7 +80,7 @@ registrarRuta('telegram', {
             ['/faker clientes 50 csv', 'Datos de prueba en CSV, JSON o SQL'], ['/alertas', 'Prender o apagar alertas en ese chat'],
           ].map(([c, d]) => `<div><code>${esc(c)}</code><span class="muted">${esc(d)}</span></div>`).join('')}</div>
         </section>`;
-      $('#tg-conectar', cont)?.addEventListener('click', () => conectar(pintar).catch(error));
+      $('#tg-conectar', cont)?.addEventListener('click', () => conectar(pintar, t.desde_secreto).catch(error));
       $('#tg-vincular', cont)?.addEventListener('click', () => vincularTelegram().then(pintar).catch(error));
       $('#tg-alertas', cont)?.addEventListener('click', () => ir('config'));
       $('#tg-prueba', cont)?.addEventListener('click', async () => {

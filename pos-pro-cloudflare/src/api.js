@@ -10,7 +10,7 @@ import {
 } from './ventas.js';
 import { datosDemo } from './demo.js';
 import {
-  rutasTelegram, webhookTelegram, notificar, enFondo, alertaVenta, alertaStock, alertaCorte, escTg,
+  rutasTelegram, webhookTelegram, autoConfigurarTelegram, notificar, enFondo, alertaVenta, alertaStock, alertaCorte, escTg,
 } from './telegram.js';
 import { generarFaker, exportarFaker, TIPOS_FAKER } from './faker.js';
 
@@ -221,6 +221,7 @@ export async function manejarApi(request, env, url, ctx) {
 
   // --- Públicas ---
   if (ruta === '/salud') {
+    enFondo(ctx, autoConfigurarTelegram(env, url).catch((e) => console.error('Telegram automático', e.message)));
     const f = await env.DB.prepare('SELECT COUNT(*) AS n FROM usuarios').first();
     return json({ ok: true, configurado: f.n > 0 });
   }

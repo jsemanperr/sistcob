@@ -228,7 +228,7 @@ export const CONFIG_DEFAULT = {
   tg_alerta_stock: '1',
   tg_alerta_seguridad: '1',
 };
-export const CONFIG_PRIVADA = new Set(['secreto_sesion', 'telegram_token', 'telegram_secreto', 'tg_ultimo_resumen']);
+export const CONFIG_PRIVADA = new Set(['secreto_sesion', 'telegram_token', 'telegram_secreto', 'telegram_huella', 'tg_ultimo_resumen']);
 
 export async function leerConfig(env) {
   const { results } = await env.DB.prepare('SELECT clave, valor FROM config').all();
