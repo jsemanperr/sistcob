@@ -159,6 +159,19 @@ const SECCIONES = [
     ],
   },
   {
+    titulo: '📲 Alertas de Telegram', desc: 'Qué te avisa el bot. Conecta el bot y vincula tu chat en el menú Telegram.',
+    campos: [
+      { clave: 'tg_venta_minima', etq: 'Avisar de ventas mayores a (MXN)', tipo: 'numero', min: 0, max: 10000000, ayuda: '0 = no avisar de ventas.' },
+      { clave: 'tg_hora_resumen', etq: 'Hora del resumen diario', tipo: 'select', opciones: Array.from({ length: 24 }, (_, h) => [String(h), `${String(h).padStart(2, '0')}:00`]) },
+      { clave: 'tg_resumen_diario', etq: 'Mandar resumen del día', tipo: 'check' },
+      { clave: 'tg_alerta_venta', etq: 'Ventas grandes', tipo: 'check' },
+      { clave: 'tg_alerta_cancelacion', etq: 'Cancelaciones y devoluciones', tipo: 'check' },
+      { clave: 'tg_alerta_caja', etq: 'Cortes de caja y retiros de efectivo', tipo: 'check' },
+      { clave: 'tg_alerta_stock', etq: 'Productos que llegan a su mínimo', tipo: 'check' },
+      { clave: 'tg_alerta_seguridad', etq: 'Seguridad: entradas de administradores y bloqueos por intentos fallidos', tipo: 'check' },
+    ],
+  },
+  {
     titulo: '🌎 Regional y efectivo',
     campos: [
       { clave: 'zona_horaria', etq: 'Zona horaria', tipo: 'select', opciones: ZONAS, ayuda: 'Define el inicio y fin del día en reportes y cortes.' },

@@ -428,15 +428,28 @@ export async function resumenTurno(env, turno) {
   };
 }
 
+/** Conteo de billetes/monedas { "500": 2, "0.5": 4 } validado y serializado (o null). */
+export function conteoDenominaciones(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const limpio = {};
+  for (const [d, n] of Object.entries(v).slice(0, 30)) {
+    const den = Number(d);
+    const cant = Math.floor(Number(n));
+    if (Number.isFinite(den) && den > 0 && den <= 100000 && Number.isFinite(cant) && cant > 0 && cant <= 100000) limpio[String(den)] = cant;
+  }
+  return Object.keys(limpio).length ? JSON.stringify(limpio) : null;
+}
+
 export async function abrirTurno(env, usuario, body, request) {
   exigir(usuario, 'turno');
   const cfg = await leerConfig(env);
   const caja = nombreCaja(body.caja, cfg);
   const fondo = r2(numero(body.fondo, 'Fondo inicial', { min: 0, max: 1_000_000 }) || 0);
   if (await turnoAbierto(env, caja)) throw new HttpError(409, `La ${caja} ya está abierta`);
+  const den = conteoDenominaciones(body.denominaciones);
   try {
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO turnos (usuario_id, caja, fondo) VALUES (?, ?, ?)').bind(usuario.id, caja, fondo),
+      env.DB.prepare('INSERT INTO turnos (usuario_id, caja, fondo, denominaciones_apertura) VALUES (?, ?, ?, ?)').bind(usuario.id, caja, fondo, den),
       sqlAuditar(env, usuario, 'turno_abierto', `${caja} con fondo $${fondo}`, request),
     ]);
   } catch (e) {
@@ -461,8 +474,8 @@ export async function movimientoCaja(env, usuario, body, request) {
     if (monto > res.efectivo_esperado + 0.009) throw new HttpError(400, `En caja solo debería haber $${res.efectivo_esperado.toFixed(2)}`);
   }
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO movimientos_caja (turno_id, tipo, monto, motivo, usuario_id) VALUES (?, ?, ?, ?, ?)')
-      .bind(turno.id, tipo, monto, motivo, usuario.id),
+    env.DB.prepare('INSERT INTO movimientos_caja (turno_id, tipo, monto, motivo, usuario_id, denominaciones) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(turno.id, tipo, monto, motivo, usuario.id, conteoDenominaciones(body.denominaciones)),
     sqlAuditar(env, usuario, `caja_${tipo}`, `${caja}: $${monto} — ${motivo}`, request),
   ]);
   return resumenTurno(env, turno);
@@ -480,7 +493,7 @@ export async function cerrarTurno(env, usuario, body, request) {
   const contado = r2(numero(body.contado, 'Efectivo contado', { min: 0, max: 100_000_000, requerido: true }));
   const res = await resumenTurno(env, turno);
   const diferencia = r2(contado - res.efectivo_esperado);
-  const denom = body.denominaciones && typeof body.denominaciones === 'object' ? JSON.stringify(body.denominaciones).slice(0, 2000) : null;
+  const denom = conteoDenominaciones(body.denominaciones);
   await env.DB.batch([
     env.DB.prepare(`UPDATE turnos SET cerrado = datetime('now'), cerrado_por = ?, esperado = ?, contado = ?, diferencia = ?,
                     denominaciones = ?, notas = ? WHERE id = ? AND cerrado IS NULL`)
@@ -497,5 +510,6 @@ export async function corteTurno(env, id) {
   ).bind(id).first();
   if (!turno) throw new HttpError(404, 'Turno no encontrado');
   turno.denominaciones = turno.denominaciones ? JSON.parse(turno.denominaciones) : null;
+  turno.denominaciones_apertura = turno.denominaciones_apertura ? JSON.parse(turno.denominaciones_apertura) : null;
   return resumenTurno(env, turno);
 }

@@ -8,7 +8,7 @@ export function urlTicket(venta) {
   return `${location.origin}/t/${venta.uid}`;
 }
 
-export function ticketHtml(v, tienda = estado.tienda, { copia = false } = {}) {
+export function ticketHtml(v, tienda = estado.tienda, { copia = false, titulo = '', nota = '' } = {}) {
   const t = tienda || {};
   const ivas = {};
   for (const i of v.items) {
@@ -27,6 +27,7 @@ export function ticketHtml(v, tienda = estado.tienda, { copia = false } = {}) {
     ${t.tienda_rfc ? `<div class="c">RFC: ${esc(t.tienda_rfc)}</div>` : ''}
     ${t.tienda_telefono ? `<div class="c">Tel. ${esc(t.tienda_telefono)}</div>` : ''}
     ${copia ? '<div class="c b">*** COPIA ***</div>' : ''}
+    ${titulo ? `<div class="c b g">${esc(titulo)}</div>` : ''}
     ${v.estado === 'cancelada' ? '<div class="c b g">*** CANCELADA ***</div>' : ''}
     <div class="sep"></div>
     <div>Folio: <b>${esc(v.folio || 'PENDIENTE')}</b></div>
@@ -49,6 +50,7 @@ export function ticketHtml(v, tienda = estado.tienda, { copia = false } = {}) {
     ${v.puntos_ganados > 0 ? `<div>Puntos ganados: ${esc(String(v.puntos_ganados))}${v.cliente_puntos !== undefined && v.cliente_puntos !== null ? ` · Saldo: ${esc(String(r2(v.cliente_puntos)))}` : ''}</div>` : ''}
     ${(v.devoluciones || []).length ? `<div class="sep"></div>${v.devoluciones.map((d) => `<div>Devolución ${esc(fecha(d.fecha))}: -${esc(dinero(d.total))}</div>`).join('')}` : ''}
     <div class="sep"></div>
+    ${nota ? `<div class="c b">${esc(nota)}</div>` : ''}
     <div class="c">${esc(t.ticket_pie || '¡Gracias por su compra!')}</div>
     ${v.uid ? `<div class="c peq">Consulta tu ticket: ${esc(urlTicket(v))}</div>` : ''}
   </div>`;
@@ -107,4 +109,17 @@ export function corteHtml(c, tienda = estado.tienda) {
 export function imprimirCorte(c) {
   const ancho = Number(estado.tienda.ticket_ancho) === 58 ? 58 : 80;
   imprimirHtml(corteHtml(c), { ancho, titulo: `Corte ${c.turno.caja}` });
+}
+
+/** Cotización impresa con el mismo formato del ticket. */
+export function imprimirCotizacion(q) {
+  const r = q.datos.resumen;
+  const v = {
+    folio: q.folio, fecha: q.fecha, cajero: q.usuario, cliente: q.cliente_nombre, articulos: r.articulos, subtotal: r.subtotal,
+    descuento: r.descuento, total: r.total, pagos: [], items: r.lineas.map((l) => ({ ...l, iva: 0 })),
+  };
+  const ancho = Number(estado.tienda.ticket_ancho) === 58 ? 58 : 80;
+  imprimirHtml(ticketHtml(v, estado.tienda, {
+    titulo: 'COTIZACIÓN', nota: `Precios válidos hasta el ${q.vigencia}${q.notas ? ` · ${q.notas}` : ''}. No es comprobante de pago.`,
+  }), { ancho, titulo: `Cotización ${q.folio}` });
 }

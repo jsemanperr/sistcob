@@ -3,8 +3,9 @@ import {
   estado, api, $, $$, esc, dinero, cantidad, r2, r3, esGranel, toast, error, modal, confirmar, formulario,
   registrarRuta, ir, hayModal, uid, sonido, conAutorizacion, autorizar, ErrorApi, puede, debounce, eanValido,
 } from './core.js';
-import { imprimirTicket, compartirWhatsApp, nombreMetodo } from './ticket.js';
+import { imprimirTicket, compartirWhatsApp, nombreMetodo, imprimirCotizacion } from './ticket.js';
 import { dialogoAbrirCaja, dialogoMovimiento } from './caja.js';
+import { listaDenominaciones, chipDenominacion, desgloseHtml } from './denominaciones.js';
 
 const CLAVE_CATALOGO = 'pos_catalogo_v1';
 const CLAVE_VENTA = 'pos_venta_actual';
@@ -273,6 +274,29 @@ function pintarMultiplicador() {
   if (el) { el.textContent = multiplicador ? `× ${multiplicador}` : ''; el.classList.toggle('oculto', !multiplicador); }
 }
 
+// ---------------- Pantalla del cliente ----------------
+const canalCliente = 'BroadcastChannel' in window ? new BroadcastChannel('pos-cliente') : null;
+let ultimoCobro = null;
+function emitirCliente(extra = {}) {
+  if (!canalCliente) return;
+  try {
+    const c = calcular();
+    canalCliente.postMessage({
+      tipo: 'venta', tienda: estado.tienda?.tienda_nombre, total: c.total, articulos: c.articulos, ahorro: c.descuento,
+      cliente: venta.cliente?.nombre, puntos: venta.cliente ? r2(venta.cliente.puntos) : null,
+      lineas: c.lineas.map((l) => ({ nombre: l.nombre, cantidad: cantidad(l.cantidad, l.unidad), precio: l.precio, total: l.total, promo: l.etiqueta })),
+      ...extra,
+    });
+  } catch { /* la pantalla del cliente es opcional */ }
+}
+if (canalCliente) canalCliente.onmessage = (e) => { if (e.data?.tipo === 'hola') { if (ultimoCobro) canalCliente.postMessage(ultimoCobro); else emitirCliente(); } };
+function abrirPantallaCliente() {
+  const w = window.open('/cliente.html', 'pos-pantalla-cliente', 'popup,width=1280,height=800');
+  if (!w) return toast('Permite las ventanas emergentes para abrir la pantalla del cliente', 'aviso');
+  toast('Arrastra la ventana al monitor del cliente y ponla en pantalla completa (F11)');
+  setTimeout(() => emitirCliente(), 800);
+}
+
 function pintarCarrito(scroll = false) {
   if (!vistaRaiz) return;
   const c = calcular();
@@ -308,6 +332,8 @@ function pintarCarrito(scroll = false) {
     : '<span class="muted">Público en general</span>';
   $('#desc-global', vistaRaiz).textContent = venta.descuento_pct ? `Descuento general ${venta.descuento_pct}%` : '';
   pintarMultiplicador();
+  ultimoCobro = null;
+  emitirCliente();
 }
 
 function pintarGrid() {
@@ -475,6 +501,73 @@ async function recuperarEspera() {
   enfocar();
 }
 
+// ---------------- Cotizaciones ----------------
+async function cotizarVenta() {
+  if (!venta.lineas.length) return toast('Agrega productos para cotizar', 'aviso');
+  const d = await formulario({
+    titulo: '📝 Guardar cotización', textoOk: 'Guardar e imprimir', ancho: 460,
+    campos: [
+      { nombre: 'cliente_nombre', etiqueta: 'Cliente', valor: venta.cliente?.nombre || '', placeholder: 'Nombre o empresa (opcional)', ancho: 'completo' },
+      { nombre: 'vigencia_dias', etiqueta: 'Vigencia (días)', tipo: 'number', valor: 15 },
+      { nombre: 'notas', etiqueta: 'Notas', placeholder: 'Ej. Entrega a domicilio' },
+    ],
+  });
+  if (!d) return enfocar();
+  const q = await api('/cotizaciones', { method: 'POST', body: {
+    ...d, cliente_id: venta.cliente?.id, descuento_pct: venta.descuento_pct || 0,
+    items: venta.lineas.map((l) => ({ producto_id: l.producto_id, cantidad: l.cantidad, descuento_pct: l.descuento_pct || 0, precio_manual: l.precio_manual })),
+  } });
+  imprimirCotizacion(q);
+  toast(`Cotización ${q.folio} guardada por ${dinero(q.total)}`);
+  if (await confirmar('¿Vaciar la venta actual? La cotización queda guardada para cobrarla después.', { textoOk: 'Sí, vaciar' })) {
+    venta = nuevaVenta(); seleccion = -1; guardarVenta(); pintarCarrito();
+  }
+  enfocar();
+}
+
+async function abrirCotizaciones() {
+  const lista = await api('/cotizaciones');
+  if (!lista.length) { toast('No hay cotizaciones abiertas', 'aviso'); return enfocar(); }
+  const elegido = await modal({
+    titulo: '📂 Cotizaciones abiertas', ancho: 600,
+    cuerpo: `<div class="lista-busqueda">${lista.map((q, i) => `<button type="button" class="res" data-i="${i}"><span class="em">📝</span>
+      <span class="n">${esc(q.folio)} · ${esc(q.cliente_nombre || 'Sin nombre')}<small>${esc(dinero(q.total))} · ${esc(q.usuario)} · vence ${esc(q.vigencia)}${q.vencida ? ' (vencida)' : ''}</small></span></button>`).join('')}</div>`,
+    alAbrir: (raiz, cerrar) => $('.lista-busqueda', raiz).addEventListener('click', (ev) => { const b = ev.target.closest('.res'); if (b) cerrar(lista[Number(b.dataset.i)]); }),
+  });
+  if (!elegido) return enfocar();
+  const q = await api(`/cotizaciones/${elegido.id}`);
+  const op = await modal({
+    titulo: `📝 ${q.folio}`, ancho: 480,
+    cuerpo: `<p><b>${esc(q.cliente_nombre || 'Sin nombre')}</b> · ${esc(dinero(q.total))} · ${esc(String(q.datos.resumen.lineas.length))} productos</p>
+      <p class="muted">Al cargarla, los precios se recalculan con los de hoy.</p>`,
+    acciones: [
+      { texto: 'Cancelar cotización', clase: 'ghost peligro', valor: 'cancelar' },
+      { texto: '🖨 Reimprimir', clase: '', valor: 'imprimir' },
+      { texto: '🛒 Cargar para cobrar', clase: 'primary', valor: 'cargar' },
+    ],
+  });
+  if (op === 'imprimir') imprimirCotizacion(q);
+  else if (op === 'cancelar') {
+    if (await confirmar(`¿Cancelar la cotización ${q.folio}?`, { peligro: true })) { await api(`/cotizaciones/${q.id}/cancelar`, { method: 'POST' }); toast('Cotización cancelada', 'aviso'); }
+  } else if (op === 'cargar') {
+    if (venta.lineas.length && !(await confirmar('Se reemplazará la venta actual. ¿Continuar?'))) return enfocar();
+    venta = nuevaVenta();
+    venta.cotizacion_id = q.id;
+    venta.descuento_pct = q.datos.descuento_pct || 0;
+    for (const it of q.datos.items) {
+      const p = indice.porId.get(Number(it.producto_id));
+      if (!p) continue;
+      venta.lineas.push({ key: uid(), producto_id: p.id, nombre: p.nombre, unidad: p.unidad, cantidad: it.cantidad, descuento_pct: it.descuento_pct || 0 });
+    }
+    if (q.cliente_id) venta.cliente = (await api(`/clientes/${q.cliente_id}`).catch(() => null)) || null;
+    seleccion = venta.lineas.length - 1;
+    guardarVenta();
+    pintarCarrito();
+    toast(`Cotización ${q.folio} cargada: cóbrala con F12`);
+  }
+  enfocar();
+}
+
 async function cancelarVentaActual() {
   if (!venta.lineas.length) return;
   if (!(await confirmar('¿Cancelar la venta en curso y vaciar el carrito?', { peligro: true, textoOk: 'Vaciar' }))) return enfocar();
@@ -522,6 +615,7 @@ async function cobrar() {
         <label class="field"><span id="etq-monto">Recibido</span><input id="monto" class="cantidad-grande" inputmode="decimal" autocomplete="off" autofocus></label>
         <label class="field oculto" id="campo-ref"><span>Referencia / últimos 4 dígitos</span><input id="ref" autocomplete="off" maxlength="40"></label>
         <div class="rapidos" id="billetes"></div>
+        <div class="recibidos" id="recibidos"></div>
         <div id="info-metodo" class="muted"></div>
         <button type="button" class="btn" id="agregar-pago">+ Agregar este pago (pago mixto)</button>
       </div>
@@ -531,12 +625,19 @@ async function cobrar() {
         <div class="fila-cobro"><span>Pagado</span><b id="c-pagado">${esc(dinero(0))}</b></div>
         <div class="fila-cobro falta"><span>Falta</span><b id="c-falta">${esc(dinero(c.total))}</b></div>
         <div class="fila-cobro cambio"><span>Cambio</span><b id="c-cambio">${esc(dinero(0))}</b></div>
+        <div id="c-desglose"></div>
         <label class="check"><input type="checkbox" id="imprimir" ${localStorage.getItem('pos_auto_imprimir') !== '0' ? 'checked' : ''}> Imprimir ticket</label>
       </div></div>`,
     acciones: [{ texto: 'Cancelar (Esc)', clase: 'ghost' }, { texto: 'Cobrar (Enter)', clase: 'success lg', accion: (cerrar, raiz) => finalizar(cerrar, raiz) }],
     alAbrir: (raiz) => {
       const inp = $('#monto', raiz);
       const ref = $('#ref', raiz);
+      let recibidos = {}; // billetes tocados: { valor: cantidad }
+      const pintarRecibidos = () => {
+        $('#recibidos', raiz).innerHTML = metodo !== 'efectivo' ? '' : `${listaDenominaciones().filter((d) => d >= 1).map((d) => chipDenominacion(d, {
+          extra: recibidos[d] ? `<span class="n">×${recibidos[d]}</span>` : '', atributos: 'title="Toca por cada billete o moneda que te dio el cliente"' })).join('')}
+          ${Object.keys(recibidos).length ? '<button type="button" class="btn sm ghost limpiar" data-limpiar>Limpiar</button>' : ''}`;
+      };
       const actualizar = () => {
         $$('.metodos button', raiz).forEach((b) => b.classList.toggle('activo', b.dataset.m === metodo));
         $('#etq-monto', raiz).textContent = metodo === 'efectivo' ? 'Recibido en efectivo' : `Monto con ${nombreMetodo(metodo).toLowerCase()}`;
@@ -557,9 +658,13 @@ async function cobrar() {
         const cambio = totalPagado > c.total ? Math.min(r2(totalPagado - c.total), efectivo) : 0;
         $('#c-cambio', raiz).textContent = dinero(cambio);
         $('.fila-cobro.cambio', raiz).classList.toggle('activo', cambio > 0);
+        $('#c-desglose', raiz).innerHTML = desgloseHtml(cambio);
+        emitirCliente({ pagado: totalPagado, cambio });
+        pintarRecibidos();
       };
       const elegir = (m) => {
         metodo = m;
+        recibidos = {};
         inp.value = m === 'efectivo' ? '' : String(falta() || '');
         if (m === 'puntos') inp.value = String(Math.min(falta(), r2(cli.puntos * (Number(estado.tienda.puntos_valor) || 1))));
         if (m === 'credito') inp.value = String(Math.min(falta(), r2(cli.limite_credito - cli.saldo)));
@@ -572,6 +677,7 @@ async function cobrar() {
         if (monto <= 0) return false;
         if (metodo !== 'efectivo' && monto > falta() + 0.009) { toast('Ese pago es mayor a lo que falta', 'error'); return false; }
         pagos.push({ metodo, monto, referencia: ref.value.trim() || undefined });
+        recibidos = {};
         inp.value = '';
         ref.value = '';
         if (falta() > 0) elegir(metodo === 'efectivo' ? 'tarjeta' : 'efectivo');
@@ -580,6 +686,16 @@ async function cobrar() {
       };
       $$('.metodos button', raiz).forEach((b) => b.addEventListener('click', () => elegir(b.dataset.m)));
       $('#billetes', raiz).addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { inp.value = b.dataset.v; actualizar(); $('footer .success', raiz).click(); } });
+      $('#recibidos', raiz).addEventListener('click', (e) => {
+        if (e.target.closest('[data-limpiar]')) { recibidos = {}; inp.value = ''; actualizar(); inp.focus(); return; }
+        const b = e.target.closest('[data-den]');
+        if (!b) return;
+        const d = Number(b.dataset.den);
+        recibidos[d] = (recibidos[d] || 0) + 1;
+        inp.value = String(r2(Object.entries(recibidos).reduce((s, [v, n]) => s + Number(v) * n, 0)));
+        actualizar();
+      });
+      inp.addEventListener('keydown', () => { recibidos = {}; }, true);
       $('#lista-pagos', raiz).addEventListener('click', (e) => { const b = e.target.closest('[data-quitar]'); if (b) { pagos.splice(Number(b.dataset.quitar), 1); actualizar(); } });
       $('#agregar-pago', raiz).addEventListener('click', () => { raiz.agregarPago(); inp.focus(); });
       inp.addEventListener('input', actualizar);
@@ -604,6 +720,7 @@ async function cobrar() {
       uid: venta.uid, caja: estado.caja, cliente_id: venta.cliente?.id, descuento_pct: venta.descuento_pct || 0,
       items: venta.lineas.map((l) => ({ producto_id: l.producto_id, cantidad: l.cantidad, descuento_pct: l.descuento_pct || 0, precio_manual: l.precio_manual })),
       pagos: pagos.map((p) => ({ metodo: p.metodo, monto: p.monto, referencia: p.referencia })),
+      cotizacion_id: venta.cotizacion_id || undefined,
     };
     const imprimir = $('#imprimir', raiz).checked;
     try {
@@ -629,6 +746,7 @@ async function cobrar() {
 }
 
 function ventaTerminada(v, imprimir, pendiente = false) {
+  const gracias = { tipo: 'gracias', tienda: estado.tienda?.tienda_nombre, total: v.total, cambio: v.cambio, ahorro: v.descuento };
   // Descuenta existencias localmente para que la caja vea el stock al momento.
   for (const l of venta.lineas) { const p = indice.porId.get(l.producto_id); if (p && p.inventariable) p.stock = r3(p.stock - l.cantidad); }
   venta = nuevaVenta();
@@ -637,10 +755,13 @@ function ventaTerminada(v, imprimir, pendiente = false) {
   pintarCarrito();
   pintarGrid();
   if (!pendiente) localStorage.setItem(CLAVE_ULTIMA, JSON.stringify(v));
+  ultimoCobro = gracias;
+  canalCliente?.postMessage(gracias);
+  setTimeout(() => { if (ultimoCobro === gracias) ultimoCobro = null; }, 12_000);
   if (imprimir) imprimirTicket(v);
   modal({
     titulo: pendiente ? '⏳ Venta guardada sin conexión' : `✅ Venta ${v.folio}`, ancho: 460, clase: 'modal-exito',
-    cuerpo: `<div class="exito">${v.cambio > 0 ? `<div class="etq">Cambio</div><div class="cambio-grande">${esc(dinero(v.cambio))}</div>` : `<div class="etq">Total</div><div class="cambio-grande neutro">${esc(dinero(v.total))}</div>`}
+    cuerpo: `<div class="exito">${v.cambio > 0 ? `<div class="etq">Cambio</div><div class="cambio-grande">${esc(dinero(v.cambio))}</div>${desgloseHtml(v.cambio)}` : `<div class="etq">Total</div><div class="cambio-grande neutro">${esc(dinero(v.total))}</div>`}
       ${v.descuento > 0 ? `<p class="ahorro">El cliente ahorró ${esc(dinero(v.descuento))}</p>` : ''}
       ${v.puntos_ganados > 0 ? `<p class="muted">+${esc(String(v.puntos_ganados))} puntos para ${esc(v.cliente || '')}</p>` : ''}
       ${pendiente ? '<p class="muted">Se enviará al servidor en cuanto vuelva internet.</p>' : ''}</div>`,
@@ -876,6 +997,9 @@ async function render(cont) {
         <button type="button" class="btn" data-a="F6">⏸ Espera<kbd>F6</kbd></button>
         <button type="button" class="btn" data-a="F7">▶ Recuperar<kbd>F7</kbd></button>
         <button type="button" class="btn" data-a="F10">💰 Caja<kbd>F10</kbd></button>
+        <button type="button" class="btn" data-a="cotizar">📝 Cotizar</button>
+        <button type="button" class="btn" data-a="cotizaciones">📂 Cotizaciones</button>
+        <button type="button" class="btn" data-a="pantalla">🖥 Pantalla cliente</button>
         <button type="button" class="btn" data-a="vaciar">🗑 Vaciar</button>
       </div>
       <button type="button" class="link-ayuda" id="b-ayuda">⌨️ Atajos de teclado</button>
@@ -923,6 +1047,9 @@ async function render(cont) {
   $$('.acciones-pos [data-a]', cont).forEach((b) => b.addEventListener('click', () => {
     const a = b.dataset.a;
     if (a === 'vaciar') return cancelarVentaActual();
+    if (a === 'cotizar') return cotizarVenta().catch(error);
+    if (a === 'cotizaciones') return abrirCotizaciones().catch(error);
+    if (a === 'pantalla') return abrirPantallaCliente();
     teclado({ key: a, preventDefault() {}, target: document.body });
   }));
   document.addEventListener('keydown', teclado);

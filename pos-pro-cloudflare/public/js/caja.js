@@ -3,21 +3,33 @@ import {
   estado, api, $, $$, esc, dinero, cantidad, fecha, r2, toast, error, modal, formulario, registrarRuta, encabezado, tabla, puede,
 } from './core.js';
 import { imprimirCorte, nombreMetodo } from './ticket.js';
+import { contador } from './denominaciones.js';
 
 const cajas = () => String(estado.tienda.cajas || 'Caja 1').split(',').map((s) => s.trim()).filter(Boolean);
 
 export async function dialogoAbrirCaja() {
-  const r = await formulario({
-    titulo: `🔓 Abrir ${estado.caja}`, textoOk: 'Abrir caja', ancho: 420,
-    campos: [
-      { nombre: 'caja', etiqueta: 'Caja (esta terminal)', tipo: 'select', valor: estado.caja, opciones: cajas().map((c) => ({ valor: c, texto: c })), ancho: 'completo' },
-      { nombre: 'fondo', etiqueta: 'Fondo inicial en efectivo', tipo: 'number', valor: '', requerido: true, autofocus: true, ancho: 'completo',
-        ayuda: 'El cambio con el que empiezas el turno' },
-    ],
-    enviar: (d) => {
-      estado.caja = d.caja;
-      localStorage.setItem('pos_caja', d.caja);
-      return api('/turno/abrir', { method: 'POST', body: { caja: d.caja, fondo: d.fondo } });
+  const cont = contador({ id: 'conteo-apertura' });
+  const r = await modal({
+    titulo: `🔓 Abrir ${estado.caja}`, ancho: 640,
+    cuerpo: `<div class="form-grid">
+        <label class="field"><span>Caja (esta terminal)</span><select id="caja-sel">${cajas().map((c) => `<option ${c === estado.caja ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+        <label class="field"><span>Fondo inicial en efectivo</span><input id="fondo" class="cantidad-grande" inputmode="decimal" autofocus placeholder="0.00"></label>
+      </div>
+      <details class="conteo-plegable"><summary>💵 Contar el fondo por billetes y monedas</summary>${cont.html}</details>`,
+    acciones: [{ texto: 'Cancelar', clase: 'ghost' }, {
+      texto: 'Abrir caja', clase: 'primary', accion: async (cerrar, raiz) => {
+        const fondo = Number($('#fondo', raiz).value.replace(',', '.'));
+        if (!Number.isFinite(fondo) || fondo < 0 || $('#fondo', raiz).value === '') return toast('Escribe el fondo inicial (puede ser 0)', 'error');
+        const caja = $('#caja-sel', raiz).value;
+        estado.caja = caja;
+        localStorage.setItem('pos_caja', caja);
+        const den = raiz.conteo.valores();
+        cerrar(await api('/turno/abrir', { method: 'POST', body: { caja, fondo, denominaciones: Object.keys(den).length ? den : undefined } }));
+      },
+    }],
+    alAbrir: (raiz) => {
+      raiz.conteo = cont.conectar(raiz, (total) => { if (total > 0) $('#fondo', raiz).value = String(total); });
+      $('#fondo', raiz).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('footer .primary', raiz).click(); } });
     },
   });
   if (r?.turno) {
@@ -28,13 +40,25 @@ export async function dialogoAbrirCaja() {
 }
 
 export async function dialogoMovimiento(tipo) {
-  const r = await formulario({
-    titulo: tipo === 'entrada' ? '➕ Entrada de efectivo' : '➖ Salida de efectivo', textoOk: 'Registrar', ancho: 440,
-    campos: [
-      { nombre: 'monto', etiqueta: 'Monto', tipo: 'number', requerido: true, autofocus: true },
-      { nombre: 'motivo', etiqueta: 'Motivo', requerido: true, placeholder: tipo === 'entrada' ? 'Ej. Cambio adicional' : 'Ej. Pago a proveedor, retiro parcial' },
-    ],
-    enviar: (d) => api('/turno/movimiento', { method: 'POST', body: { ...d, tipo, caja: estado.caja } }),
+  const cont = contador({ id: 'conteo-mov' });
+  const r = await modal({
+    titulo: tipo === 'entrada' ? '➕ Entrada de efectivo' : '➖ Salida / retiro de efectivo', ancho: 620,
+    cuerpo: `<div class="form-grid">
+        <label class="field"><span>Monto</span><input id="monto-mov" class="cantidad-grande" inputmode="decimal" autofocus></label>
+        <label class="field"><span>Motivo</span><input id="motivo-mov" maxlength="160" placeholder="${tipo === 'entrada' ? 'Ej. Cambio adicional' : 'Ej. Retiro parcial (sangría), pago a proveedor'}"></label>
+      </div>
+      <details class="conteo-plegable"><summary>💵 Contar por billetes y monedas</summary>${cont.html}</details>`,
+    acciones: [{ texto: 'Cancelar', clase: 'ghost' }, {
+      texto: 'Registrar', clase: 'primary', accion: async (cerrar, raiz) => {
+        const monto = Number($('#monto-mov', raiz).value.replace(',', '.'));
+        const motivo = $('#motivo-mov', raiz).value.trim();
+        if (!(monto > 0)) return toast('Escribe el monto', 'error');
+        if (!motivo) return toast('Escribe el motivo', 'error');
+        const den = raiz.conteo.valores();
+        cerrar(await api('/turno/movimiento', { method: 'POST', body: { monto, motivo, tipo, caja: estado.caja, denominaciones: Object.keys(den).length ? den : undefined } }));
+      },
+    }],
+    alAbrir: (raiz) => { raiz.conteo = cont.conectar(raiz, (total) => { if (total > 0) $('#monto-mov', raiz).value = String(total); }); },
   });
   if (r) toast('Movimiento registrado');
   return r;
@@ -58,12 +82,12 @@ function resumenHtml(c) {
 }
 
 async function cerrarCaja(c, recargar) {
-  const denoms = String(estado.tienda.denominaciones || '1000,500,200,100,50,20,10,5,2,1,0.5').split(',').map(Number).filter((n) => n > 0);
-  const valores = {};
+  const cont = contador({ id: 'conteo-cierre' });
+  let valores = {};
   const r = await modal({
-    titulo: `🔒 Corte Z · ${c.turno.caja}`, ancho: 640,
-    cuerpo: `<p class="muted">Cuenta el efectivo del cajón. Puedes capturar por billete/moneda o escribir el total.</p>
-      <div class="arqueo">${denoms.map((d) => `<label><span>${esc(dinero(d))}</span><input data-d="${d}" inputmode="numeric" placeholder="0"></label>`).join('')}</div>
+    titulo: `🔒 Corte Z · ${c.turno.caja}`, ancho: 700,
+    cuerpo: `<p class="muted">Cuenta el efectivo del cajón: toca cada billete o moneda, usa + y −, o escribe solo el total.</p>
+      ${cont.html}
       <div class="form-grid" style="margin-top:12px"><label class="field"><span>Total contado</span><input id="contado" class="cantidad-grande" inputmode="decimal"></label>
       <div class="field"><span>Esperado</span><div class="cantidad-grande neutro">${esc(dinero(c.efectivo_esperado))}</div></div></div>
       <div id="dif" class="diferencia"></div>
@@ -85,12 +109,7 @@ async function cerrarCaja(c, recargar) {
         $('#dif', raiz).innerHTML = Math.abs(d) < 0.01 ? '<span class="badge verde">✔ Cuadra exacto</span>'
           : `<span class="badge ${d > 0 ? 'azul' : 'rojo'}">${d > 0 ? 'Sobrante' : 'Faltante'}: ${esc(dinero(Math.abs(d)))}</span>`;
       };
-      $$('[data-d]', raiz).forEach((i) => i.addEventListener('input', () => {
-        let s = 0;
-        $$('[data-d]', raiz).forEach((x) => { const n = Math.max(Number(x.value) || 0, 0); valores[x.dataset.d] = n; s += n * Number(x.dataset.d); });
-        total.value = String(r2(s));
-        dif();
-      }));
+      cont.conectar(raiz, (t, v) => { valores = v; if (Object.keys(v).length) total.value = String(t); dif(); });
       total.addEventListener('input', dif);
     },
   });

@@ -11,6 +11,9 @@ import './clientes.js';
 import './promociones.js';
 import './reportes.js';
 import './admin.js';
+import './telegram.js';
+import './datos-prueba.js';
+import { vincularTelegram } from './telegram.js';
 
 const raiz = document.getElementById('raiz');
 const RECIENTES = 'pos_usuarios_recientes';
@@ -116,6 +119,16 @@ async function conCodigo2fa(fn) {
   }
 }
 
+/** Escala toda la interfaz (útil en pantallas táctiles grandes o para quien ve poco). */
+function aplicarZoom(z) {
+  const v = ['90', '100', '115', '130'].includes(String(z)) ? String(z) : '100';
+  localStorage.setItem('pos_zoom', v);
+  document.documentElement.style.zoom = v === '100' ? '' : String(Number(v) / 100);
+  document.documentElement.style.setProperty('--zoom', String(Number(v) / 100));
+  document.documentElement.dataset.zoom = v;
+}
+aplicarZoom(localStorage.getItem('pos_zoom') || '100');
+
 async function miCuenta() {
   const yo = await api('/auth/yo');
   const op = await modal({
@@ -125,9 +138,20 @@ async function miCuenta() {
       <div class="menu-botones">
         <button type="button" class="btn lg" data-v="clave">🔑 Cambiar mi contraseña</button>
         <button type="button" class="btn lg" data-v="2fa">${yo.usuario.tiene_2fa ? '🔓 Desactivar verificación en dos pasos' : '🔐 Activar verificación en dos pasos'}</button>
+        <button type="button" class="btn lg" data-v="telegram">📲 Vincular mi Telegram (alertas y consultas)</button>
         <button type="button" class="btn lg" data-v="cerrar">🚪 Cerrar sesión en todos los demás equipos</button>
+      </div>
+      <p style="margin-top:14px"><b>Tamaño de pantalla</b> <span class="muted">(en este equipo)</span></p>
+      <div class="acciones-fila" id="zoom-opciones">${[['90', 'Compacto'], ['100', 'Normal'], ['115', 'Grande'], ['130', 'Extra grande']].map(([z, t]) =>
+        `<button type="button" class="chip ${(localStorage.getItem('pos_zoom') || '100') === z ? 'activo' : ''}" data-zoom="${z}">${t}</button>`).join('')}
       </div>`,
-    alAbrir: (raiz, cerrar) => $$('[data-v]', raiz).forEach((b) => b.addEventListener('click', () => cerrar(b.dataset.v))),
+    alAbrir: (raiz, cerrar) => {
+      $$('[data-v]', raiz).forEach((b) => b.addEventListener('click', () => cerrar(b.dataset.v)));
+      $$('[data-zoom]', raiz).forEach((b) => b.addEventListener('click', () => {
+        aplicarZoom(b.dataset.zoom);
+        $$('[data-zoom]', raiz).forEach((x) => x.classList.toggle('activo', x === b));
+      }));
+    },
   });
   if (op === 'clave') {
     await formulario({
@@ -166,6 +190,8 @@ async function miCuenta() {
       ],
       enviar: async (d) => { await api('/auth/2fa/desactivar', { method: 'POST', body: d }); toast('Verificación en dos pasos desactivada', 'aviso'); },
     });
+  } else if (op === 'telegram') {
+    await vincularTelegram();
   } else if (op === 'cerrar') {
     await api('/auth/cerrar-todas', { method: 'POST' });
     toast('Listo: se cerró tu sesión en todos los demás equipos');

@@ -9,6 +9,10 @@ import {
   turnoAbierto, resumenTurno, abrirTurno, movimientoCaja, cerrarTurno, corteTurno,
 } from './ventas.js';
 import { datosDemo } from './demo.js';
+import {
+  rutasTelegram, webhookTelegram, notificar, enFondo, alertaVenta, alertaStock, alertaCorte, escTg,
+} from './telegram.js';
+import { generarFaker, exportarFaker, TIPOS_FAKER } from './faker.js';
 
 const UNIDADES = ['pz', 'kg', 'g', 'l', 'm', 'caja', 'paq'];
 const ROLES = ['admin', 'gerente', 'cajero'];
@@ -54,7 +58,7 @@ async function limpiarFallos(env, clave) {
   await env.DB.prepare('DELETE FROM login_intentos WHERE clave = ?').bind(clave).run();
 }
 
-async function iniciarSesion(env, request, modo) {
+async function iniciarSesion(env, request, modo, ctx) {
   const body = await leerJson(request);
   const usuario = texto(body.usuario, 'Usuario', { max: 60, requerido: true }).toLowerCase();
   const secreto = String((modo === 'pin' ? body.pin : body.password) ?? '');
@@ -67,6 +71,7 @@ async function iniciarSesion(env, request, modo) {
   if (!ok) {
     await registrarFallo(env, [[claveU, LOGIN_MAX], [claveIp, LOGIN_MAX * 4]]);
     await auditar(env, u, 'login_fallido', `${usuario} (${modo})`, request);
+    await avisarSiBloqueado(env, ctx, claveU, usuario, request);
     throw new HttpError(401, modo === 'pin' ? 'PIN incorrecto' : 'Usuario o contraseña incorrectos');
   }
   if (u.totp_secreto) {
@@ -75,14 +80,30 @@ async function iniciarSesion(env, request, modo) {
     if (!cont) {
       await registrarFallo(env, [[claveU, LOGIN_MAX], [claveIp, LOGIN_MAX * 4]]);
       await auditar(env, u, 'login_fallido', `${usuario} (código 2FA)`, request);
+      await avisarSiBloqueado(env, ctx, claveU, usuario, request);
       throw new HttpError(401, 'Código de verificación incorrecto o ya usado', { requiere_2fa: true });
     }
     await env.DB.prepare('UPDATE usuarios SET totp_ultimo = ? WHERE id = ?').bind(cont, u.id).run();
   }
   await limpiarFallos(env, claveU);
   await auditar(env, u, 'login', modo, request);
+  if (u.rol === 'admin') {
+    enFondo(ctx, notificar(env, `🔑 <b>Entró ${escTg(u.nombre)}</b> (admin) al POS\n${escTg(origen(request))}${u.totp_secreto ? ' · con 2 pasos' : ' · ⚠️ sin verificación en 2 pasos'}`, { permiso: 'usuarios', tipo: 'seguridad' }));
+  }
   const token = await crearToken(env, u);
   return json({ usuario: usuarioPublico(u) }, 200, { 'Set-Cookie': cookieSesion(request, token) });
+}
+
+function origen(request) {
+  const cf = request.cf || {};
+  return [cf.city, cf.country, `IP ${ipCliente(request)}`].filter(Boolean).join(' · ');
+}
+
+async function avisarSiBloqueado(env, ctx, claveU, usuario, request) {
+  const f = await env.DB.prepare('SELECT bloqueado_hasta FROM login_intentos WHERE clave = ?').bind(claveU).first();
+  if (f && f.bloqueado_hasta > Math.floor(Date.now() / 1000)) {
+    enFondo(ctx, notificar(env, `🚨 <b>Intentos fallidos</b>: el usuario <b>${escTg(usuario)}</b> quedó bloqueado 15 min.\n${escTg(origen(request))}`, { permiso: 'usuarios', tipo: 'seguridad' }));
+  }
 }
 
 // ---------- Helpers de fila ----------
@@ -185,10 +206,13 @@ function csv(filas, columnas) {
 }
 
 // ======================================================================
-export async function manejarApi(request, env, url) {
+export async function manejarApi(request, env, url, ctx) {
   const ruta = url.pathname.replace(/^\/api/u, '') || '/';
   const metodo = request.method;
   const partes = ruta.split('/').filter(Boolean);
+
+  // Webhook del bot: lo autentica la cabecera secreta que solo conoce Telegram.
+  if (ruta === '/telegram/webhook' && metodo === 'POST') return webhookTelegram(env, request, ctx);
 
   // Protección CSRF básica: las escrituras deben llevar la cabecera propia del POS.
   if (metodo !== 'GET' && metodo !== 'HEAD' && request.headers.get('X-POS') !== '1') {
@@ -206,8 +230,8 @@ export async function manejarApi(request, env, url) {
     return json({ necesita_setup: f.n === 0, requiere_codigo: f.n === 0 && !!env.SETUP_TOKEN, tienda: cfg.tienda_nombre });
   }
   if (ruta === '/setup' && metodo === 'POST') return setup(env, request);
-  if (ruta === '/auth/login' && metodo === 'POST') return iniciarSesion(env, request, 'password');
-  if (ruta === '/auth/pin' && metodo === 'POST') return iniciarSesion(env, request, 'pin');
+  if (ruta === '/auth/login' && metodo === 'POST') return iniciarSesion(env, request, 'password', ctx);
+  if (ruta === '/auth/pin' && metodo === 'POST') return iniciarSesion(env, request, 'pin', ctx);
   if (ruta === '/auth/logout' && metodo === 'POST') {
     return json({ ok: true }, 200, { 'Set-Cookie': cookieSesion(request, '', 0) });
   }
@@ -311,7 +335,21 @@ export async function manejarApi(request, env, url) {
 
   // --- Ventas ---
   if (ruta === '/ventas' && metodo === 'POST') {
-    const r = await crearVenta(env, yo, await leerJson(request), request);
+    const cuerpoVenta = await leerJson(request);
+    const r = await crearVenta(env, yo, cuerpoVenta, request);
+    const cotId = Number(cuerpoVenta.cotizacion_id);
+    if (!r.duplicada && Number.isInteger(cotId) && cotId > 0) {
+      await env.DB.prepare("UPDATE cotizaciones SET estado = 'vendida', venta_id = ? WHERE id = ? AND estado = 'abierta'").bind(r.venta.id, cotId).run();
+    }
+    if (!r.duplicada) {
+      enFondo(ctx, (async () => {
+        const cfg = await leerConfig(env);
+        const m = alertaVenta(cfg, r.venta);
+        if (m) await notificar(env, m, { tipo: 'venta' });
+        const st = await alertaStock(env, r.venta);
+        if (st) await notificar(env, st, { permiso: 'inventario', tipo: 'stock' });
+      })());
+    }
     return json(r, r.duplicada ? 200 : 201);
   }
   if (ruta === '/ventas' && metodo === 'GET') return listarVentas(env, yo, url);
@@ -319,8 +357,17 @@ export async function manejarApi(request, env, url) {
     let id = Number(partes[1]);
     if (partes[1] === 'folio') id = Number(String(partes[2] || '').replace(/\D/gu, ''));
     if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, 'Venta no encontrada');
-    if (partes[1] !== 'folio' && partes[2] === 'cancelar' && metodo === 'POST') return json(await cancelarVenta(env, yo, id, await leerJson(request), request));
-    if (partes[1] !== 'folio' && partes[2] === 'devolucion' && metodo === 'POST') return json(await devolucion(env, yo, id, await leerJson(request), request));
+    if (partes[1] !== 'folio' && partes[2] === 'cancelar' && metodo === 'POST') {
+      const b = await leerJson(request);
+      const v = await cancelarVenta(env, yo, id, b, request);
+      enFondo(ctx, notificar(env, `❌ <b>Venta cancelada ${escTg(v.folio)}</b>\n${escTg(`$${v.total}`)} · por ${escTg(yo.nombre)}\nMotivo: ${escTg(b.motivo)}`, { tipo: 'cancelacion' }));
+      return json(v);
+    }
+    if (partes[1] !== 'folio' && partes[2] === 'devolucion' && metodo === 'POST') {
+      const r = await devolucion(env, yo, id, await leerJson(request), request);
+      enFondo(ctx, notificar(env, `↩️ <b>Devolución en ${escTg(r.venta.folio)}</b>\n${escTg(`$${r.total}`)} · por ${escTg(yo.nombre)}`, { tipo: 'cancelacion' }));
+      return json(r);
+    }
     if (metodo === 'GET') {
       const v = await detalleVenta(env, id);
       if (!puede(yo, 'ventas_ver') && v.usuario_id !== yo.id) {
@@ -363,8 +410,41 @@ export async function manejarApi(request, env, url) {
     return json(t ? await resumenTurno(env, { ...t, usuario: (await env.DB.prepare('SELECT nombre FROM usuarios WHERE id = ?').bind(t.usuario_id).first())?.nombre }) : { turno: null, caja });
   }
   if (ruta === '/turno/abrir' && metodo === 'POST') return json(await abrirTurno(env, yo, await leerJson(request), request), 201);
-  if (ruta === '/turno/movimiento' && metodo === 'POST') return json(await movimientoCaja(env, yo, await leerJson(request), request));
-  if (ruta === '/turno/cerrar' && metodo === 'POST') return json(await cerrarTurno(env, yo, await leerJson(request), request));
+  if (ruta === '/turno/movimiento' && metodo === 'POST') {
+    const b = await leerJson(request);
+    const r = await movimientoCaja(env, yo, b, request);
+    if (b.tipo === 'salida') enFondo(ctx, notificar(env, `➖ <b>Retiro de efectivo</b> · ${escTg(r.turno.caja)}\n${escTg(`$${Number(b.monto).toFixed(2)}`)} por ${escTg(yo.nombre)}\nMotivo: ${escTg(b.motivo)}`, { tipo: 'caja' }));
+    return json(r);
+  }
+  if (ruta === '/turno/cerrar' && metodo === 'POST') {
+    const r = await cerrarTurno(env, yo, await leerJson(request), request);
+    enFondo(ctx, notificar(env, alertaCorte(r), { tipo: 'caja' }));
+    return json(r);
+  }
+
+  // --- Cotizaciones ---
+  if (partes[0] === 'cotizaciones') return rutasCotizaciones(env, yo, request, partes, metodo, url);
+
+  // --- Telegram ---
+  if (partes[0] === 'telegram') return rutasTelegram(env, yo, request, partes, metodo, url);
+
+  // --- Generador de datos de prueba ---
+  if (ruta === '/faker/tipos' && metodo === 'GET') return json({ tipos: TIPOS_FAKER });
+  if (ruta === '/faker/generar' && metodo === 'POST') {
+    if (!puede(yo, 'productos') && !puede(yo, 'usuarios')) throw new HttpError(403, 'Tu usuario no tiene permiso para esto');
+    const b = await leerJson(request);
+    let res;
+    try {
+      res = generarFaker(b.tipo, Number(b.cantidad), { semilla: b.semilla === '' || b.semilla == null ? undefined : b.semilla });
+    } catch (e) { throw new HttpError(400, e.message); }
+    if (b.vista) return json({ semilla: res.semilla, registros: res.registros.slice(0, 50), total: res.registros.length });
+    let arch;
+    try { arch = exportarFaker(res.registros, b.tipo, b.formato || 'csv'); } catch (e) { throw new HttpError(400, e.message); }
+    return new Response(arch.contenido, { headers: {
+      'Content-Type': arch.mime, 'Content-Disposition': `attachment; filename="${b.tipo}_${res.semilla}.${arch.extension}"`, 'Cache-Control': 'no-store',
+    } });
+  }
+  if (ruta === '/faker/cargar' && metodo === 'POST') return cargarFaker(env, yo, await leerJson(request), request);
   if (ruta === '/turnos' && metodo === 'GET') {
     exigir(yo, 'turno');
     const { limit, offset } = paginar(url, 30, 200);
@@ -730,7 +810,7 @@ export async function manejarApi(request, env, url) {
   if (ruta === '/respaldo' && metodo === 'GET') {
     exigir(yo, 'respaldo');
     const tablas = ['config', 'categorias', 'proveedores', 'productos', 'clientes', 'promociones', 'turnos', 'movimientos_caja', 'ventas',
-      'venta_items', 'pagos', 'devoluciones', 'abonos', 'compras', 'kardex'];
+      'venta_items', 'pagos', 'devoluciones', 'abonos', 'compras', 'kardex', 'cotizaciones'];
     const res = await env.DB.batch(tablas.map((t) => env.DB.prepare(`SELECT * FROM ${t}`)));
     const datos = Object.fromEntries(tablas.map((t, i) => [t, res[i].results]));
     datos.config = datos.config.filter((c) => !CONFIG_PRIVADA.has(c.clave));
@@ -1046,8 +1126,13 @@ async function listarVentas(env, yo, url) {
 
 async function dashboard(env, yo, url) {
   exigir(yo, 'reportes');
+  return json(await datosDashboard(env, url.searchParams.get('desde'), url.searchParams.get('hasta')));
+}
+
+/** KPIs y desgloses de ventas para un rango de fechas locales (lo usan el tablero y el bot de Telegram). */
+export async function datosDashboard(env, desde, hasta) {
   const cfg = await leerConfig(env);
-  const r = rangoUtc(url.searchParams.get('desde'), url.searchParams.get('hasta'), cfg);
+  const r = rangoUtc(desde, hasta, cfg);
   const off = `${offsetHoras(cfg)} hours`;
   const dias = Math.round((Date.parse(r.hasta) - Date.parse(r.desde)) / 86400_000) + 1;
   const prevIni = new Date(Date.parse(r.ini.replace(' ', 'T') + 'Z') - dias * 86400_000).toISOString().replace('T', ' ').slice(0, 19);
@@ -1085,7 +1170,7 @@ async function dashboard(env, yo, url) {
   const ventasNetas = r2(k.ventas - dev.total);
   const utilidad = r2(k.ventas - k.costo);
   const redondear = (rows) => rows.map((x) => Object.fromEntries(Object.entries(x).map(([a, b]) => [a, typeof b === 'number' && !Number.isInteger(b) ? r2(b) : b])));
-  return json({
+  return {
     desde: r.desde, hasta: r.hasta,
     kpis: {
       ventas: r2(k.ventas), ventas_netas: ventasNetas, tickets: k.tickets, promedio: k.tickets ? r2(k.ventas / k.tickets) : 0,
@@ -1099,5 +1184,85 @@ async function dashboard(env, yo, url) {
     por_dia: redondear(res[3].results), por_hora: redondear(res[4].results), por_metodo: redondear(res[5].results),
     por_categoria: redondear(res[6].results), top_productos: redondear(res[7].results), por_cajero: redondear(res[8].results),
     top_clientes: redondear(res[9].results), bajo_stock: res[10].results,
-  });
+  };
+}
+
+/** Carga registros inventados al catálogo para probar la tienda (marcados como «Datos de prueba»). */
+async function cargarFaker(env, yo, b, request) {
+  exigir(yo, 'config');
+  const tipo = b.tipo;
+  if (!['productos', 'clientes', 'proveedores'].includes(tipo)) throw new HttpError(400, 'Solo se pueden cargar productos, clientes o proveedores');
+  const n = Math.floor(Number(b.cantidad));
+  if (!(n >= 1 && n <= 500)) throw new HttpError(400, 'Carga de 1 a 500 registros a la vez');
+  const { registros } = generarFaker(tipo, n);
+  const db = env.DB;
+  const stmts = [];
+  if (tipo === 'productos') {
+    for (const c of new Set(registros.map((r) => r.categoria))) {
+      stmts.push(db.prepare('INSERT OR IGNORE INTO categorias (nombre) VALUES (?)').bind(c));
+    }
+  }
+  const inicio = stmts.length;
+  if (tipo === 'productos') {
+    for (const r of registros) {
+      stmts.push(db.prepare(`INSERT OR IGNORE INTO productos (codigo, nombre, descripcion, categoria_id, precio, costo, stock, stock_min)
+        SELECT ?, ?, ?, (SELECT id FROM categorias WHERE nombre = ?), ?, ?, ?, ?`)
+        .bind(r.codigo_barras, r.nombre, `[Prueba] ${r.descripcion}`.slice(0, 500), r.categoria, r2(r.precio), r2(r.precio * 0.7), r.stock, 5));
+    }
+  } else if (tipo === 'clientes') {
+    for (const r of registros) {
+      stmts.push(db.prepare('INSERT OR IGNORE INTO clientes (nombre, telefono, email, rfc, direccion, notas) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(r.nombre, r.telefono.replace(/\D/gu, ''), r.correo, r.rfc, r.direccion, 'Datos de prueba (generador)'));
+    }
+  } else {
+    for (const r of registros) {
+      stmts.push(db.prepare('INSERT INTO proveedores (nombre, contacto, telefono, email, notas) VALUES (?, ?, ?, ?, ?)')
+        .bind(r.empresa, r.contacto, r.telefono, r.correo, `Datos de prueba (generador). ${r.direccion}`.slice(0, 500)));
+    }
+  }
+  stmts.push(sqlAuditar(env, yo, 'faker_cargado', `${n} ${tipo} de prueba`, request));
+  const res = await db.batch(stmts);
+  const insertados = res.slice(inicio, -1).reduce((t, x) => t + (x.meta?.changes || 0), 0);
+  return json({ ok: true, tipo, insertados });
+}
+
+// ---------- Cotizaciones ----------
+async function rutasCotizaciones(env, yo, request, partes, metodo, url) {
+  exigir(yo, 'vender');
+  const db = env.DB;
+  if (!partes[1] && metodo === 'POST') {
+    const b = await leerJson(request);
+    const cfg = await leerConfig(env);
+    const c = resumenCotizacion(await cotizar(env, yo, b, cfg));
+    const dias = Math.min(Math.max(Math.floor(Number(b.vigencia_dias) || 15), 1), 365);
+    const cliente = b.cliente_id ? await db.prepare('SELECT id, nombre FROM clientes WHERE id = ?').bind(Number(b.cliente_id)).first() : null;
+    const nombre = cliente?.nombre || texto(b.cliente_nombre, 'Cliente', { max: 120 }) || null;
+    const datos = { items: b.items.map((i) => ({ producto_id: i.producto_id, cantidad: i.cantidad, descuento_pct: i.descuento_pct || 0 })), descuento_pct: Number(b.descuento_pct) || 0, resumen: c };
+    const r = await db.prepare(`INSERT INTO cotizaciones (usuario_id, cliente_id, cliente_nombre, datos, total, vigencia, notas)
+      VALUES (?, ?, ?, ?, ?, date('now', ?), ?) RETURNING id`)
+      .bind(yo.id, cliente?.id || null, nombre, JSON.stringify(datos), c.total, `+${dias} days`, texto(b.notas, 'Notas', { max: 500 }) || null).first();
+    return json(await leerCotizacion(env, r.id), 201);
+  }
+  if (!partes[1] && metodo === 'GET') {
+    const estado = ['abierta', 'vendida', 'cancelada'].includes(url.searchParams.get('estado')) ? url.searchParams.get('estado') : 'abierta';
+    const { results } = await db.prepare(`SELECT q.id, q.fecha, q.cliente_nombre, q.total, q.vigencia, q.estado, q.venta_id, u.nombre AS usuario,
+        q.vigencia < date('now') AS vencida FROM cotizaciones q JOIN usuarios u ON u.id = q.usuario_id WHERE q.estado = ? ORDER BY q.id DESC LIMIT 200`).bind(estado).all();
+    return json(results.map((q) => ({ ...q, folio: `C-${String(q.id).padStart(5, '0')}` })));
+  }
+  const id = Number(partes[1]);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, 'Cotización no encontrada');
+  if (!partes[2] && metodo === 'GET') return json(await leerCotizacion(env, id));
+  if (partes[2] === 'cancelar' && metodo === 'POST') {
+    const r = await db.prepare("UPDATE cotizaciones SET estado = 'cancelada' WHERE id = ? AND estado = 'abierta'").bind(id).run();
+    if (!r.meta.changes) throw new HttpError(409, 'Solo se cancelan cotizaciones abiertas');
+    return json({ ok: true });
+  }
+  throw new HttpError(404, 'Ruta no encontrada');
+}
+
+async function leerCotizacion(env, id) {
+  const q = await env.DB.prepare(`SELECT q.*, u.nombre AS usuario, c.telefono AS cliente_telefono FROM cotizaciones q JOIN usuarios u ON u.id = q.usuario_id
+    LEFT JOIN clientes c ON c.id = q.cliente_id WHERE q.id = ?`).bind(id).first();
+  if (!q) throw new HttpError(404, 'Cotización no encontrada');
+  return { ...q, datos: JSON.parse(q.datos), folio: `C-${String(q.id).padStart(5, '0')}` };
 }

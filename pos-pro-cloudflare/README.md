@@ -13,13 +13,16 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 - Descuentos por renglón o generales, con límite por rol. Si se pasa del límite pide autorización de gerente con PIN. El cambio de precio también la pide.
 - Pago mixto: efectivo con billetes sugeridos y cambio, tarjeta, transferencia, vales, crédito de la tienda (fiado) y puntos.
 - Clientes con puntos de lealtad y límite de crédito.
+- **Billetes y monedas:** en el cobro se toca cada billete que entrega el cliente (con los colores de los billetes mexicanos) y el POS muestra el cambio desglosado (p. ej. 1 × $200 · 1 × $100 · 1 × $2).
+- **Cotizaciones** con folio, vigencia e impresión. Se cargan después para cobrarlas y quedan marcadas como vendidas.
+- **Pantalla para el cliente** en un segundo monitor, con productos, total, ahorro, lo recibido y el cambio.
 - Ventas en espera (F6/F7). Ticket térmico de 58/80 mm, envío por WhatsApp y ticket público en `/t/:uid`.
 - Atajos de teclado tipo caja de supermercado: F1–F12, flechas, +/−, Supr.
 - **Sin internet:** la app abre igual (service worker) y las ventas se guardan en el equipo. Se envían solas al volver la conexión; el `uid` evita duplicados.
 
 **Caja y cortes**
-- Varias cajas por tienda, con apertura y fondo inicial.
-- Entradas y salidas de efectivo.
+- Varias cajas por tienda, con apertura y fondo inicial. El fondo se puede contar por billetes y monedas con botones + y −.
+- Entradas y salidas de efectivo (retiros o sangrías), también con conteo por denominación.
 - Corte X (parcial) y corte Z con arqueo por denominación, sobrante o faltante, e historial.
 
 **Ventas:** historial con filtros, detalle, reimpresión, cancelación con motivo y devoluciones parciales. Ambas regresan el inventario y ajustan crédito y puntos.
@@ -33,9 +36,18 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 
 **Reportes:** ventas, utilidad y margen, ticket promedio y variación contra el periodo anterior. También por día, hora, método de pago, categoría y cajero, más top de productos y clientes, cartera de crédito y exportación CSV.
 
+**Telegram (bot)**
+- El administrador conecta su bot de @BotFather en el menú Telegram y cada usuario vincula su chat con un código de un solo uso.
+- Alertas al momento: ventas grandes, cancelaciones y devoluciones, cortes con sobrante o faltante y su arqueo, retiros de efectivo, productos que llegan al mínimo, entradas de administradores y bloqueos por intentos fallidos.
+- Consultas: `/hoy`, `/ayer`, `/semana`, `/mes`, `/cajas`, `/ultimas`, `/ticket`, `/precio`, `/stock`, `/top`, `/deudores` y `/faker`. Cada usuario solo ve lo que su rol permite.
+- Resumen del día a la hora configurada (cron cada hora).
+
+**Generador de datos de prueba (faker):** clientes, productos (con EAN-13 válido), ventas, empleados, proveedores, direcciones, usuarios y tarjetas de prueba (marcadores inválidos). Se descargan en CSV, JSON o SQL desde la web o desde Telegram; los productos, clientes y proveedores también se pueden cargar a la tienda para practicar.
+
 **Administración**
 - Usuarios con roles (admin, gerente, cajero), contraseña y PIN rápido.
 - Configuración de tienda y ticket, bitácora de auditoría y respaldo completo en JSON.
+- Tamaño de pantalla por equipo (compacto, normal, grande o extra grande) en «Mi cuenta».
 
 ## Seguridad
 - Contraseñas y PIN con PBKDF2-SHA256 (100,000 iteraciones). Sesión firmada con HMAC en una cookie `HttpOnly; Secure; SameSite=Strict`.

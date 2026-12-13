@@ -219,8 +219,16 @@ export const CONFIG_DEFAULT = {
   bascula_modo: 'peso',
   cajas: 'Caja 1,Caja 2,Caja 3',
   denominaciones: '1000,500,200,100,50,20,10,5,2,1,0.5',
+  tg_venta_minima: '2000',
+  tg_resumen_diario: '1',
+  tg_hora_resumen: '22',
+  tg_alerta_venta: '1',
+  tg_alerta_cancelacion: '1',
+  tg_alerta_caja: '1',
+  tg_alerta_stock: '1',
+  tg_alerta_seguridad: '1',
 };
-export const CONFIG_PRIVADA = new Set(['secreto_sesion']);
+export const CONFIG_PRIVADA = new Set(['secreto_sesion', 'telegram_token', 'telegram_secreto', 'tg_ultimo_resumen']);
 
 export async function leerConfig(env) {
   const { results } = await env.DB.prepare('SELECT clave, valor FROM config').all();
