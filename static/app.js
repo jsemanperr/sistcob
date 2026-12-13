@@ -1432,6 +1432,15 @@ async function pos() {
     const code = search.value.trim().toLowerCase();
     if (!code) return;
     const exact = posState.products.find((p) => String(p.codigo_barras).toLowerCase() === code);
+    const bascula = exact ? null : leerEtiquetaBascula(code);
+    if (bascula) {
+      add(bascula.product.id, null, bascula.cantidad);
+      toast(`⚖ ${bascula.product.nombre}: ${formatQty(bascula.cantidad, bascula.product.unidad_medida)}`);
+      search.value = '';
+      posState.query = '';
+      renderPosProducts();
+      return;
+    }
     const visible = filteredPosProducts();
     const target = exact || (visible.length === 1 ? visible[0] : null);
     if (target) {
@@ -1476,7 +1485,8 @@ function filteredPosProducts() {
 
 function productCard(p, index = 0) {
   const stock = Number(p.stock_actual);
-  const inCart = state.cart.find((i) => i.id === p.id)?.qty || 0;
+  const lineaCarrito = state.cart.find((i) => i.id === p.id);
+  const inCart = lineaCarrito ? (unidadGranel(p.unidad_medida) ? formatQty(lineaCarrito.qty, p.unidad_medida) : lineaCarrito.qty) : 0;
   const low = stock > 0 && stock <= Number(p.stock_minimo || 0);
   return `<button type="button" class="product-card ${stock <= 0 ? 'is-out' : ''}" data-pid="${p.id}" style="--i:${Math.min(index, 16)}" ${stock <= 0 ? 'disabled' : ''} aria-label="Agregar ${escapeHtml(p.nombre)}, ${money(p.precio_venta)}">
     <span class="pc-image"><img src="${productImage(p)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='${POS_FALLBACK_IMAGE}'">
@@ -1484,8 +1494,8 @@ function productCard(p, index = 0) {
     </span>
     <span class="pc-body">
       <b>${escapeHtml(p.nombre)}</b>
-      <span class="pc-meta"><span class="stock-pill ${stock <= 0 ? 'out' : low ? 'low' : ''}">${stock <= 0 ? 'Agotado' : `${Number(stock).toLocaleString('es-MX')} en stock`}</span>${p.en_oferta ? '<span class="offer-pill">OFERTA</span>' : ''}</span>
-      <span class="price">${p.en_oferta ? `<s class="muted">${money(p.precio_venta)}</s> ${money(p.precio_actual)}` : money(p.precio_venta)}</span>
+      <span class="pc-meta"><span class="stock-pill ${stock <= 0 ? 'out' : low ? 'low' : ''}">${stock <= 0 ? 'Agotado' : `${formatQty(stock, p.unidad_medida)} en stock`}</span>${unidadGranel(p.unidad_medida) ? '<span class="offer-pill granel-pill">GRANEL</span>' : ''}${p.en_oferta ? '<span class="offer-pill">OFERTA</span>' : ''}</span>
+      <span class="price">${p.en_oferta ? `<s class="muted">${money(p.precio_venta)}</s> ${money(p.precio_actual)}` : money(p.precio_venta)}${unidadGranel(p.unidad_medida) ? `<small>/${unidadGranel(p.unidad_medida)}</small>` : ''}</span>
     </span>
   </button>`;
 }
@@ -1504,28 +1514,162 @@ function filterProducts() {
   renderPosProducts();
 }
 
-function add(id, sourceCard) {
+/* ---- Granel (kg / litro) y cantidades escritas ---- */
+const UNIDADES_GRANEL = { kg: 'kg', kilogramo: 'kg', kilo: 'kg', litro: 'L', l: 'L', lt: 'L', gramo: 'g', g: 'g', ml: 'ml' };
+
+function unidadGranel(unidad) {
+  return UNIDADES_GRANEL[String(unidad || '').trim().toLowerCase()] || null;
+}
+
+function round3(value) {
+  return Math.round(Number(value) * 1000) / 1000;
+}
+
+function formatQty(qty, unidad) {
+  const abrev = unidadGranel(unidad);
+  const n = Number(qty);
+  if (!abrev) return n.toLocaleString('es-MX', { maximumFractionDigits: 3 });
+  return `${n.toLocaleString('es-MX', { minimumFractionDigits: abrev === 'kg' || abrev === 'L' ? 3 : 0, maximumFractionDigits: 3 })} ${abrev}`;
+}
+
+function cartPieces() {
+  return state.cart.reduce((sum, i) => sum + (unidadGranel(i.unidad) ? 1 : Number(i.qty)), 0);
+}
+
+/* Etiquetas de báscula EAN-13 que empiezan con 2: 2 + PLU(5) + peso en gramos(5) + verificador. */
+function leerEtiquetaBascula(code) {
+  const limpio = String(code || '').trim();
+  if (!/^2\d{12}$/.test(limpio)) return null;
+  const plu = limpio.slice(1, 6);
+  const gramos = Number(limpio.slice(6, 11));
+  if (!gramos) return null;
+  const sinCeros = String(Number(plu));
+  const product = posState.products.find((p) => {
+    const c = String(p.codigo_barras || '').trim();
+    return c === plu || c === sinCeros || c === `2${plu}` || (c.length === 13 && c.startsWith(`2${plu}`) && /^0+$/.test(c.slice(6, 11)));
+  });
+  return product ? { product, cantidad: round3(gramos / 1000) } : null;
+}
+
+function pedirCantidad(product, { actual = null, sourceCard = null } = {}) {
+  const abrev = unidadGranel(product.unidad_medida);
+  const precio = Number(product.precio_actual ?? product.precio_venta);
+  const stock = Number(product.stock_actual);
+  const enCarrito = state.cart.find((i) => i.id === product.id);
+  const disponible = round3(stock - (enCarrito && actual == null ? enCarrito.qty : 0));
+  const rapidos = abrev === 'kg' || abrev === 'L' ? [0.25, 0.5, 0.75, 1, 1.5, 2] : abrev ? [100, 250, 500, 1000] : [2, 3, 6, 12, 24];
+  const modal = document.createElement('div');
+  modal.className = 'modal qty-modal';
+  modal.innerHTML = `
+    <div class="modal-card qty-card" role="dialog" aria-modal="true" aria-labelledby="qty-title">
+      <h2 id="qty-title">${escapeHtml(product.nombre)}</h2>
+      <p class="muted">${money(precio)} por ${abrev || 'pieza'} · disponible ${formatQty(disponible, product.unidad_medida)}</p>
+      ${abrev ? `<div class="chip-row qty-modo" role="tablist">
+        <button type="button" class="chip active" data-modo="peso">Por ${abrev === 'L' || abrev === 'ml' ? 'cantidad' : 'peso'}</button>
+        <button type="button" class="chip" data-modo="pesos">Por $ (ej. $50)</button>
+      </div>` : ''}
+      <label class="qty-input"><span data-qty-label>${abrev ? `Cantidad en ${abrev}` : 'Cantidad'}</span>
+        <input id="qty-value" type="number" inputmode="decimal" min="0" step="${abrev ? '0.001' : '1'}" value="${actual ?? ''}" placeholder="${abrev ? '0.000' : '1'}" autocomplete="off">
+      </label>
+      <div class="chip-row qty-rapidos">${rapidos.map((r) => `<button type="button" class="chip" data-rapido="${r}">${abrev ? formatQty(r, product.unidad_medida) : `×${r}`}</button>`).join('')}</div>
+      <p class="qty-preview" aria-live="polite"></p>
+      <div class="modal-actions">
+        <button type="button" class="secondary" data-cancel>Cancelar</button>
+        <button type="button" data-ok>${actual == null ? 'Agregar' : 'Cambiar'}</button>
+      </div>
+    </div>`;
+  document.body.append(modal);
+  const input = modal.querySelector('#qty-value');
+  let modo = 'peso';
+  const cantidadDe = () => {
+    const v = Number(String(input.value).replace(',', '.'));
+    if (!(v > 0)) return 0;
+    if (modo === 'pesos') return round3(v / precio);
+    return abrev ? round3(v) : Math.round(v);
+  };
+  const preview = () => {
+    const q = cantidadDe();
+    const p = modal.querySelector('.qty-preview');
+    if (!q) { p.textContent = ''; return; }
+    p.innerHTML = `${formatQty(q, product.unidad_medida)} = <b>${money(round2(q * precio))}</b>${q > disponible ? ' <span class="danger">· más de lo que hay</span>' : ''}`;
+  };
+  const cerrar = () => modal.remove();
+  const confirmar = () => {
+    const q = cantidadDe();
+    if (!q) { toast('Escribe una cantidad'); input.focus(); return; }
+    if (q > disponible + 1e-9) { toast(`Solo hay ${formatQty(disponible, product.unidad_medida)} de ${product.nombre}`); input.focus(); return; }
+    cerrar();
+    if (actual == null) add(product.id, sourceCard, q);
+    else setLineQty(product.id, q);
+  };
+  modal.addEventListener('click', (event) => {
+    if (event.target === modal || event.target.closest('[data-cancel]')) return cerrar();
+    if (event.target.closest('[data-ok]')) return confirmar();
+    const rapido = event.target.closest('[data-rapido]');
+    if (rapido) {
+      modo = 'peso';
+      modal.querySelectorAll('[data-modo]').forEach((b) => b.classList.toggle('active', b.dataset.modo === 'peso'));
+      input.value = abrev === 'g' || abrev === 'ml' ? rapido.dataset.rapido : rapido.dataset.rapido;
+      preview();
+      return confirmar();
+    }
+    const m = event.target.closest('[data-modo]');
+    if (m) {
+      modo = m.dataset.modo;
+      modal.querySelectorAll('[data-modo]').forEach((b) => b.classList.toggle('active', b === m));
+      modal.querySelector('[data-qty-label]').textContent = modo === 'pesos' ? 'Cuánto dinero ($)' : `Cantidad en ${abrev}`;
+      input.step = modo === 'pesos' ? '0.5' : '0.001';
+      input.value = '';
+      input.focus();
+      preview();
+    }
+  });
+  input.addEventListener('input', preview);
+  modal.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); confirmar(); }
+    if (event.key === 'Escape') { event.preventDefault(); cerrar(); }
+  });
+  preview();
+  setTimeout(() => input.focus(), 30);
+}
+
+function setLineQty(id, qty) {
+  const line = state.cart.find((i) => i.id === id);
+  if (!line) return;
+  line.qty = unidadGranel(line.unidad) ? round3(qty) : Math.round(qty);
+  if (line.qty <= 0) state.cart = state.cart.filter((i) => i !== line);
+  posState.lastAdded = id;
+  refreshCardBadge(id);
+  renderPosCart();
+}
+
+function add(id, sourceCard, cantidad) {
   const product = posState.products.find((p) => p.id === id);
   if (!product) {
     toast('Producto no disponible');
     return;
   }
+  if (cantidad === undefined && unidadGranel(product.unidad_medida)) {
+    pedirCantidad(product, { sourceCard });
+    return;
+  }
+  const paso = cantidad === undefined ? 1 : Number(cantidad);
   const stock = Number(product.stock_actual);
   const line = state.cart.find((i) => i.id === id);
-  if ((line?.qty || 0) + 1 > stock) {
-    toast(`Solo hay ${stock} en stock de ${product.nombre}`);
+  if (round3((line?.qty || 0) + paso) > stock) {
+    toast(`Solo hay ${formatQty(stock, product.unidad_medida)} en stock de ${product.nombre}`);
     sourceCard?.classList.add('shake');
     setTimeout(() => sourceCard?.classList.remove('shake'), 400);
     return;
   }
-  if (line) line.qty += 1;
-  else state.cart.push({ id, qty: 1, name: product.nombre, price: Number(product.precio_actual ?? product.precio_venta), image: product.imagen || product.imagen_url, stock });
+  if (line) line.qty = round3(line.qty + paso);
+  else state.cart.push({ id, qty: round3(paso), name: product.nombre, price: Number(product.precio_actual ?? product.precio_venta), image: product.imagen || product.imagen_url, stock, unidad: product.unidad_medida });
   posState.lastAdded = id;
   const card = sourceCard || document.querySelector(`[data-pid="${id}"]`);
   if (card && !reduceMotion) {
     const plus = document.createElement('span');
     plus.className = 'plus-one';
-    plus.textContent = '+1';
+    plus.textContent = unidadGranel(product.unidad_medida) ? `+${formatQty(paso, product.unidad_medida)}` : `+${paso}`;
     card.append(plus);
     setTimeout(() => plus.remove(), 700);
   }
@@ -1536,7 +1680,8 @@ function add(id, sourceCard) {
 function refreshCardBadge(id) {
   const card = document.querySelector(`[data-pid="${id}"] .pc-image`);
   if (!card) return;
-  const qty = state.cart.find((i) => i.id === id)?.qty || 0;
+  const line = state.cart.find((i) => i.id === id);
+  const qty = line ? (unidadGranel(line.unidad) ? formatQty(line.qty, line.unidad) : line.qty) : 0;
   let badge = card.querySelector('.pc-qty');
   if (!qty) { badge?.remove(); return; }
   if (!badge) {
@@ -1568,13 +1713,13 @@ function cartLines() {
       <img src="${escapeHtml(i.image || POS_FALLBACK_IMAGE)}" alt="" onerror="this.onerror=null;this.src='${POS_FALLBACK_IMAGE}'">
       <div class="cl-info">
         <b>${escapeHtml(i.name)}</b>
-        <small>${money(i.price)} c/u</small>
+        <small>${money(i.price)} ${unidadGranel(i.unidad) ? `/${unidadGranel(i.unidad)}` : 'c/u'}</small>
       </div>
       <b class="cl-total">${money(i.qty * i.price)}</b>
       <div class="qty-stepper" role="group" aria-label="Cantidad de ${escapeHtml(i.name)}">
-        <button type="button" data-dec="${n}" aria-label="Quitar uno">${i.qty === 1 ? '🗑' : '−'}</button>
-        <span>${i.qty}</span>
-        <button type="button" data-inc="${n}" aria-label="Agregar uno">+</button>
+        <button type="button" data-dec="${n}" aria-label="${unidadGranel(i.unidad) ? 'Quitar' : 'Quitar uno'}">${i.qty === 1 || unidadGranel(i.unidad) ? '🗑' : '−'}</button>
+        <button type="button" class="qty-edit" data-edit="${n}" aria-label="Escribir cantidad de ${escapeHtml(i.name)}" title="Toca para escribir la cantidad">${unidadGranel(i.unidad) ? formatQty(i.qty, i.unidad) : i.qty}</button>
+        <button type="button" data-inc="${n}" aria-label="${unidadGranel(i.unidad) ? 'Cambiar peso' : 'Agregar uno'}">${unidadGranel(i.unidad) ? '⚖' : '+'}</button>
       </div>
     </div>
   `).join('');
@@ -1583,7 +1728,7 @@ function cartLines() {
 function renderPosCart() {
   const cart = $('#pos-cart');
   if (!cart) return;
-  const items = state.cart.reduce((sum, i) => sum + i.qty, 0);
+  const items = cartPieces();
   cart.innerHTML = `
     <div class="cart-head">
       <div><h2>Venta actual</h2><small class="muted">${items ? `${items} artículo${items === 1 ? '' : 's'}` : 'Sin productos'}</small></div>
@@ -1626,11 +1771,17 @@ function closeCartSheet() {
 function onCartClick(event) {
   const inc = event.target.closest('[data-inc]');
   const dec = event.target.closest('[data-dec]');
-  if (inc) {
+  const edit = event.target.closest('[data-edit]');
+  if (edit || (inc && unidadGranel(state.cart[Number(inc.dataset.inc)]?.unidad))) {
+    const item = state.cart[Number((edit || inc).dataset.edit ?? inc.dataset.inc)];
+    const product = item && posState.products.find((p) => p.id === item.id);
+    if (product) pedirCantidad(product, { actual: item.qty });
+  } else if (inc) {
     const item = state.cart[Number(inc.dataset.inc)];
     if (item) add(item.id);
   } else if (dec) {
-    removeItem(Number(dec.dataset.dec), 1);
+    const item = state.cart[Number(dec.dataset.dec)];
+    removeItem(Number(dec.dataset.dec), item && unidadGranel(item.unidad) ? Infinity : 1);
   } else if (event.target.closest('[data-clear]')) {
     if (confirm('¿Vaciar la venta actual?')) {
       const ids = state.cart.map((i) => i.id);
@@ -1703,7 +1854,7 @@ function mostrarHolds() {
     <div class="holds-list">${holds.map((h, n) => `
       <div class="hold-row">
         <div>
-          <b>${h.items.reduce((s, i) => s + i.qty, 0)} art. · ${money(h.items.reduce((s, i) => s + i.qty * i.price, 0))}</b>
+          <b>${h.items.reduce((s, i) => s + (unidadGranel(i.unidad) ? 1 : Number(i.qty)), 0)} art. · ${money(h.items.reduce((s, i) => s + i.qty * i.price, 0))}</b>
           <small class="muted">${new Date(h.fecha).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })} · ${escapeHtml(h.items.slice(0, 3).map((i) => i.name).join(', '))}${h.items.length > 3 ? '…' : ''}</small>
         </div>
         <div class="hold-actions">
@@ -1772,6 +1923,12 @@ async function scan() {
       { fps: 10, qrbox: 250 },
       async (code) => {
         await close();
+        const bascula = posState.products.some((p) => p.codigo_barras === code) ? null : leerEtiquetaBascula(code);
+        if (bascula) {
+          add(bascula.product.id, null, bascula.cantidad);
+          toast(`⚖ ${bascula.product.nombre}: ${formatQty(bascula.cantidad, bascula.product.unidad_medida)}`);
+          return;
+        }
         const product = posState.products.find((p) => p.codigo_barras === code)
           || (await api('/api/productos?q=' + encodeURIComponent(code)))[0];
         if (product) {
@@ -2082,6 +2239,19 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+async function compartirTicket(folio) {
+  const enlace = `${location.origin}/verificar/${encodeURIComponent(folio)}`;
+  const nombre = state.config?.tienda?.nombre || state.config?.nombre || document.title.split('·')[0].trim() || 'la tienda';
+  const texto = `Gracias por tu compra en ${nombre} 🛒\nTicket ${folio}\nConsúltalo aquí: ${enlace}`;
+  const telefono = (prompt('WhatsApp del cliente (10 dígitos). Déjalo vacío para elegir el contacto en WhatsApp:', '') || '').replace(/\D/g, '');
+  if (telefono && telefono.length < 10) {
+    toast('El número debe tener 10 dígitos');
+    return;
+  }
+  const destino = telefono ? (telefono.length === 10 ? `52${telefono}` : telefono) : '';
+  window.open(`https://wa.me/${destino}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+}
+
 async function verTicket(ventaId, folio) {
   try {
     const response = await api(`/api/ventas/${ventaId}/ticket`);
@@ -2100,6 +2270,7 @@ async function verTicket(ventaId, folio) {
         <iframe class="ticket-frame" title="Ticket virtual"></iframe>
         <div class="modal-actions ticket-actions">
           <button class="secondary" onclick="imprimirTicket()">Imprimir / Guardar PDF</button>
+          <button class="secondary whatsapp-btn" onclick="compartirTicket('${folio}')">💬 WhatsApp</button>
           <button onclick="descargarTicket(${ventaId}, '${folio}')">Descargar PDF</button>
         </div>
       </div>
