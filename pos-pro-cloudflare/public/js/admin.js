@@ -35,6 +35,7 @@ registrarRuta('usuarios', {
           { titulo: 'Usuario', valor: (u) => `<code>${esc(u.usuario)}</code>` },
           { titulo: 'Rol', valor: (u) => `<span class="badge ${ROLES[u.rol]?.clase || ''}">${esc(ROLES[u.rol]?.texto || u.rol)}</span>` },
           { titulo: 'PIN rápido', valor: (u) => (u.tiene_pin ? '<span class="badge verde">Sí</span>' : '<span class="muted">No</span>') },
+          { titulo: '2 pasos', valor: (u) => (u.tiene_2fa ? '<span class="badge verde">🔐 Activa</span>' : (u.rol === 'cajero' ? '<span class="muted">No</span>' : '<span class="badge ambar">Recomendada</span>')) },
           { titulo: 'Estado', valor: (u) => (u.activo ? '<span class="badge verde">Activo</span>' : '<span class="badge">Inactivo</span>') },
           { titulo: 'Alta', valor: (u) => esc(fecha(u.creado, { hora: false })) },
           { titulo: '', clase: 'num', valor: (u) => `<button type="button" class="btn sm" data-ed="${u.id}">Editar</button>` },
@@ -74,6 +75,7 @@ registrarRuta('usuarios', {
           { nombre: 'password', etiqueta: 'Nueva contraseña', tipo: 'password', placeholder: 'Déjala vacía para no cambiarla', ayuda: 'Al cambiarla se cierran sus sesiones abiertas.' },
           { nombre: 'pin', etiqueta: 'Nuevo PIN', tipo: 'password', placeholder: u.tiene_pin ? 'Vacío = conservar el actual' : '4 a 8 dígitos' },
           ...(u.tiene_pin ? [{ nombre: 'quitar_pin', etiqueta: 'Quitar el PIN (solo podrá entrar con contraseña)', tipo: 'checkbox', valor: false, ancho: 'completo' }] : []),
+          ...(u.tiene_2fa ? [{ nombre: 'quitar_2fa', etiqueta: 'Quitar la verificación en dos pasos (si perdió su celular)', tipo: 'checkbox', valor: false, ancho: 'completo' }] : []),
         ],
         enviar: async (d) => {
           if (d.password && d.password.length < 8) throw new Error('La contraseña debe tener al menos 8 caracteres');
@@ -88,6 +90,7 @@ registrarRuta('usuarios', {
           if (d.password) body.password = d.password;
           if (d.pin) body.pin = d.pin;
           if (d.quitar_pin) body.quitar_pin = true;
+          if (d.quitar_2fa) body.quitar_2fa = true;
           await api(`/usuarios/${u.id}`, { method: 'PUT', body });
           toast('Usuario actualizado');
           return true;

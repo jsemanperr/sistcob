@@ -86,12 +86,90 @@ function pantallaLogin(tienda) {
     e.preventDefault();
     const f = e.target;
     try {
-      const r = await api('/auth/login', { method: 'POST', body: { usuario: f.usuario.value, password: f.password.value } });
+      const r = await conCodigo2fa((codigo) => api('/auth/login', { method: 'POST', body: { usuario: f.usuario.value, password: f.password.value, codigo } }));
+      if (!r) return;
       recordarUsuario(r.usuario);
       arrancar();
     } catch (err) { error(err); f.password.select(); }
   });
   setTimeout(() => (recientes.length ? null : $('#f-login input')?.focus()), 50);
+}
+
+/** Si el servidor pide verificación en dos pasos, solicita el código y reintenta. */
+async function conCodigo2fa(fn) {
+  try {
+    return await fn(undefined);
+  } catch (e) {
+    if (!(e instanceof ErrorApi) || !e.data.requiere_2fa) throw e;
+    for (let intento = 0; intento < 3; intento++) {
+      const d = await formulario({
+        titulo: '🔐 Verificación en dos pasos', textoOk: 'Verificar', ancho: 380,
+        campos: [{ nombre: 'codigo', etiqueta: 'Código de 6 dígitos de tu app de autenticación', tipo: 'text', requerido: true, autofocus: true, ancho: 'completo', placeholder: '123456' }],
+      });
+      if (!d) return null;
+      try { return await fn(d.codigo.replace(/\D/gu, '')); } catch (e2) {
+        if (!(e2 instanceof ErrorApi) || !e2.data.requiere_2fa) throw e2;
+        toast(e2.message, 'error');
+      }
+    }
+    return null;
+  }
+}
+
+async function miCuenta() {
+  const yo = await api('/auth/yo');
+  const op = await modal({
+    titulo: '👤 Mi cuenta', ancho: 460,
+    cuerpo: `<p><b>${esc(yo.usuario.nombre)}</b> · ${esc(yo.usuario.usuario)} · ${esc(yo.usuario.rol)}</p>
+      <p>Verificación en dos pasos: ${yo.usuario.tiene_2fa ? '<span class="badge verde">🔐 Activa</span>' : '<span class="badge ambar">Desactivada</span>'}</p>
+      <div class="menu-botones">
+        <button type="button" class="btn lg" data-v="clave">🔑 Cambiar mi contraseña</button>
+        <button type="button" class="btn lg" data-v="2fa">${yo.usuario.tiene_2fa ? '🔓 Desactivar verificación en dos pasos' : '🔐 Activar verificación en dos pasos'}</button>
+        <button type="button" class="btn lg" data-v="cerrar">🚪 Cerrar sesión en todos los demás equipos</button>
+      </div>`,
+    alAbrir: (raiz, cerrar) => $$('[data-v]', raiz).forEach((b) => b.addEventListener('click', () => cerrar(b.dataset.v))),
+  });
+  if (op === 'clave') {
+    await formulario({
+      titulo: '🔑 Cambiar mi contraseña', textoOk: 'Cambiar', ancho: 420,
+      campos: [
+        { nombre: 'actual', etiqueta: 'Contraseña actual', tipo: 'password', requerido: true, autofocus: true, ancho: 'completo' },
+        { nombre: 'nueva', etiqueta: 'Nueva contraseña (mín. 8)', tipo: 'password', requerido: true, ancho: 'completo' },
+      ],
+      enviar: async (d) => { await api('/auth/cambiar-password', { method: 'POST', body: d }); toast('Contraseña actualizada; se cerró la sesión en otros equipos'); },
+    });
+  } else if (op === '2fa' && !yo.usuario.tiene_2fa) {
+    const ini = await formulario({
+      titulo: '🔐 Activar verificación en dos pasos', textoOk: 'Continuar', ancho: 420,
+      campos: [{ nombre: 'password', etiqueta: 'Confirma tu contraseña', tipo: 'password', requerido: true, autofocus: true, ancho: 'completo' }],
+      enviar: (d) => api('/auth/2fa/iniciar', { method: 'POST', body: d }),
+    });
+    if (!ini?.secreto) return;
+    const grupos = ini.secreto.match(/.{1,4}/gu).join(' ');
+    await formulario({
+      titulo: '🔐 Agrega la clave a tu app', textoOk: 'Activar', ancho: 500,
+      campos: [{ nombre: 'codigo', etiqueta: 'Código de 6 dígitos que muestra la app', requerido: true, ancho: 'completo', placeholder: '123456' }],
+      extra: `<div class="aviso-2fa">
+        <p>1. Abre <b>Google Authenticator</b>, <b>Microsoft Authenticator</b> o <b>Authy</b> en tu celular.</p>
+        <p>2. Elige «Agregar cuenta» → «Ingresar clave de configuración» y escribe:</p>
+        <p class="clave-2fa"><code>${esc(grupos)}</code></p>
+        <p class="muted">Cuenta: ${esc(yo.usuario.usuario)} · Tipo: basada en tiempo. Si abres esto en el celular: <a href="${esc(ini.uri)}">abrir en la app</a>.</p>
+        <p>3. Escribe arriba el código de 6 dígitos que te muestra para confirmar.</p></div>`,
+      enviar: async (d) => { await api('/auth/2fa/activar', { method: 'POST', body: { codigo: d.codigo.replace(/\D/gu, '') } }); toast('Verificación en dos pasos activada 🔐'); },
+    });
+  } else if (op === '2fa') {
+    await formulario({
+      titulo: '🔓 Desactivar verificación en dos pasos', textoOk: 'Desactivar', ancho: 420,
+      campos: [
+        { nombre: 'password', etiqueta: 'Tu contraseña', tipo: 'password', requerido: true, autofocus: true, ancho: 'completo' },
+        { nombre: 'codigo', etiqueta: 'Código actual de tu app', requerido: true, ancho: 'completo' },
+      ],
+      enviar: async (d) => { await api('/auth/2fa/desactivar', { method: 'POST', body: d }); toast('Verificación en dos pasos desactivada', 'aviso'); },
+    });
+  } else if (op === 'cerrar') {
+    await api('/auth/cerrar-todas', { method: 'POST' });
+    toast('Listo: se cerró tu sesión en todos los demás equipos');
+  }
 }
 
 function loginPin(u) {
@@ -103,13 +181,17 @@ function loginPin(u) {
       <div class="teclado-pin">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, '✓'].map((k) => `<button type="button" data-k="${k}">${k}</button>`).join('')}</div>`,
     alAbrir: (raizM, cerrar) => {
       pintar(raizM);
+      let enviando = false;
       const enviar = async () => {
+        if (enviando) return;
+        enviando = true;
         try {
-          const r = await api('/auth/pin', { method: 'POST', body: { usuario: u.usuario, pin } });
+          const r = await conCodigo2fa((codigo) => api('/auth/pin', { method: 'POST', body: { usuario: u.usuario, pin, codigo } }));
+          if (!r) { pin = ''; pintar(raizM); return; }
           recordarUsuario(r.usuario);
           cerrar(true);
           arrancar();
-        } catch (e) { error(e); pin = ''; pintar(raizM); }
+        } catch (e) { error(e); pin = ''; pintar(raizM); } finally { enviando = false; }
       };
       const tecla = (k) => {
         if (k === '⌫') pin = pin.slice(0, -1);
@@ -120,6 +202,7 @@ function loginPin(u) {
       $$('.teclado-pin button', raizM).forEach((b) => b.addEventListener('click', () => tecla(b.dataset.k)));
       const tec = (e) => {
         if (!document.body.contains(raizM)) return document.removeEventListener('keydown', tec);
+        if (enviando || e.target.closest?.('input, textarea, select')) return; // p. ej. el código de 2 pasos
         if (/^\d$/u.test(e.key)) tecla(e.key);
         else if (e.key === 'Backspace') tecla('⌫');
         else if (e.key === 'Enter') tecla('✓');
@@ -154,19 +237,12 @@ function pintarLayout() {
       <nav class="nav">${Object.entries(grupos).map(([g, rs]) => `<div class="grupo">${esc(g)}</div>${rs.map((r) =>
         `<a href="#/${r.nombre}" data-ruta="${r.nombre}" title="${esc(r.titulo)}"><span class="ico">${r.icono}</span><span>${esc(r.titulo)}</span></a>`).join('')}`).join('')}</nav>
       <div class="usuario-box"><span class="avatar">${esc(iniciales(u.nombre))}</span><div><b>${esc(u.nombre)}</b>${esc(u.rol)} ·
-        <button id="salir" type="button">Salir</button> · <button id="mi-clave" type="button">Mi contraseña</button> · <button id="compactar" type="button">Menú</button></div></div>
+        <button id="salir" type="button">Salir</button> · <button id="mi-clave" type="button">Mi cuenta</button> · <button id="compactar" type="button">Menú</button></div></div>
     </aside>
     <main class="principal"><div id="offline" class="barra-offline ${navigator.onLine ? 'oculto' : ''}">Sin internet: las ventas se guardan y se envían solas al volver la conexión</div><div id="vista"></div></main>
   </div>`;
   $('#salir').addEventListener('click', salir);
-  $('#mi-clave').addEventListener('click', () => formulario({
-    titulo: '🔑 Cambiar mi contraseña', textoOk: 'Cambiar', ancho: 420,
-    campos: [
-      { nombre: 'actual', etiqueta: 'Contraseña actual', tipo: 'password', requerido: true, autofocus: true, ancho: 'completo' },
-      { nombre: 'nueva', etiqueta: 'Nueva contraseña (mín. 8)', tipo: 'password', requerido: true, ancho: 'completo' },
-    ],
-    enviar: async (d) => { await api('/auth/cambiar-password', { method: 'POST', body: d }); toast('Contraseña actualizada'); },
-  }).catch(error));
+  $('#mi-clave').addEventListener('click', () => miCuenta().catch(error));
   $('#compactar').addEventListener('click', () => {
     const c = $('#app').classList.toggle('compacto');
     localStorage.setItem('pos_menu_compacto', c ? '1' : '0');

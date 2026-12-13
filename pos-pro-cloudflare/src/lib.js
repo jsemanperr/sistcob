@@ -21,6 +21,8 @@ export const CABECERAS_SEGURIDAD = {
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(self), serial=(self)',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+  'Cross-Origin-Resource-Policy': 'same-origin',
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
     "connect-src 'self'; font-src 'self' data:; manifest-src 'self'; worker-src 'self'; " +
@@ -244,3 +246,49 @@ export function rangoUtc(desde, hasta, cfg) {
   };
   return { desde: d, hasta: h, ini: aUtc(d, 0), fin: aUtc(h, 1) };
 }
+
+// ---- Verificación en dos pasos (TOTP, RFC 6238) ----
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+export function base32(bytes) {
+  let bits = 0; let valor = 0; let s = '';
+  for (const b of bytes) {
+    valor = (valor << 8) | b; bits += 8;
+    while (bits >= 5) { s += B32[(valor >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  if (bits > 0) s += B32[(valor << (5 - bits)) & 31];
+  return s;
+}
+function deBase32(s) {
+  const limpio = s.replace(/=+$/u, '').replace(/\s/gu, '').toUpperCase();
+  let bits = 0; let valor = 0; const out = [];
+  for (const c of limpio) {
+    const i = B32.indexOf(c);
+    if (i < 0) continue;
+    valor = (valor << 5) | i; bits += 5;
+    if (bits >= 8) { out.push((valor >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  return new Uint8Array(out);
+}
+async function codigoTotp(secreto, contador) {
+  const clave = await crypto.subtle.importKey('raw', deBase32(secreto), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const buf = new ArrayBuffer(8);
+  new DataView(buf).setBigUint64(0, BigInt(contador));
+  const h = new Uint8Array(await crypto.subtle.sign('HMAC', clave, buf));
+  const o = h[19] & 15;
+  const n = ((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3];
+  return String(n % 1_000_000).padStart(6, '0');
+}
+/** Devuelve el contador usado si el código es válido (±30 s) y no se ha usado antes; 0 si no. */
+export async function verificarTotp(secreto, codigo, ultimo = 0) {
+  const c = String(codigo || '').replace(/\D/gu, '');
+  if (!secreto || c.length !== 6) return 0;
+  const ahora = Math.floor(Date.now() / 30_000);
+  for (const d of [0, -1, 1]) {
+    const cont = ahora + d;
+    if (cont <= ultimo) continue;
+    if ((await codigoTotp(secreto, cont)) === c) return cont;
+  }
+  return 0;
+}
+export const nuevoSecretoTotp = () => base32(crypto.getRandomValues(new Uint8Array(20)));
+export const codigoTotpPrueba = codigoTotp;

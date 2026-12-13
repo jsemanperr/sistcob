@@ -2,7 +2,7 @@
 import {
   HttpError, json, leerJson, texto, numero, r2, r3, esGranel, exigir, puede, hashSecreto, verificarSecreto,
   crearToken, leerToken, cookieSesion, leerCookie, COOKIE, ipCliente, auditar, sqlAuditar, leerConfig,
-  CONFIG_DEFAULT, CONFIG_PRIVADA, rangoUtc, offsetHoras,
+  CONFIG_DEFAULT, CONFIG_PRIVADA, rangoUtc, offsetHoras, verificarTotp, nuevoSecretoTotp,
 } from './lib.js';
 import {
   cotizar, resumenCotizacion, crearVenta, supervisor, detalleVenta, cancelarVenta, devolucion,
@@ -16,7 +16,7 @@ const LOGIN_MAX = 5;
 const LOGIN_VENTANA = 15 * 60;
 
 function usuarioPublico(u) {
-  return { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol, activo: !!u.activo, tiene_pin: !!u.pin_hash, creado: u.creado };
+  return { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol, activo: !!u.activo, tiene_pin: !!u.pin_hash, tiene_2fa: !!u.totp_secreto, creado: u.creado };
 }
 
 export async function usuarioActual(env, request) {
@@ -68,6 +68,16 @@ async function iniciarSesion(env, request, modo) {
     await registrarFallo(env, [[claveU, LOGIN_MAX], [claveIp, LOGIN_MAX * 4]]);
     await auditar(env, u, 'login_fallido', `${usuario} (${modo})`, request);
     throw new HttpError(401, modo === 'pin' ? 'PIN incorrecto' : 'Usuario o contraseña incorrectos');
+  }
+  if (u.totp_secreto) {
+    if (!body.codigo) throw new HttpError(401, 'Escribe el código de 6 dígitos de tu app de autenticación', { requiere_2fa: true });
+    const cont = await verificarTotp(u.totp_secreto, body.codigo, u.totp_ultimo);
+    if (!cont) {
+      await registrarFallo(env, [[claveU, LOGIN_MAX], [claveIp, LOGIN_MAX * 4]]);
+      await auditar(env, u, 'login_fallido', `${usuario} (código 2FA)`, request);
+      throw new HttpError(401, 'Código de verificación incorrecto o ya usado', { requiere_2fa: true });
+    }
+    await env.DB.prepare('UPDATE usuarios SET totp_ultimo = ? WHERE id = ?').bind(cont, u.id).run();
   }
   await limpiarFallos(env, claveU);
   await auditar(env, u, 'login', modo, request);
@@ -228,6 +238,45 @@ export async function manejarApi(request, env, url) {
       .bind(await hashSecreto(b.nueva), yo.id).run();
     const u = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(yo.id).first();
     await auditar(env, yo, 'password_cambiado', null, request);
+    return json({ ok: true }, 200, { 'Set-Cookie': cookieSesion(request, await crearToken(env, u)) });
+  }
+  if (ruta === '/auth/2fa/iniciar' && metodo === 'POST') {
+    const b = await leerJson(request);
+    if (!(await verificarSecreto(String(b.password || ''), yo.pass_hash))) throw new HttpError(400, 'La contraseña no coincide');
+    if (yo.totp_secreto) throw new HttpError(409, 'Ya tienes activada la verificación en dos pasos');
+    const secreto = nuevoSecretoTotp();
+    await env.DB.prepare('UPDATE usuarios SET totp_pendiente = ? WHERE id = ?').bind(secreto, yo.id).run();
+    const cfg = await leerConfig(env);
+    const emisor = encodeURIComponent(cfg.tienda_nombre || 'POS');
+    return json({ secreto, uri: `otpauth://totp/${emisor}:${encodeURIComponent(yo.usuario)}?secret=${secreto}&issuer=${emisor}&algorithm=SHA1&digits=6&period=30` });
+  }
+  if (ruta === '/auth/2fa/activar' && metodo === 'POST') {
+    const b = await leerJson(request);
+    if (!yo.totp_pendiente) throw new HttpError(409, 'Primero genera la clave');
+    const cont = await verificarTotp(yo.totp_pendiente, b.codigo, 0);
+    if (!cont) throw new HttpError(400, 'El código no coincide; revisa la hora de tu celular y vuelve a intentar');
+    await env.DB.batch([
+      env.DB.prepare('UPDATE usuarios SET totp_secreto = totp_pendiente, totp_pendiente = NULL, totp_ultimo = ? WHERE id = ?').bind(cont, yo.id),
+      sqlAuditar(env, yo, '2fa_activado', null, request),
+    ]);
+    return json({ ok: true });
+  }
+  if (ruta === '/auth/2fa/desactivar' && metodo === 'POST') {
+    const b = await leerJson(request);
+    if (!(await verificarSecreto(String(b.password || ''), yo.pass_hash))) throw new HttpError(400, 'La contraseña no coincide');
+    if (!(await verificarTotp(yo.totp_secreto, b.codigo, yo.totp_ultimo))) throw new HttpError(400, 'Código de verificación incorrecto');
+    await env.DB.batch([
+      env.DB.prepare('UPDATE usuarios SET totp_secreto = NULL, totp_pendiente = NULL WHERE id = ?').bind(yo.id),
+      sqlAuditar(env, yo, '2fa_desactivado', null, request),
+    ]);
+    return json({ ok: true });
+  }
+  if (ruta === '/auth/cerrar-todas' && metodo === 'POST') {
+    await env.DB.batch([
+      env.DB.prepare('UPDATE usuarios SET version_token = version_token + 1 WHERE id = ?').bind(yo.id),
+      sqlAuditar(env, yo, 'sesiones_cerradas', 'Cerró sesión en todos los equipos', request),
+    ]);
+    const u = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(yo.id).first();
     return json({ ok: true }, 200, { 'Set-Cookie': cookieSesion(request, await crearToken(env, u)) });
   }
   if (ruta === '/auth/autorizar' && metodo === 'POST') {
@@ -637,17 +686,18 @@ export async function manejarApi(request, env, url) {
       if (b.password) { validarPassword(b.password); d.pass_hash = await hashSecreto(b.password); }
       if (b.pin) d.pin_hash = await hashSecreto(validarPin(b.pin));
       if (b.quitar_pin) d.pin_hash = null;
+      if (b.quitar_2fa) { d.totp_secreto = null; d.totp_pendiente = null; }
       if ((d.rol && d.rol !== 'admin') || d.activo === 0) {
         if (u.rol === 'admin') {
           const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM usuarios WHERE rol = 'admin' AND activo = 1 AND id != ?").bind(id).first();
           if (!n.n) throw new HttpError(409, 'Debe quedar al menos un administrador activo');
         }
       }
-      if (d.pass_hash || d.activo === 0 || d.rol) {
+      if (d.pass_hash || d.activo === 0 || d.rol || b.quitar_2fa) {
         await env.DB.prepare('UPDATE usuarios SET version_token = version_token + 1 WHERE id = ?').bind(id).run();
       }
       await actualizarFila(env, 'usuarios', id, d);
-      await auditar(env, yo, 'usuario_editado', `${u.usuario}: ${Object.keys(d).filter((k) => !k.includes('hash')).join(', ')}${d.pass_hash ? ' contraseña' : ''}${d.pin_hash ? ' PIN' : ''}`, request);
+      await auditar(env, yo, 'usuario_editado', `${u.usuario}: ${Object.keys(d).filter((k) => !k.includes('hash')).join(', ')}${d.pass_hash ? ' contraseña' : ''}${d.pin_hash ? ' PIN' : ''}${b.quitar_2fa ? ' quitó 2FA' : ''}`, request);
       return json({ ok: true });
     }
   }

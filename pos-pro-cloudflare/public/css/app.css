@@ -412,3 +412,8 @@ div.cantidad-grande { display: flex; align-items: center; justify-content: flex-
   .bo-total-entrada .btn.lg { flex: 1; }
   .barras-h .fila { grid-template-columns: minmax(80px, 110px) 1fr auto; }
 }
+
+/* Verificación en dos pasos */
+.aviso-2fa { margin-top: 12px; font-size: 14px; line-height: 1.45; }
+.aviso-2fa p { margin: 6px 0; }
+.clave-2fa code { display: block; font-size: 17px; letter-spacing: 1px; padding: 10px 12px; border-radius: 10px; background: var(--fondo-2, rgba(127,127,127,.12)); text-align: center; user-select: all; word-break: break-all; }

@@ -36,6 +36,7 @@ export default {
     try {
       if (url.pathname.startsWith('/api/')) return conCabeceras(await manejarApi(request, env, url));
       if (request.method !== 'GET' && request.method !== 'HEAD') return conCabeceras(new Response('Método no permitido', { status: 405 }));
+      if (url.pathname === '/robots.txt') return conCabeceras(new Response('User-agent: *\nDisallow: /\n', { headers: { 'Content-Type': 'text/plain' } }));
       return conCabeceras(servirArchivo(url.pathname === '/' ? '/index.html' : url.pathname, request));
     } catch (e) {
       if (e instanceof HttpError) return conCabeceras(json({ error: e.message, ...e.extra }, e.status));

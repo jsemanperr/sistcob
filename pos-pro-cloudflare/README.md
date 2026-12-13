@@ -43,6 +43,12 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 - Cabecera `X-POS` obligatoria en escrituras (anti-CSRF). CSP estricta sin recursos externos, HSTS y `X-Frame-Options`.
 - El servidor recalcula todos los precios y totales: el navegador nunca decide cuánto se cobra.
 - Instalación protegida con `SETUP_TOKEN`, un secreto del Worker. Sin ese código nadie puede reclamar la tienda antes que el dueño.
+- Verificación en dos pasos (TOTP, compatible con Google Authenticator, Microsoft Authenticator y Authy) desde «Mi cuenta». Aplica también al acceso con PIN y no acepta repetir un código ya usado. Si alguien pierde el celular, un administrador puede quitársela desde Usuarios.
+- «Cerrar sesión en todos los demás equipos» desde «Mi cuenta».
+- `robots.txt` con `Disallow: /` y `X-Robots-Tag: noindex`, para que el POS no aparezca en buscadores.
+- En Cloudflare (WAF) hay dos reglas para `tienda.jsemanper.win`:
+  1. Se bloquean herramientas automatizadas (curl, python, sqlmap, nikto, etc.).
+  2. Las visitas desde fuera de México pasan el reto de Cloudflare. Quedan fuera del reto los tickets públicos (`/t/`), los archivos estáticos y `/api/salud`, que usa el monitor.
 
 ## Desarrollo local
 ```bash
