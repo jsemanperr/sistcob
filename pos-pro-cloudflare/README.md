@@ -77,6 +77,12 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 - **Corte Z con arqueo por denominación**: casilla para ver cuántas piezas debería haber de cada una (sin marcar es conteo a ciegas). Marca en verde o rojo la pieza que sobra o falta, separa billetes y monedas, y acepta las flechas ↑ ↓ para contar. El historial, el corte impreso y la alerta de Telegram comparan lo contado contra lo estimado.
 - Monedas con su metal: la de $10 es bimetálica, las de $5, $2 y $1 son de acero y los centavos son dorados. La tabla de movimientos muestra las piezas de cada entrada o retiro.
 
+**Panel y gráficos 3.3**
+- **Billetes y monedas ilustrados**: cada denominación tiene su propio dibujo (SVG original, estilizado, no copia de billetes reales) con color, figura y brillo. Se ven en el cobro, el cambio, el corte Z, el arqueo y el cajón.
+- **Cajón en pilas**: cada denominación se dibuja como una pila que crece con las piezas, con barra de billetes contra monedas.
+- **Inicio renovado**: encabezado con reloj en vivo, anillo de la meta, tarjetas con mini-gráfica de 7 días, ventas por hora (barras + acumulado contra ayer, con detalle al pasar el dedo o el mouse), dona de formas de pago, últimos 7 días, lo más vendido con medallas, cajas abiertas con su efectivo en billetes y monedas, y confeti cuando llegas a la meta.
+- **Números que cuentan**: los totales suben animados y al refrescar parten del valor anterior. Si el equipo tiene activado «reducir movimiento», no hay animaciones.
+
 **Modo oscuro:** en Mi cuenta → Tema (claro, oscuro o automático según el sistema), por equipo.
 
 **Administración**

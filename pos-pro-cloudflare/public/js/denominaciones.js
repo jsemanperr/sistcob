@@ -1,6 +1,7 @@
 // Billetes y monedas: contador táctil para arqueos, billetes recibidos en el cobro, cambio inteligente
 // (con lo que de verdad hay en el cajón) y la vista del cajón en vivo.
 import { estado, $, $$, esc, dinero, r2 } from './core.js';
+import { svgDinero } from './arte-dinero.js';
 
 export function listaDenominaciones() {
   return String(estado.tienda?.denominaciones || '1000,500,200,100,50,20,10,5,2,1,0.5')
@@ -15,16 +16,20 @@ const clase = (v) => String(Number(v)).replace('.', '_');
 const cent = (v) => Math.round(Number(v) * 100);
 const nombrePieza = (v, n) => `${esBillete(v) ? (n === 1 ? 'billete' : 'billetes') : (n === 1 ? 'moneda' : 'monedas')} de ${fmtDen(v)}`;
 
-/** Botón con el color del billete o moneda. */
+/** Botón con la ilustración del billete o moneda. */
 export function chipDenominacion(v, { extra = '', atributos = '' } = {}) {
   const tipo = esBillete(v) ? `billete b${clase(v)}` : `moneda m${clase(v)}`;
-  return `<button type="button" class="denom ${tipo}" data-den="${v}" ${atributos}><span>${esc(fmtDen(v))}</span>${extra}</button>`;
+  return `<button type="button" class="denom ${tipo}" data-den="${v}" aria-label="${esc(fmtDen(v))}" ${atributos}>${svgDinero(v)}${extra}</button>`;
 }
 
-export function piezaHtml(valor, n, { extraClase = '' } = {}) {
+/** Pieza del desglose: dibujo + cantidad. `--i` escalona la animación de entrada. */
+export function piezaHtml(valor, n, { extraClase = '', i = 0 } = {}) {
   const tipo = esBillete(valor) ? `billete b${clase(valor)}` : `moneda m${clase(valor)}`;
-  return `<span class="pieza ${tipo} ${extraClase}" title="${esc(`${n} ${nombrePieza(valor, n)}`)}">${n} × ${esc(fmtDen(valor))}</span>`;
+  return `<span class="pieza ${tipo} ${extraClase}" style="--i:${i}" title="${esc(`${n} ${nombrePieza(valor, n)}`)}">${svgDinero(valor)}<b>${n > 1 ? `${n}×` : ''}</b></span>`;
 }
+
+/** Solo el dibujo de una denominación (para tablas). */
+export const miniDinero = (valor) => `<span class="mini-dinero ${esBillete(valor) ? 'billete' : 'moneda'}" title="${esc(fmtDen(valor))}">${svgDinero(valor)}</span>`;
 
 /** Desglose voraz sin límite (en centavos). */
 function desgloseLibre(monto, denoms) {
@@ -75,7 +80,7 @@ export function desgloseHtml(monto, { disponible = null } = {}) {
   if (!(monto > 0)) return '';
   const r = desglose(monto, listaDenominaciones(), disponible);
   const piezas = r.piezas.reduce((s, p) => s + p.n, 0);
-  return `<div class="desglose">${r.piezas.map((p) => piezaHtml(p.valor, p.n)).join('')}
+  return `<div class="desglose">${r.piezas.map((p, i) => piezaHtml(p.valor, p.n, { i })).join('')}
     ${r.sobra > 0 ? `<span class="muted">+ ${esc(dinero(r.sobra))} en centavos</span>` : ''}
     ${piezas > 1 ? `<span class="n-piezas">${piezas} piezas</span>` : ''}</div>
     ${disponible && !r.exacto ? `<div class="aviso-cambio">⚠️ No alcanza el cambio exacto con lo que hay en el cajón${r.faltan?.length ? `: faltan ${esc(r.faltan.map((f) => `${f.n} ${nombrePieza(f.valor, f.n)}`).join(', '))}` : ''}. Pide monedas o redondea.</div>` : ''}`;
@@ -153,6 +158,8 @@ export function contador({ id = 'conteo', inicial = {}, esperado = null } = {}) 
         if (!b) return;
         if (b.dataset.menos) sumar(b.dataset.menos, -1);
         else sumar(b.dataset.mas || b.dataset.den, 1);
+        const chip = $(`[data-den="${b.dataset.menos || b.dataset.mas || b.dataset.den}"]`, caja);
+        if (chip) { chip.classList.remove('golpe'); void chip.offsetWidth; chip.classList.add('golpe'); }
       });
       caja.addEventListener('input', pintar);
       // Flechas arriba/abajo en una casilla suman o restan una pieza.
@@ -176,22 +183,25 @@ export function cajonHtml(cajon, { compacto = false } = {}) {
   if (!cajon) return '';
   const denoms = [...new Set([...listaDenominaciones(), ...Object.keys(cajon.piezas || {}).map(Number)])].sort((a, b) => b - a);
   const max = Math.max(1, ...Object.values(cajon.piezas || {}));
-  const col = (d) => {
+  // Cada columna es una pila de billetes o monedas: más piezas, pila más alta (máximo 9 capas dibujadas).
+  const col = (d, k) => {
     const n = Number(cajon.piezas?.[String(d)]) || 0;
     const poco = (cajon.poco_cambio || []).some((p) => p.valor === d);
-    const alto = Math.max(n ? 8 : 0, Math.round((n / max) * 100));
-    return `<div class="col-cajon ${n ? '' : 'vacia'} ${poco ? 'poca' : ''}" title="${esc(`${n} ${nombrePieza(d, n)} = ${dinero(n * d)}`)}">
-      <div class="n-cajon">${n}</div>
-      <div class="barra-cajon"><span class="${esBillete(d) ? `billete b${clase(d)}` : `moneda m${clase(d)}`}" style="height:${alto}%"></span></div>
+    const capas = n ? Math.max(1, Math.min(9, Math.round((n / max) * 9))) : 0;
+    const pila = Array.from({ length: capas }, (_, i) => `<span class="capa ${i === capas - 1 ? 'tope' : ''}" style="--i:${i};--k:${k}">${svgDinero(d)}</span>`).join('');
+    return `<div class="col-cajon ${n ? '' : 'vacia'} ${poco ? 'poca' : ''} ${esBillete(d) ? 'de-billete' : 'de-moneda'}" title="${esc(`${n} ${nombrePieza(d, n)} = ${dinero(n * d)}`)}">
+      <div class="n-cajon" data-contar="${n}">${n}</div>
+      <div class="pila-cajon">${pila || `<span class="hueco">${svgDinero(d)}</span>`}</div>
       <div class="den-cajon">${esc(fmtDen(d))}</div>
       ${compacto ? '' : `<div class="imp-cajon">${n ? esc(dinero(n * d)) : '—'}</div>`}</div>`;
   };
   const [pTxt, pCls] = precisionTxt(cajon.precision ?? 100);
   return `<div class="cajon">
     <div class="cajon-cols" style="--n:${denoms.length}">${denoms.map(col).join('')}</div>
+    <div class="cajon-reparto" title="Billetes contra monedas"><span class="r-billetes" style="--p:${cajon.total > 0 ? (cajon.billetes / cajon.total) * 100 : 0}%"></span></div>
     <div class="cajon-pie">
-      <span>💵 Billetes <b>${esc(dinero(cajon.billetes))}</b> <small>${cajon.n_billetes} pz</small></span>
-      <span>🪙 Monedas <b>${esc(dinero(cajon.monedas))}</b> <small>${cajon.n_monedas} pz</small></span>
+      <span>💵 Billetes <b data-contar="${cajon.billetes}" data-formato="dinero">${esc(dinero(cajon.billetes))}</b> <small>${cajon.n_billetes} pz</small></span>
+      <span>🪙 Monedas <b data-contar="${cajon.monedas}" data-formato="dinero">${esc(dinero(cajon.monedas))}</b> <small>${cajon.n_monedas} pz</small></span>
       <span class="badge ${pCls}" title="Qué tanto del efectivo se registró pieza por pieza (fondo contado, billetes tocados al cobrar, retiros contados)">Precisión ${pTxt} · ${cajon.precision}%</span>
     </div>
     ${cajon.poco_cambio?.length ? `<div class="aviso-cambio">🪙 Poco cambio: ${cajon.poco_cambio.map((p) => `<b>${esc(fmtDen(p.valor))}</b> (${p.n})`).join(' · ')}</div>` : ''}
@@ -203,7 +213,7 @@ export function cajonHtml(cajon, { compacto = false } = {}) {
 export function arqueoHtml(arqueo) {
   if (!arqueo?.length) return '';
   return `<div class="tabla-cont"><table class="tabla arqueo-den"><thead><tr><th>Pieza</th><th class="num">Contadas</th><th class="num">Estimadas</th><th class="num">Diferencia</th><th class="num">Importe</th></tr></thead><tbody>
-    ${arqueo.map((f) => `<tr><td><span class="pieza ${esBillete(f.valor) ? `billete b${clase(f.valor)}` : `moneda m${clase(f.valor)}`}">${esc(fmtDen(f.valor))}</span></td><td class="num">${f.contado}</td><td class="num">${f.estimado}</td>
+    ${arqueo.map((f) => `<tr><td>${miniDinero(f.valor)}</td><td class="num">${f.contado}</td><td class="num">${f.estimado}</td>
       <td class="num">${f.diferencia ? `<span class="badge ${f.diferencia > 0 ? 'azul' : 'rojo'}">${f.diferencia > 0 ? '+' : ''}${f.diferencia}</span>` : '<span class="badge verde">✓</span>'}</td>
       <td class="num">${esc(dinero(f.contado * f.valor))}</td></tr>`).join('')}</tbody></table></div>`;
 }

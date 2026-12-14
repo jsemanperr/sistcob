@@ -73,11 +73,14 @@ function piezasMov(j) {
 
 function resumenHtml(c) {
   const t = c.turno;
+  const k = (icono, color, etq, valor, sub, formato = 'dinero') => `<div class="kpi kpi-pro" style="--kc:${color}">
+      <div class="kpi-top"><span class="kpi-ico">${icono}</span><div class="etq">${esc(etq)}</div></div>
+      <div class="val" data-contar="${valor}" data-formato="${formato}">${formato === 'dinero' ? esc(dinero(valor)) : esc(String(valor))}</div><div class="sub">${sub}</div></div>`;
   return `<div class="kpis">
-      <div class="kpi"><div class="etq">Venta del turno</div><div class="val">${esc(dinero(c.ventas.total))}</div><div class="sub">${esc(String(c.ventas.tickets))} tickets · promedio ${esc(dinero(c.ventas.promedio))}</div></div>
-      <div class="kpi"><div class="etq">Efectivo esperado</div><div class="val">${esc(dinero(c.efectivo_esperado))}</div><div class="sub">Fondo ${esc(dinero(t.fondo))}</div></div>
-      <div class="kpi"><div class="etq">Tarjeta</div><div class="val">${esc(dinero(c.por_metodo.tarjeta || 0))}</div><div class="sub">Transferencias ${esc(dinero(c.por_metodo.transferencia || 0))}</div></div>
-      <div class="kpi"><div class="etq">Artículos</div><div class="val">${esc(cantidad(c.ventas.articulos, 'pz'))}</div><div class="sub">Descuentos ${esc(dinero(c.ventas.descuentos))}</div></div>
+      ${k('🧾', '#3b82f6', 'Venta del turno', c.ventas.total, `${esc(String(c.ventas.tickets))} tickets · promedio ${esc(dinero(c.ventas.promedio))}`)}
+      ${k('💵', '#16a34a', 'Efectivo esperado', c.efectivo_esperado, `Fondo ${esc(dinero(t.fondo))}`)}
+      ${k('💳', '#7c3aed', 'Tarjeta', c.por_metodo.tarjeta || 0, `Transferencias ${esc(dinero(c.por_metodo.transferencia || 0))}`)}
+      ${k('📦', '#f59e0b', 'Artículos', c.ventas.articulos, `Descuentos ${esc(dinero(c.ventas.descuentos))}`, 'dec1')}
     </div>
       ${c.cajon ? `<div class="card cajon-card"><h2>🗃 ${t.cerrado ? 'Cajón estimado al cierre' : 'Cajón en vivo'}</h2>${cajonHtml(c.cajon)}
         ${!t.cerrado && c.cajon.retiro ? `<div class="aviso-cambio">💰 El efectivo pasó el tope de ${esc(dinero(c.cajon.tope))}. Retiro sugerido: ${Object.entries(c.cajon.retiro.piezas).sort((a, b) => b[0] - a[0]).map(([d, n]) => piezaHtml(Number(d), n)).join(' ')} = <b>${esc(dinero(c.cajon.retiro.monto))}</b>

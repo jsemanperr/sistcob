@@ -1,7 +1,7 @@
 // Service worker: la app abre aunque no haya internet (las ventas se encolan en la página).
 const CACHE = 'pos-pro-__VERSION__';
 const BASE = ['/', '/index.html', '/css/app.css?v=__VERSION__', '/css/ticket.css?v=__VERSION__', '/css/cliente.css?v=__VERSION__', '/cliente.html', '/icono.svg', '/manifest.webmanifest',
-  ...['app', 'core', 'venta', 'caja', 'ventas', 'ticket', 'productos', 'inventario', 'clientes', 'promociones', 'reportes', 'admin', 'bo-comun', 'ticket-publico', 'denominaciones', 'telegram', 'datos-prueba', 'cliente', 'inicio', 'paleta', 'gastos', 'etiquetas', 'verificador', 'barras', 'qr'].map((m) => `/js/${m}.js?v=__VERSION__`)];
+  ...['app', 'core', 'venta', 'caja', 'ventas', 'ticket', 'productos', 'inventario', 'clientes', 'promociones', 'reportes', 'admin', 'bo-comun', 'ticket-publico', 'denominaciones', 'telegram', 'datos-prueba', 'cliente', 'inicio', 'paleta', 'gastos', 'etiquetas', 'verificador', 'barras', 'qr', 'arte-dinero', 'animar'].map((m) => `/js/${m}.js?v=__VERSION__`)];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));

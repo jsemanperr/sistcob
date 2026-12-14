@@ -124,6 +124,7 @@ export async function datosInicio(env, yo) {
   const ayer = fechaLocal(cfg, -1);
   const off = `${offsetHoras(cfg)} hours`;
   const ra = rangoUtc(ayer, ayer, cfg);
+  const r7 = rangoUtc(fechaLocal(cfg, -6), hoy, cfg);
   const db = env.DB;
   const [d, extra, avisos] = await Promise.all([
     datosDashboard(env, hoy, hoy),
@@ -135,17 +136,26 @@ export async function datosInicio(env, yo) {
         FROM ventas v JOIN usuarios u ON u.id = v.usuario_id LEFT JOIN clientes c ON c.id = v.cliente_id LEFT JOIN turnos t ON t.id = v.turno_id
         ORDER BY v.id DESC LIMIT 8`).bind(off),
       db.prepare('SELECT t.*, u.nombre AS usuario FROM turnos t JOIN usuarios u ON u.id = t.usuario_id WHERE t.cerrado IS NULL ORDER BY t.caja'),
+      db.prepare(`SELECT date(fecha, ?) AS dia, COUNT(*) AS tickets, SUM(total) AS ventas, SUM(total - costo_total) AS utilidad FROM ventas
+        WHERE estado != 'cancelada' AND fecha >= ? AND fecha < ? GROUP BY dia`).bind(off, r7.ini, r7.fin),
     ]),
     calcularAvisos(env, yo),
   ]);
   const cajas = await Promise.all(extra[2].results.map(async (t) => {
     const r = await resumenTurno(env, t);
-    return { caja: t.caja, usuario: t.usuario, abierto: t.abierto, ventas: r.ventas.total, tickets: r.ventas.tickets, efectivo: r.efectivo_esperado };
+    return { caja: t.caja, usuario: t.usuario, abierto: t.abierto, ventas: r.ventas.total, tickets: r.ventas.tickets, efectivo: r.efectivo_esperado,
+      billetes: r.cajon?.billetes ?? null, monedas: r.cajon?.monedas ?? null, retiro: r.cajon?.retiro?.monto ?? null };
   }));
   return {
     hoy, tienda: cfg.tienda_nombre, meta: Number(cfg.meta_diaria) || 0, kpis: d.kpis, por_hora: d.por_hora,
     por_hora_ayer: extra[0].results.map((x) => ({ hora: x.hora, ventas: r2(x.ventas) })), top: d.top_productos.slice(0, 5),
     por_metodo: d.por_metodo, ultimas: extra[1].results, cajas, avisos, bajo_stock: d.bajo_stock.slice(0, 6),
+    // Últimos 7 días completos (los días sin ventas van en 0) para las mini gráficas.
+    semana: Array.from({ length: 7 }, (_, i) => {
+      const dia = fechaLocal(cfg, i - 6);
+      const f = extra[3].results.find((x) => x.dia === dia);
+      return { dia, ventas: r2(f?.ventas || 0), tickets: f?.tickets || 0, utilidad: r2(f?.utilidad || 0) };
+    }),
   };
 }
 

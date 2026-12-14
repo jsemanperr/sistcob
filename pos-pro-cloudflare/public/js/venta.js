@@ -750,6 +750,7 @@ async function cobrar() {
         recibidos[d] = (recibidos[d] || 0) + 1;
         inp.value = String(r2(Object.entries(recibidos).reduce((s, [v, n]) => s + Number(v) * n, 0)));
         actualizar();
+        $(`#recibidos [data-den="${d}"]`, raiz)?.classList.add('golpe');
       });
       inp.addEventListener('keydown', () => { recibidos = {}; }, true);
       $('#lista-pagos', raiz).addEventListener('click', (e) => {

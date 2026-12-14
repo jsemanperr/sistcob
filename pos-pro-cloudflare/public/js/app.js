@@ -19,6 +19,7 @@ import './etiquetas.js';
 import './verificador.js';
 import { vincularTelegram } from './telegram.js';
 import { iniciarHerramientas } from './paleta.js';
+import './animar.js';
 
 const raiz = document.getElementById('raiz');
 const RECIENTES = 'pos_usuarios_recientes';
