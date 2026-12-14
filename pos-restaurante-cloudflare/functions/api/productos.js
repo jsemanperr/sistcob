@@ -1,6 +1,6 @@
 import { requireSession } from "../_shared/auth.js";
 import { invalid, json, parseJsonArray, readJson } from "../_shared/http.js";
-import { validarProducto } from "../_shared/productos.js";
+import { COLUMNAS_PRODUCTO, productoApi, validarProducto } from "../_shared/productos.js";
 
 // Lista todos los productos (activos e inactivos) para administrarlos desde
 // el panel. El menú público (/api/menu) solo expone los productos activos.
@@ -11,19 +11,12 @@ export async function onRequestGet({ request, env }) {
 
   try {
     const result = await env.DB.prepare(
-      `SELECT id, nombre, precio, categoria, modificadores_disponibles, activo
-       FROM productos
-       ORDER BY activo DESC, categoria, nombre`,
+      `SELECT ${COLUMNAS_PRODUCTO}
+       FROM productos p LEFT JOIN fotos_producto f ON f.producto_id = p.id
+       ORDER BY p.activo DESC, p.categoria, p.nombre`,
     ).all();
 
-    const productos = result.results.map((fila) => ({
-      id: fila.id,
-      nombre: fila.nombre,
-      precio: Number(fila.precio),
-      categoria: fila.categoria,
-      modificadores: parseJsonArray(fila.modificadores_disponibles),
-      activo: Boolean(fila.activo),
-    }));
+    const productos = result.results.map((fila) => productoApi(fila, parseJsonArray));
     return json({ productos });
   } catch (error) {
     console.error("No fue posible consultar los productos.", error);
@@ -52,8 +45,8 @@ export async function onRequestPost({ request, env }) {
 
   try {
     const result = await env.DB.prepare(
-      `INSERT INTO productos (nombre, precio, categoria, modificadores_disponibles, activo)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO productos (nombre, precio, categoria, modificadores_disponibles, activo, agotado, imagen, descripcion)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         producto.nombre,
@@ -61,6 +54,9 @@ export async function onRequestPost({ request, env }) {
         producto.categoria,
         JSON.stringify(producto.modificadores),
         producto.activo ? 1 : 0,
+        producto.agotado ? 1 : 0,
+        producto.imagen,
+        producto.descripcion,
       )
       .run();
 

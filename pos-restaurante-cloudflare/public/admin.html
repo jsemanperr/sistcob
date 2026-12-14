@@ -3,155 +3,280 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#101114">
-    <title>Panel · POS Restaurante</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <meta name="theme-color" content="#0e1014">
+    <meta name="color-scheme" content="dark">
+    <meta name="robots" content="noindex">
+    <title>Panel · Hamburguesas y Alitas</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f97316'/%3E%3Ctext x='32' y='44' font-family='Arial' font-weight='900' font-size='34' text-anchor='middle' fill='%231a0d02'%3EH%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="/styles.css">
   </head>
-  <body class="min-h-screen bg-zinc-950 text-zinc-100">
-    <main class="mx-auto max-w-7xl px-4 py-5 sm:px-6">
-      <header class="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p class="text-xs font-bold uppercase tracking-[.24em] text-orange-400">Panel de administración</p>
-          <h1 class="mt-1 text-2xl font-black sm:text-3xl">Hamburguesas <span class="text-orange-400">&</span> Alitas</h1>
-        </div>
-        <div class="flex items-center gap-3">
-          <a href="/" class="rounded-lg border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800">Ir a caja</a>
-          <span id="sessionStatus" class="text-sm text-zinc-400">Sesión cerrada</span>
-          <button id="logoutButton" class="hidden rounded-lg border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800">Salir</button>
-        </div>
-      </header>
+  <body>
+    <a href="#main" class="sr-only">Saltar al contenido</a>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a class="brand" href="/admin.html" aria-label="Inicio del panel">
+          <span class="brand-mark" aria-hidden="true">H</span>
+          <span class="brand-text">
+            <span class="brand-kicker">Panel</span>
+            <span class="brand-name" id="storeName">Hamburguesas y Alitas</span>
+          </span>
+        </a>
+        <nav class="topbar-actions" aria-label="Navegación principal">
+          <a href="/cocina" class="btn btn-ghost btn-sm" aria-label="Cocina">👨‍🍳<span class="hide-sm">&nbsp;Cocina</span></a>
+          <a href="/" class="btn btn-ghost btn-sm" aria-label="Ir a la caja">🧾<span class="hide-sm">&nbsp;Caja</span></a>
+          <span id="sessionStatus" class="user-pill" hidden></span>
+          <button id="logoutButton" type="button" class="btn btn-sm" hidden>Salir</button>
+        </nav>
+      </div>
+    </header>
 
-      <section id="loginPanel" class="mx-auto max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl">
-        <h2 class="text-xl font-bold">Acceso de administración</h2>
-        <p class="mt-1 text-sm text-zinc-400">Usa las mismas credenciales de la caja.</p>
-        <form id="loginForm" class="mt-5 space-y-4">
-          <label class="block text-sm font-medium">Usuario
-            <input id="username" name="username" autocomplete="username" required maxlength="128" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 outline-none focus:border-orange-400">
-          </label>
-          <label class="block text-sm font-medium">Contraseña
-            <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 outline-none focus:border-orange-400">
-          </label>
-          <button class="w-full rounded-lg bg-orange-500 px-4 py-3 font-black text-zinc-950 hover:bg-orange-400">INICIAR SESIÓN</button>
-        </form>
+    <main id="main" class="container page">
+      <div id="bootPanel" class="boot" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span class="sr-only">Cargando…</span>
+      </div>
+
+      <section id="loginPanel" class="login-wrap" hidden>
+        <div class="card login-card">
+          <h2>Acceso al panel</h2>
+          <p class="section-sub">Usa las mismas credenciales de la caja.</p>
+          <form id="loginForm" class="form-grid" novalidate>
+            <p id="loginError" class="form-error" role="alert" hidden></p>
+            <label class="field">
+              <span class="field-label">Usuario</span>
+              <input id="username" class="input" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="128">
+            </label>
+            <label class="field">
+              <span class="field-label">Contraseña</span>
+              <input id="password" class="input" type="password" autocomplete="current-password" required maxlength="256">
+            </label>
+            <button id="loginButton" type="submit" class="btn btn-primary btn-lg btn-block">Iniciar sesión</button>
+          </form>
+        </div>
       </section>
 
-      <section id="adminPanel" class="hidden">
-        <nav class="mb-6 flex flex-wrap gap-2" id="tabs">
-          <button type="button" data-tab="resumen" class="tab-button">Resumen</button>
-          <button type="button" data-tab="productos" class="tab-button">Productos</button>
-          <button type="button" data-tab="clientes" class="tab-button">Clientes</button>
-          <button type="button" data-tab="ordenes" class="tab-button">Órdenes</button>
+      <section id="adminPanel" hidden>
+        <div class="hero">
+          <div>
+            <p class="hero-hola"><span id="saludoIcono" aria-hidden="true">☀️</span> <span id="saludoTexto">Hola</span></p>
+            <h1 class="hero-titulo">Así va el negocio hoy</h1>
+            <p class="hero-sub"><span id="reloj" class="num"></span> · <span class="vivo">En vivo</span> · se actualiza cada minuto</p>
+          </div>
+          <div class="hero-deco" aria-hidden="true"><img src="/img/hamburger.webp" alt=""><img src="/img/french-fries.webp" alt=""><img src="/img/poultry-leg.webp" alt=""><img src="/img/cup-with-straw.webp" alt=""></div>
+        </div>
+
+        <nav class="tabs" id="tabs" role="tablist" aria-label="Secciones del panel">
+          <button type="button" class="tab" role="tab" data-tab="resumen" aria-selected="true">📊 Resumen</button>
+          <button type="button" class="tab" role="tab" data-tab="productos" aria-selected="false">🍔 Productos</button>
+          <button type="button" class="tab" role="tab" data-tab="clientes" aria-selected="false">👥 Clientes</button>
+          <button type="button" class="tab" role="tab" data-tab="ordenes" aria-selected="false">🧾 Órdenes</button>
         </nav>
 
         <!-- RESUMEN -->
-        <section id="tab-resumen" class="tab-panel space-y-6">
-          <div class="grid gap-4 sm:grid-cols-3">
-            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
-              <p class="text-xs font-bold uppercase tracking-wider text-zinc-500">Ventas de hoy</p>
-              <p id="totalHoy" class="mt-2 text-3xl font-black text-orange-400">$0.00</p>
-              <p id="pedidosHoy" class="mt-1 text-sm text-zinc-400">0 pedidos</p>
+        <section id="tab-resumen" class="tab-panel stack" role="tabpanel">
+          <div class="kpis kpis-4">
+            <div class="card card-pad kpi-card" style="--k1:#f97316;--k2:#facc15">
+              <div class="kpi-top"><span class="kpi-ico" aria-hidden="true">💰</span><span class="kpi-label">Ventas de hoy</span></div>
+              <p id="totalHoy" class="kpi-value num">$0.00</p>
+              <p class="kpi-sub"><span id="pedidosHoy">0 pedidos</span> <span id="deltaHoy" class="delta"></span></p>
+              <div id="chispaHoy" class="kpi-chispa"></div>
             </div>
-            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
-              <p class="text-xs font-bold uppercase tracking-wider text-zinc-500">Ventas del mes</p>
-              <p id="totalMes" class="mt-2 text-3xl font-black text-emerald-400">$0.00</p>
-              <p id="pedidosMes" class="mt-1 text-sm text-zinc-400">0 pedidos</p>
+            <div class="card card-pad kpi-card" style="--k1:#22c55e;--k2:#a3e635">
+              <div class="kpi-top"><span class="kpi-ico" aria-hidden="true">📅</span><span class="kpi-label">Ventas del mes</span></div>
+              <p id="totalMes" class="kpi-value num">$0.00</p>
+              <p id="pedidosMes" class="kpi-sub">0 pedidos</p>
             </div>
-            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
-              <p class="text-xs font-bold uppercase tracking-wider text-zinc-500">Clientes registrados</p>
-              <p id="totalClientes" class="mt-2 text-3xl font-black text-sky-400">0</p>
-              <p class="mt-1 text-sm text-zinc-400">con al menos una compra</p>
+            <div class="card card-pad kpi-card" style="--k1:#a855f7;--k2:#ec4899">
+              <div class="kpi-top"><span class="kpi-ico" aria-hidden="true">🧾</span><span class="kpi-label">Ticket promedio</span></div>
+              <p id="ticketProm" class="kpi-value num">$0.00</p>
+              <p id="ticketPromSub" class="kpi-sub">del mes</p>
+            </div>
+            <div class="card card-pad kpi-card" style="--k1:#38bdf8;--k2:#6366f1">
+              <div class="kpi-top"><span class="kpi-ico" aria-hidden="true">👥</span><span class="kpi-label">Clientes</span></div>
+              <p id="totalClientes" class="kpi-value num">0</p>
+              <p class="kpi-sub">con al menos una compra</p>
             </div>
           </div>
 
-          <div class="grid gap-4 lg:grid-cols-2">
-            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
-              <h3 class="mb-3 font-bold">Ventas de los últimos 7 días</h3>
-              <canvas id="chartDias" height="220"></canvas>
+          <div class="mini-kpis">
+            <div class="mini-kpi"><img src="/img/takeout-box.webp" alt=""><div><span>En cocina ahora</span><b id="enCocina" class="num">0</b></div></div>
+            <div class="mini-kpi"><img src="/img/fire.webp" alt=""><div><span>Tiempo de cocina hoy</span><b id="tiempoCocina" class="num">—</b></div></div>
+            <div class="mini-kpi"><img src="/img/clinking-glasses.webp" alt=""><div><span>Propinas de hoy</span><b id="propinasHoy" class="num">$0.00</b></div></div>
+            <div class="mini-kpi"><img src="/img/bell.webp" alt=""><div><span>Descuentos de hoy</span><b id="descuentosHoy" class="num">$0.00</b></div></div>
+          </div>
+
+          <div class="charts">
+            <div class="card card-pad span-2">
+              <div class="section-head">
+                <div>
+                  <h3 class="section-title">Ritmo de hoy</h3>
+                  <p class="section-sub">Ventas acumuladas por hora contra ayer. Pasa el dedo o el mouse para ver el detalle.</p>
+                </div>
+                <div class="leyenda-linea"><span><i class="l-hoy"></i>Hoy</span><span><i class="l-barra"></i>Cada hora</span><span><i class="l-ayer"></i>Ayer</span></div>
+              </div>
+              <div id="chartHoras" class="chart-area"></div>
             </div>
-            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
-              <h3 class="mb-3 font-bold">Ventas por método de pago</h3>
-              <canvas id="chartMetodo" height="220"></canvas>
+            <div class="card card-pad">
+              <h3 class="section-title">Últimos 7 días</h3>
+              <p class="section-sub">Toca una barra para ver el número de pedidos.</p>
+              <div id="chartDias" class="chart-area"></div>
             </div>
-            <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-5 lg:col-span-2">
-              <h3 class="mb-3 font-bold">Top 5 productos más vendidos</h3>
-              <canvas id="chartProductos" height="200"></canvas>
+            <div class="card card-pad">
+              <h3 class="section-title">Formas de pago</h3>
+              <p class="section-sub">Histórico, sin cancelaciones.</p>
+              <div id="chartMetodo" class="chart-area"></div>
+            </div>
+            <div class="card card-pad">
+              <h3 class="section-title">Lo más vendido</h3>
+              <p class="section-sub">Top 5 por unidades.</p>
+              <div id="chartProductos" class="chart-area"></div>
+            </div>
+            <div class="card card-pad">
+              <h3 class="section-title">¿Cómo piden?</h3>
+              <p class="section-sub">Comer aquí, para llevar o domicilio · 30 días.</p>
+              <div id="chartTipo" class="chart-area"></div>
+            </div>
+            <div class="card card-pad">
+              <h3 class="section-title">¿De dónde llegan los pedidos?</h3>
+              <p class="section-sub">Últimos 30 días.</p>
+              <div id="chartOrigen" class="chart-area"></div>
             </div>
           </div>
         </section>
 
         <!-- PRODUCTOS -->
-        <section id="tab-productos" class="tab-panel hidden space-y-4">
-          <div class="flex items-center justify-between">
-            <h2 class="text-lg font-bold">Productos del menú</h2>
-            <button id="newProductButton" class="rounded-lg bg-orange-500 px-4 py-2 font-bold text-zinc-950 hover:bg-orange-400">+ Nuevo producto</button>
+        <section id="tab-productos" class="tab-panel stack" role="tabpanel" hidden>
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Productos del menú</h2>
+              <p id="productsSummary" class="section-sub"></p>
+            </div>
+            <div class="toolbar-row">
+              <input id="productSearch" type="search" class="input" placeholder="Buscar producto o categoría…" autocomplete="off">
+              <button id="newProductButton" type="button" class="btn btn-primary">+ Nuevo producto</button>
+            </div>
           </div>
-          <div id="productsTable" class="overflow-x-auto rounded-xl border border-zinc-800"></div>
+          <div id="productsTable"></div>
         </section>
 
         <!-- CLIENTES -->
-        <section id="tab-clientes" class="tab-panel hidden space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-lg font-bold">Clientes</h2>
-            <input id="clientSearch" type="search" placeholder="Buscar por nombre, teléfono o correo..." class="w-72 max-w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 outline-none focus:border-orange-400">
+        <section id="tab-clientes" class="tab-panel stack" role="tabpanel" hidden>
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Clientes</h2>
+              <p class="section-sub">Se guardan solos al cobrar. ⭐ = 5 pedidos o más.</p>
+            </div>
+            <div class="toolbar-row">
+              <input id="clientSearch" type="search" class="input" placeholder="Buscar por nombre, teléfono o correo…" autocomplete="off">
+            </div>
           </div>
-          <div id="clientsTable" class="overflow-x-auto rounded-xl border border-zinc-800"></div>
-          <div class="flex items-center justify-between text-sm text-zinc-400">
+          <div id="clientsTable"></div>
+          <div class="pager">
             <span id="clientsSummary"></span>
-            <div class="flex gap-2">
-              <button id="clientsPrev" class="rounded-lg border border-zinc-700 px-3 py-1.5 disabled:opacity-40">Anterior</button>
-              <button id="clientsNext" class="rounded-lg border border-zinc-700 px-3 py-1.5 disabled:opacity-40">Siguiente</button>
+            <div class="pager-buttons">
+              <button id="clientsPrev" type="button" class="btn btn-sm">← Anterior</button>
+              <button id="clientsNext" type="button" class="btn btn-sm">Siguiente →</button>
             </div>
           </div>
         </section>
 
         <!-- ÓRDENES -->
-        <section id="tab-ordenes" class="tab-panel hidden space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-lg font-bold">Órdenes</h2>
-            <select id="orderFilter" class="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2">
-              <option value="">Todos los estados</option>
-              <option value="completado">Completado</option>
-              <option value="pendiente">Pendiente</option>
-              <option value="cancelado">Cancelado</option>
-            </select>
+        <section id="tab-ordenes" class="tab-panel stack" role="tabpanel" hidden>
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Órdenes</h2>
+              <p class="section-sub">Consulta, reimprime o cancela.</p>
+            </div>
+            <div class="toolbar-row">
+              <select id="orderFilter" class="select" aria-label="Filtrar por estado">
+                <option value="">Todos los estados</option>
+                <option value="completado">Completado</option>
+                <option value="pendiente">Pendiente</option>
+                <option value="cancelado">Cancelado</option>
+              </select>
+            </div>
           </div>
-          <div id="ordersTable" class="overflow-x-auto rounded-xl border border-zinc-800"></div>
+          <div id="ordersTable"></div>
+          <div class="pager">
+            <span id="ordersSummary"></span>
+            <div class="pager-buttons">
+              <button id="ordersPrev" type="button" class="btn btn-sm">← Anterior</button>
+              <button id="ordersNext" type="button" class="btn btn-sm">Siguiente →</button>
+            </div>
+          </div>
         </section>
       </section>
     </main>
 
-    <dialog id="productDialog" class="w-[min(92vw,30rem)] rounded-2xl border border-zinc-700 bg-zinc-900 p-0 text-zinc-100 shadow-2xl">
-      <form id="productForm" class="p-5 space-y-3">
-        <h2 id="productDialogTitle" class="text-xl font-black">Nuevo producto</h2>
+    <dialog id="productDialog" class="modal" aria-labelledby="productDialogTitle">
+      <form id="productForm" class="modal-body form-grid" novalidate>
+        <h2 id="productDialogTitle" class="modal-title">Nuevo producto</h2>
+        <p id="productError" class="form-error" role="alert" hidden></p>
         <input type="hidden" id="productId">
-        <label class="block text-sm">Nombre
-          <input id="productName" required maxlength="100" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+        <div class="product-preview">
+          <div id="productPreviewImg" class="pp-img" aria-hidden="true"></div>
+          <div class="pp-acciones">
+            <label class="btn btn-sm" id="photoLabel">📷 Subir foto<input id="productPhoto" type="file" accept="image/*" hidden></label>
+            <button type="button" id="removePhoto" class="btn btn-sm btn-ghost" hidden>Quitar foto</button>
+            <p class="hint faint" id="photoHint">La foto se reduce sola antes de subirse. Solo al editar un producto ya guardado.</p>
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-label">Imagen incluida <span class="faint">(si no hay foto)</span></span>
+          <div id="imagePicker" class="img-picker" role="radiogroup" aria-label="Imagen del producto"></div>
+        </div>
+        <label class="field">
+          <span class="field-label">Nombre</span>
+          <input id="productName" class="input" required minlength="2" maxlength="100" autocomplete="off">
         </label>
-        <div class="grid grid-cols-2 gap-3">
-          <label class="block text-sm">Precio (MXN)
-            <input id="productPrice" type="number" step="0.01" min="0" required class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+        <div class="form-grid-2">
+          <label class="field">
+            <span class="field-label">Precio (MXN)</span>
+            <input id="productPrice" class="input num" type="number" step="0.01" min="0" max="100000" required>
           </label>
-          <label class="block text-sm">Categoría
-            <input id="productCategory" required maxlength="60" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+          <label class="field">
+            <span class="field-label">Categoría</span>
+            <input id="productCategory" class="input" list="categoriasLista" required minlength="2" maxlength="60" autocomplete="off">
+            <datalist id="categoriasLista"></datalist>
           </label>
         </div>
-        <label class="block text-sm">Modificadores (separados por coma)
-          <input id="productModifiers" maxlength="400" placeholder="Sin jalapeños, Extra pepinillos" class="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+        <label class="field">
+          <span class="field-label">Descripción <span class="faint">(se ve en la caja)</span></span>
+          <input id="productDescription" class="input" maxlength="160" placeholder="Ej. Res a la parrilla, cheddar y tocino" autocomplete="off">
         </label>
-        <label class="flex items-center gap-2 text-sm">
-          <input id="productActive" type="checkbox" checked class="h-4 w-4 accent-orange-500">
-          Producto activo (visible en el menú)
+        <label class="field">
+          <span class="field-label">Opciones <span class="faint">(separadas por coma, máx. 12)</span></span>
+          <input id="productModifiers" class="input" maxlength="800" placeholder="Sin jalapeños, Extra queso" autocomplete="off">
         </label>
-        <div class="mt-4 flex gap-3">
-          <button type="button" id="cancelProduct" class="w-1/2 rounded-lg border border-zinc-700 px-4 py-3">Cancelar</button>
-          <button type="submit" class="w-1/2 rounded-lg bg-orange-500 px-4 py-3 font-bold text-zinc-950">Guardar</button>
+        <label class="option">
+          <input id="productActive" type="checkbox" checked>
+          <span>Activo (visible en el menú de la caja)</span>
+        </label>
+        <label class="option">
+          <input id="productSoldOut" type="checkbox">
+          <span>Agotado por hoy (se ve en la caja pero no se puede vender)</span>
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="cancelProduct" class="btn">Cancelar</button>
+          <button type="submit" id="saveProduct" class="btn btn-primary">Guardar</button>
         </div>
       </form>
     </dialog>
 
-    <div id="toast" role="status" aria-live="polite" class="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 translate-y-3 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm opacity-0 shadow-xl transition"></div>
+    <dialog id="ticketDialog" class="modal" aria-label="Ticket de la orden">
+      <div class="modal-body">
+        <section id="ticketPaper" class="ticket-paper">
+          <pre id="ticketText" class="ticket-text"></pre>
+        </section>
+        <div class="ticket-actions">
+          <button id="printTicket" type="button" class="btn btn-primary">Imprimir</button>
+          <a id="whatsappLink" target="_blank" rel="noopener noreferrer" class="btn btn-success">WhatsApp</a>
+          <button id="closeTicket" type="button" class="btn btn-full">Cerrar</button>
+        </div>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script type="module" src="/admin.js"></script>
   </body>
 </html>

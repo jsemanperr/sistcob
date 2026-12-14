@@ -2,6 +2,44 @@
 
 POS web para hamburguesas y alitas con menú D1, carrito, modificadores, órdenes, sesión de cajero, ticket térmico imprimible, resumen para WhatsApp y un **panel de administración** con reportes, CRUD de productos, clientes y gestión de órdenes. El cálculo y el precio se vuelven a validar en Pages Functions; el navegador nunca decide el total guardado.
 
+## Novedades 3.0
+
+- **Imágenes en todo el menú:** cada producto lleva una imagen 3D incluida (Fluent Emoji de Microsoft, licencia MIT, en `public/img/`), elegida sola por el nombre o la categoría, o escogida a mano en el panel. También se le puede **subir una foto real** desde el panel: el navegador la reduce a 640 px en WebP y se guarda en D1 (`fotos_producto`, máx. 350 KB, se revisa que sea WebP/JPEG/PNG de verdad).
+- **Pantalla de cocina** (`/cocina`, requiere sesión): comandas en tres columnas (Nuevas → Preparando → Listas), con tiempo transcurrido en verde, amarillo o rojo, notas para cocina, sonido y aviso del navegador al llegar una orden.
+- **Pantalla para clientes** (`/pantalla`, pública, para una TV): códigos en preparación y listos para recoger, campanita al estar listo y carrusel del menú con precios con IVA. Solo muestra el código, la inicial del nombre o la mesa.
+- **Tipo de servicio:** Comer aquí (con mesa), Para llevar o Domicilio (pide teléfono y dirección). Notas para cocina por orden.
+- **Descuento y propina:** descuento por % o monto con motivo (se aplica antes del IVA) y propina de 10/15/20 % (se suma después del IVA y no cuenta como venta en los reportes).
+- **Agotado por hoy:** botón rápido en el panel; la tarjeta sale tachada en la caja y el servidor rechaza venderlo.
+- **Descripción** corta de cada producto, visible en la caja.
+- Panel con tiempo promedio de cocina, órdenes en cocina, propinas y descuentos del día, y gráfica de “¿Cómo piden?”.
+
+Créditos: imágenes de [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) © Microsoft, licencia MIT (`public/img/LICENSE-fluentui-emoji.txt`).
+
+### Simulación de compras
+
+El Worker de POS Pro puede crear órdenes de prueba en este restaurante (columna `ordenes.simulada`, se ven con 🧪 en la caja, la cocina y el panel). Se prenden, apagan y borran desde la configuración de POS Pro o con `/simulacion` en su bot de Telegram.
+
+## Novedades 2.0
+
+**Caja**
+- Tarjetas del menú con ícono por producto, color por categoría y contador de lo que ya va en la orden. El producto "vuela" a la orden al tocarlo.
+- Tira de **hoy** con reloj en vivo: vendido, órdenes, ticket promedio y comparación contra ayer a la misma hora.
+- **Cliente frecuente**: al escribir el teléfono busca al cliente, llena nombre, correo y dirección, y muestra cuántos pedidos lleva y cuánto ha gastado.
+- **Efectivo y cambio**: montos rápidos (exacto, $350, $400, $500…) y el cambio en grande. No deja cobrar si el efectivo no alcanza, y el ticket incluye lo recibido y el cambio.
+- Pantalla de cobro exitoso con palomita animada, código de recogida grande y confeti. WhatsApp abre directo el chat del cliente.
+- La orden abierta se guarda en el equipo: si recargas la página no se pierde. Atajo `/` para buscar.
+
+**Panel** (`/admin.html`)
+- Sin librerías externas: las gráficas son SVG propias, animadas y a la medida de la pantalla.
+- Ritmo de hoy (acumulado por hora contra ayer, con detalle al pasar el dedo), últimos 7 días, formas de pago, origen de los pedidos (30 días) y top 5 con medallas.
+- Tarjetas con números animados, mini-gráfica de la semana y actualización automática cada minuto.
+- Productos con búsqueda, vista previa del ícono y botón para activar o desactivar. Clientes con avatar, ⭐ para los frecuentes y WhatsApp. Órdenes paginadas con ticket y cancelación.
+
+**Técnico**
+- `app.js` y el panel se reescribieron sobre `common.js` y `styles.css` (la caja anterior dependía de clases de Tailwind que ya no estaban). Ya no se carga nada de un CDN, así que el CSP queda en `script-src 'self'`.
+- `/api/reportes` agrega `por_hora`, `por_origen`, `total_ayer` y `hora_actual`.
+- El sitio se sirve desde la propia Function (`functions/_middleware.js`): `scripts/empaquetar.mjs` mete `public/` en `functions/_shared/assets.gen.js`. Ejecuta `npm run build` antes de `wrangler pages dev` o de publicar (los scripts `dev` y `deploy` ya lo hacen).
+
 ## Estructura
 
 ```text
@@ -166,7 +204,7 @@ Abre la URL que muestre Wrangler, normalmente `http://localhost:8788`.
 
 Reutiliza la misma cookie de sesión del cajero (no hay cuentas separadas). Incluye 4 pestañas:
 
-- **Resumen**: tarjetas de ventas de hoy/del mes/clientes registrados, y gráficas (Chart.js) de ventas de los últimos 7 días, ventas por método de pago y top 5 productos.
+- **Resumen**: tarjetas de ventas de hoy, del mes, ticket promedio y clientes, y gráficas SVG: ritmo por hora contra ayer, últimos 7 días, método de pago, origen y top 5 productos.
 - **Productos**: tabla con todos los productos (activos e inactivos), alta, edición y baja lógica.
 - **Clientes**: búsqueda por nombre/teléfono y tabla paginada (20 por página) con pedidos totales y gasto acumulado. Los clientes se generan automáticamente a partir del teléfono capturado en cada orden; no hay un formulario de alta manual.
 - **Órdenes**: listado filtrable por estado con botón para cancelar órdenes no canceladas.

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0e1014">
+    <meta name="color-scheme" content="dark">
+    <title>Pedidos · Hamburguesas y Alitas</title>
+    <link rel="icon" href="/img/bell.webp">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body class="tv">
+    <header class="tv-top">
+      <div class="tv-marca">
+        <img src="/img/hamburger.webp" alt="">
+        <div>
+          <p class="tv-kicker">Estado de tu pedido</p>
+          <h1 id="tienda">Hamburguesas y Alitas</h1>
+        </div>
+      </div>
+      <div class="tv-derecha">
+        <button id="tvSonido" type="button" class="btn btn-sm btn-ghost">🔕 Activar sonido</button>
+        <span id="tvReloj" class="tv-reloj num"></span>
+      </div>
+    </header>
+    <main class="tv-main">
+      <section class="tv-col tv-prep">
+        <h2><img src="/img/fire.webp" alt=""> Preparando</h2>
+        <div id="preparando" class="tv-codigos"></div>
+      </section>
+      <section class="tv-col tv-listo">
+        <h2><img src="/img/bell.webp" alt=""> ¡Listo! Pasa a recoger</h2>
+        <div id="listos" class="tv-codigos"></div>
+      </section>
+    </main>
+    <footer class="tv-menu" aria-label="Menú">
+      <div id="carrusel" class="tv-carrusel"></div>
+    </footer>
+    <script type="module" src="/pantalla.js"></script>
+  </body>
+</html>

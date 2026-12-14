@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Tu ticket de compra</title>
+  <link rel="icon" href="/icono.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/ticket.css?v=__VERSION__">
+  <style>
+    body { width: auto !important; background: #f1f5f9; display: flex; justify-content: center; padding: 20px 10px; font-size: 14px; }
+    .hoja { background: #fff; width: 100%; max-width: 380px; padding: 18px 16px; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.08); }
+    .acciones { text-align: center; margin-top: 14px; }
+    .acciones button { font: inherit; padding: 10px 18px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; }
+    @media print { body { background: #fff; padding: 0; } .hoja { box-shadow: none; } .acciones { display: none; } }
+  </style>
+  <script type="module" src="/js/ticket-publico.js?v=__VERSION__"></script>
+</head>
+<body><div class="hoja" id="hoja">Cargando ticket…</div></body>
+</html>

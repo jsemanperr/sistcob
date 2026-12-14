@@ -1,0 +1,23 @@
+name = "pos-pro"
+main = "src/index.js"
+compatibility_date = "2026-10-08"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pos-pro-db"
+database_id = "9e1a0596-82a1-4b9b-b492-91e1db6eb11a"
+migrations_dir = "migrations"
+
+# Base del restaurante (jsemanper.win): solo la usa la simulación de compras.
+[[d1_databases]]
+binding = "REST_DB"
+database_name = "pos-restaurante-db"
+database_id = "d61153cf-c5fa-4592-8f15-f0e44cbeae85"
+migrations_dir = "migrations-restaurante-no-aplicar"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true

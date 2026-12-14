@@ -27,7 +27,8 @@ export async function onRequestPut({ request, env, params }) {
   try {
     const result = await env.DB.prepare(
       `UPDATE productos
-       SET nombre = ?, precio = ?, categoria = ?, modificadores_disponibles = ?, activo = ?
+       SET nombre = ?, precio = ?, categoria = ?, modificadores_disponibles = ?, activo = ?,
+           agotado = ?, imagen = ?, descripcion = ?
        WHERE id = ?`,
     )
       .bind(
@@ -36,6 +37,9 @@ export async function onRequestPut({ request, env, params }) {
         producto.categoria,
         JSON.stringify(producto.modificadores),
         producto.activo ? 1 : 0,
+        producto.agotado ? 1 : 0,
+        producto.imagen,
+        producto.descripcion,
         id,
       )
       .run();
