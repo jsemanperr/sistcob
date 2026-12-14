@@ -2,6 +2,7 @@
 import {
   HttpError, r2, r3, esGranel, numero, texto, exigir, puede, verificarSecreto, leerConfig, sqlAuditar, offsetHoras,
 } from './lib.js';
+import { cajonTurno, sumaPiezas } from './cajon.js';
 
 export const METODOS = ['efectivo', 'tarjeta', 'transferencia', 'vales', 'credito', 'puntos'];
 const MAX_LINEAS = 300;
@@ -184,6 +185,7 @@ export async function crearVenta(env, usuario, body, request) {
   if (!pagosIn.length) throw new HttpError(400, 'Falta la forma de pago');
   let restante = cot.total;
   let recibido = 0;
+  let efectivoIn = 0;
   let cambio = 0;
   const pagos = [];
   const ordenados = [...pagosIn].sort((a, b) => (a.metodo === 'efectivo') - (b.metodo === 'efectivo'));
@@ -193,6 +195,7 @@ export async function crearVenta(env, usuario, body, request) {
     const monto = r2(numero(p.monto, 'Monto del pago', { min: 0.01, max: 100_000_000, requerido: true }));
     recibido = r2(recibido + monto);
     if (metodo === 'efectivo') {
+      efectivoIn = r2(efectivoIn + monto);
       const aplicado = Math.min(monto, Math.max(restante, 0));
       cambio = r2(cambio + monto - aplicado);
       if (aplicado > 0) pagos.push({ metodo, monto: r2(aplicado), referencia: null });
@@ -234,15 +237,21 @@ export async function crearVenta(env, usuario, body, request) {
   const fecha = offline && typeof body.fecha === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/u.test(body.fecha)
     ? body.fecha.replace('T', ' ').slice(0, 19) : null;
 
+  // Billetes y monedas: lo que dio el cliente y el cambio que se le entregó (solo si cuadran con los montos).
+  const denRecibido = conteoDenominaciones(body.den_recibido);
+  const denCambio = conteoDenominaciones(body.den_cambio);
+  const cuadra = (j, monto) => j && Math.abs(sumaPiezas(JSON.parse(j)) - monto) < 0.01;
+
   const db = env.DB;
   const ventaSql = `(SELECT id FROM ventas WHERE uid = ?)`;
   const stmts = [
     db.prepare(`INSERT INTO ventas (uid, fecha, usuario_id, turno_id, cliente_id, articulos, subtotal, descuento, impuestos, total,
-                costo_total, pagado, cambio, puntos_ganados, puntos_usados, notas, offline)
-                VALUES (?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                costo_total, pagado, cambio, puntos_ganados, puntos_usados, notas, offline, den_recibido, den_cambio)
+                VALUES (?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(uid, fecha, usuario.id, turno?.id ?? null, cliente?.id ?? null, cot.articulos, cot.subtotal, cot.descuento,
         cot.impuestos, cot.total, cot.costo, recibido, cambio, puntosGanados, puntosUsados,
-        texto(body.notas, 'Notas', { max: 300 }), offline),
+        texto(body.notas, 'Notas', { max: 300 }), offline,
+        efectivoIn > 0 && cuadra(denRecibido, efectivoIn) ? denRecibido : null, cambio > 0 && cuadra(denCambio, cambio) ? denCambio : null),
   ];
   for (const l of cot.lineas) {
     stmts.push(db.prepare(`INSERT INTO venta_items (venta_id, producto_id, nombre, codigo, unidad, cantidad, precio, precio_lista,
@@ -414,6 +423,7 @@ export async function resumenTurno(env, turno) {
   const abonosEfectivo = r2(abonos.results.filter((x) => x.metodo === 'efectivo').reduce((s, x) => s + x.total, 0));
   const esperado = r2(turno.fondo + (m.efectivo || 0) + entradas - salidas - devEfectivo + abonosEfectivo);
   const v = ventas.results[0];
+  const cajon = await cajonTurno(env, turno, await leerConfig(env), { esperado, movimientos: movs.results });
   return {
     turno,
     ventas: { tickets: v.tickets, total: r2(v.total), descuentos: r2(v.descuentos), impuestos: r2(v.impuestos), articulos: r3(v.articulos),
@@ -425,6 +435,7 @@ export async function resumenTurno(env, turno) {
     abonos: abonos.results,
     canceladas: cancel.results[0],
     efectivo_esperado: esperado,
+    cajon,
   };
 }
 

@@ -74,6 +74,28 @@ export function compartirWhatsApp(v, telefono) {
   window.open(`https://wa.me/${destino}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
 }
 
+/** Arqueo por denominación en el corte: contado vs. estimado, con subtotales de billetes y monedas. */
+function arqueoTicket(c, filas) {
+  const t = c.turno;
+  const den = (d) => (Number(d) < 1 ? `${Math.round(Number(d) * 100)}c` : `$${Number(d)}`);
+  const subtotales = (o) => {
+    let b = 0; let m = 0; let nb = 0; let nm = 0;
+    for (const [d, n] of Object.entries(o || {})) { if (Number(d) >= 20) { b += d * n; nb += Number(n); } else { m += d * n; nm += Number(n); } }
+    return [[`Billetes (${nb} pz)`, dinero(b)], [`Monedas (${nm} pz)`, dinero(m)]];
+  };
+  if (t.denominaciones) {
+    const filasArq = c.cajon?.arqueo?.length
+      ? c.cajon.arqueo.filter((f) => f.contado || f.estimado).map((f) => [`${f.contado} × ${den(f.valor)}${f.diferencia ? ` (${f.diferencia > 0 ? '+' : ''}${f.diferencia})` : ''}`, dinero(f.contado * f.valor)])
+      : Object.entries(t.denominaciones).filter(([, n]) => Number(n) > 0).sort((a, b) => b[0] - a[0]).map(([d, n]) => [`${n} × ${den(d)}`, dinero(Number(d) * Number(n))]);
+    return `<div class="sep"></div><div class="b">Arqueo${c.cajon?.arqueo?.length ? ' (entre paréntesis: vs. estimado)' : ''}</div><table>${filas(filasArq)}${filas(subtotales(t.denominaciones))}</table>`;
+  }
+  if (!t.cerrado && c.cajon && Object.keys(c.cajon.piezas || {}).length) {
+    const p = Object.entries(c.cajon.piezas).sort((a, b) => b[0] - a[0]).map(([d, n]) => [`${n} × ${den(d)}`, dinero(Number(d) * n)]);
+    return `<div class="sep"></div><div class="b">Cajón estimado (precisión ${c.cajon.precision}%)</div><table>${filas(p)}${filas(subtotales(c.cajon.piezas))}</table>`;
+  }
+  return '';
+}
+
 export function corteHtml(c, tienda = estado.tienda) {
   const t = c.turno;
   const filas = (pares) => pares.map(([a, b, cls = '']) => `<tr class="${cls}"><td>${esc(a)}</td><td class="d">${esc(b)}</td></tr>`).join('');
@@ -104,8 +126,7 @@ export function corteHtml(c, tienda = estado.tienda) {
     ])}</table>
     ${c.movimientos.length ? `<div class="sep"></div><div class="b">Movimientos</div><table>${filas(c.movimientos.map((m) =>
       [`${m.tipo === 'entrada' ? '+' : '-'} ${m.motivo}`, dinero(m.monto)]))}</table>` : ''}
-    ${t.denominaciones ? `<div class="sep"></div><div class="b">Arqueo</div><table>${filas(Object.entries(t.denominaciones).filter(([, n]) => Number(n) > 0)
-      .map(([d, n]) => [`${n} × ${dinero(d)}`, dinero(Number(d) * Number(n))]))}</table>` : ''}
+    ${arqueoTicket(c, filas)}
     <div class="sep"></div><br><div class="c">_______________________</div><div class="c">Firma</div>
   </div>`;
 }

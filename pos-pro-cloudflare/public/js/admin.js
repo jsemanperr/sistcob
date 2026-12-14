@@ -172,9 +172,10 @@ const SECCIONES = [
     ],
   },
   {
-    titulo: '🎯 Meta y gastos', desc: 'La meta aparece en Inicio y en el resumen de Telegram. Los gastos restan a la utilidad para darte la utilidad neta.',
+    titulo: '🎯 Meta, tope de caja y gastos', desc: 'La meta aparece en Inicio y en el resumen de Telegram. El tope de efectivo dispara el aviso de retiro. Los gastos restan a la utilidad para darte la utilidad neta.',
     campos: [
       { clave: 'meta_diaria', etq: 'Meta de ventas por día (MXN)', tipo: 'numero', min: 0, max: 100000000, ayuda: '0 = sin meta.' },
+      { clave: 'tope_efectivo', etq: 'Tope de efectivo en caja (MXN)', tipo: 'numero', min: 0, max: 100000000, ayuda: 'Al pasarlo, la caja sugiere un retiro de billetes grandes y avisa por Telegram. 0 = sin tope.' },
       { clave: 'categorias_gasto', etq: 'Categorías de gasto', completo: true, ayuda: 'Separadas por comas. Ej. Renta, Luz, Sueldos, Gasolina, Otros' },
     ],
   },

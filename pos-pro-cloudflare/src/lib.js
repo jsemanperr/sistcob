@@ -228,6 +228,7 @@ export const CONFIG_DEFAULT = {
   tg_alerta_stock: '1',
   tg_alerta_seguridad: '1',
   meta_diaria: '0',
+  tope_efectivo: '0',
   categorias_gasto: 'Renta,Luz,Agua,Gas,Internet y teléfono,Sueldos,Gasolina,Mantenimiento,Limpieza,Papelería,Publicidad,Impuestos,Otros',
   pago_clabe: '',
   pago_banco: '',
@@ -268,6 +269,7 @@ export function validarConfig(clave, v) {
     case 'tg_venta_minima': return num(0, 10_000_000, 'Venta grande desde');
     case 'tg_hora_resumen': return num(0, 23, 'Hora del resumen', true);
     case 'meta_diaria': return num(0, 100_000_000, 'Meta de ventas del día');
+    case 'tope_efectivo': return num(0, 100_000_000, 'Tope de efectivo en caja');
     case 'pago_clabe': {
       const c = t.replace(/\s/gu, '');
       if (c && !/^\d{18}$/u.test(c)) mal('La CLABE son 18 dígitos');
@@ -293,7 +295,7 @@ export function validarConfig(clave, v) {
     default: return t.slice(0, 500);
   }
 }
-export const CONFIG_PRIVADA = new Set(['secreto_sesion', 'telegram_token', 'telegram_secreto', 'telegram_huella', 'tg_ultimo_resumen']);
+export const CONFIG_PRIVADA = new Set(['secreto_sesion', 'telegram_token', 'telegram_secreto', 'telegram_huella', 'tg_ultimo_resumen', 'tg_tope_turno']);
 
 export async function leerConfig(env) {
   const { results } = await env.DB.prepare('SELECT clave, valor FROM config').all();

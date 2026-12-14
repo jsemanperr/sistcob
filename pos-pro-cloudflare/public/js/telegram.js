@@ -75,7 +75,7 @@ registrarRuta('telegram', {
           <div class="comandos-tg">${[
             ['/hoy', 'Ventas, utilidad, formas de pago y top de hoy (con botones para cambiar de periodo)'], ['/ayer /semana /mes', 'El mismo resumen por periodo'],
             ['/horas', 'Ventas por hora de hoy contra ayer, y cómo vas a esta hora'], ['/meta 15000', 'Ver o poner la meta del día'],
-            ['/cajas', 'Cajas abiertas y efectivo en cajón'], ['/cortes', 'Últimos cortes con faltantes y sobrantes'],
+            ['/cajas', 'Cajas abiertas y efectivo en cajón'], ['/cajon', 'Billetes y monedas que hay en cada caja'], ['/cortes', 'Últimos cortes con faltantes y sobrantes'],
             ['/ultimas', 'Últimas 10 ventas (toca una para el detalle)'], ['/ticket 125', 'Detalle, ticket digital y botón para cancelar'],
             ['/cancelar 125 motivo', 'Cancela una venta (pide confirmación, regresa el inventario)'],
             ['/precio coca', 'Ficha del producto: precio, margen, existencia, días que alcanza; con botones de precio, entrada y merma'],

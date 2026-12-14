@@ -456,8 +456,60 @@ div.cantidad-grande { display: flex; align-items: center; justify-content: flex-
 .pieza.moneda { color: #3f3a2e; background: #e8dcb0; border-radius: 999px; }
 .modal-exito .desglose { justify-content: center; margin-top: 10px; }
 .modal-exito .desglose .pieza { font-size: 16px; padding: 6px 12px; }
-.contador-den { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 8px 18px; }
+/* Monedas con su metal: $10 bimetálica (centro dorado, anillo plateado), $5/$2/$1 de acero, centavos dorados chicos */
+.denom.moneda.m10 { background: radial-gradient(circle at 40% 35%, #fff3c4, #d9b649 45%, #a8862a 56%, #e6e8ea 58%, #b8bcc2 85%, #8d9298); box-shadow: inset 0 0 0 2px #9aa0a6, 0 1px 3px rgba(0,0,0,.25); color: #3a2f12; }
+.denom.moneda.m5, .denom.moneda.m2, .denom.moneda.m1 { background: radial-gradient(circle at 35% 30%, #fafbfc, #c4c9cf 60%, #8b9198); box-shadow: inset 0 0 0 3px #a9afb6, 0 1px 3px rgba(0,0,0,.25); color: #2d3238; }
+.denom.moneda.m5 { width: 46px; height: 46px; }
+.denom.moneda.m2 { width: 42px; height: 42px; }
+.denom.moneda.m1 { width: 39px; height: 39px; }
+.denom.moneda.m0_5, .denom.moneda.m0_2, .denom.moneda.m0_1 { width: 35px; height: 35px; font-size: 11px; }
+.denom.moneda.m20 { background: radial-gradient(circle at 40% 35%, #e9ecef, #b9bfc6 45%, #8e959c 56%, #f3dc8b 58%, #caa53c 85%, #a07f22); color: #2a2a2a; }
+.denom.billete::after { content: ''; position: absolute; inset: 4px auto 4px 6px; width: 10px; border-radius: 50%; background: rgba(255,255,255,.18); }
+.denom.billete { position: relative; }
+.pieza.moneda.m10 { background: linear-gradient(135deg, #f3dc8b, #c9a640); color: #3a2f12; box-shadow: inset 0 0 0 2px #b8bcc2; }
+.pieza.moneda.m5, .pieza.moneda.m2, .pieza.moneda.m1 { background: linear-gradient(135deg, #eef0f2, #c4c9cf); color: #2d3238; }
+.desglose .n-piezas { font-size: 11px; color: var(--tenue); align-self: center; }
+.desglose.izq { justify-content: flex-start; margin-top: 0; }
+.aviso-cambio { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--ambar-claro); color: var(--ambar-txt); font-size: 13px; line-height: 1.5; }
+.aviso-cambio .pieza { margin: 0 2px; }
+.tip-cambio { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--azul-claro); color: var(--azul-txt); font-size: 13px; }
+.btn-badge { border: 0; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; }
+.grid-2 > .card.completo { grid-column: 1 / -1; margin-top: 0; }
+
+/* Cajón en vivo: una columna por denominación */
+.cajon-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: 8px; align-items: end; }
+.col-cajon { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.col-cajon .n-cajon { font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums; }
+.col-cajon .barra-cajon { width: 100%; max-width: 46px; height: 92px; border-radius: 8px; background: var(--borde); display: flex; align-items: flex-end; overflow: hidden; }
+.col-cajon .barra-cajon span { display: block; width: 100%; border-radius: 6px 6px 0 0; transition: height .4s; }
+.col-cajon .barra-cajon .billete { background: linear-gradient(180deg, var(--c1), var(--c2)); }
+.col-cajon .barra-cajon .moneda { background: linear-gradient(180deg, #e9dfb8, #b9a467); }
+.col-cajon .barra-cajon .moneda.m10 { background: linear-gradient(180deg, #f3dc8b, #c9a640); }
+.col-cajon .barra-cajon .moneda.m5, .col-cajon .barra-cajon .moneda.m2, .col-cajon .barra-cajon .moneda.m1 { background: linear-gradient(180deg, #eef0f2, #9aa0a6); }
+.col-cajon .den-cajon { font-size: 12px; font-weight: 800; }
+.col-cajon .imp-cajon { font-size: 11px; color: var(--tenue); font-variant-numeric: tabular-nums; }
+.col-cajon.vacia .n-cajon { color: var(--tenue); }
+.col-cajon.poca .n-cajon { color: var(--ambar-txt); }
+.col-cajon.poca .barra-cajon { box-shadow: inset 0 0 0 2px var(--ambar-claro); }
+.cajon-pie { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--borde); font-size: 14px; }
+.cajon-pie small { color: var(--tenue); }
+.tabla.arqueo-den .pieza { font-size: 12px; display: inline-block; min-width: 54px; text-align: center; }
+.ver-esp .contador-den { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
+
+.contador-den { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px 18px; }
+.grupo-den { display: flex; flex-direction: column; gap: 6px; }
+.tit-den { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--tenue); }
+.cab-den { display: none; }
 .fila-den { display: grid; grid-template-columns: 78px 32px 56px 32px minmax(70px, 1fr); align-items: center; gap: 5px; }
+.esp-den { display: none; font-size: 12px; font-weight: 700; text-align: center; border-radius: 999px; padding: 2px 6px; background: var(--borde); white-space: nowrap; }
+.ver-esp .fila-den.con-esperado { grid-template-columns: 78px 32px 56px 32px minmax(64px, 1fr) 62px; }
+.ver-esp .esp-den { display: inline-block; }
+.esp-den.ok { background: var(--verde-claro); color: var(--verde-txt); }
+.esp-den.mas { background: var(--azul-claro); color: var(--azul-txt); }
+.esp-den.menos { background: var(--rojo-claro); color: var(--rojo-txt); }
+.partes-den { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.partes-den b { font-size: 15px; }
+.partes-den small { color: var(--tenue); }
 .fila-den .denom.moneda { justify-self: center; }
 .fila-den input { text-align: center; font-weight: 700; padding: 8px 4px; min-height: 0; }
 .fila-den .sub-den { font-size: 13px; color: var(--tenue); text-align: right; font-variant-numeric: tabular-nums; }
@@ -679,3 +731,11 @@ html { scrollbar-color: var(--borde-2) transparent; scrollbar-width: thin; }
 }
 .nowrap { white-space: nowrap; }
 @media (hover: none), (max-width: 860px) { .acciones-rapidas kbd { display: none; } }
+.cajon-card { margin-bottom: 16px; }
+@media (max-width: 600px) {
+  .cajon-cols { grid-template-columns: repeat(var(--n, 11), minmax(0, 1fr)); gap: 3px; }
+  .col-cajon .imp-cajon { display: none; }
+  .col-cajon .den-cajon { font-size: 9.5px; letter-spacing: -.2px; white-space: nowrap; }
+  .col-cajon .barra-cajon { height: 70px; }
+  .col-cajon .n-cajon { font-size: 14px; }
+}

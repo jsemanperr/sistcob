@@ -39,7 +39,7 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 **Telegram (bot)**
 - El administrador conecta su bot de @BotFather en el menú Telegram y cada usuario vincula su chat con un código de un solo uso.
 - Alertas al momento: ventas grandes, cancelaciones y devoluciones, cortes con sobrante o faltante y su arqueo, retiros de efectivo, productos que llegan al mínimo, entradas de administradores y bloqueos por intentos fallidos.
-- Consultas: `/hoy`, `/ayer`, `/semana`, `/mes`, `/cajas`, `/ultimas`, `/ticket`, `/precio`, `/stock`, `/top`, `/deudores` y `/faker`. Cada usuario solo ve lo que su rol permite.
+- Consultas: `/hoy`, `/ayer`, `/semana`, `/mes`, `/cajas`, `/cajon`, `/ultimas`, `/ticket`, `/precio`, `/stock`, `/top`, `/deudores` y `/faker`. Cada usuario solo ve lo que su rol permite.
 - Botones fijos abajo del chat (Hoy, Cajas, Últimas, Stock, Top, Reporte, Datos de prueba, Menú) y palabras sin diagonal: `hoy`, `cajas`, `stock`, `cambiar precio coca 21.50`… Lo que no es comando se busca como producto.
 - Operación desde el chat: `/cambiar_precio` (con botón de confirmar, aviso si queda debajo del costo y protección si alguien lo cambió mientras), `/entrada` y `/merma` (mueven el kardex), `/inventario`, `/cliente` y `/reporte hoy|semana|mes|productos` (archivo CSV para Excel). Todo queda en la bitácora con origen «telegram».
 - Datos de prueba desde el chat: `/faker clientes 50`, `fake productos 20 json` (sin diagonal también) o `/faker todo` para recibir los 8 tipos. Si no pones tipo, salen botones.
@@ -67,6 +67,15 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 - `/abono juan 200` o 💵 en `/deudores`; `/cancelar 125 motivo` o ❌ en el ticket. Ambos piden confirmación y quedan en la bitácora.
 - Horas en la zona de la tienda, botón de ticket digital y alertas con botones (Ver ticket, Qué surtir, Últimos cortes).
 - Se entiende escrito natural: *cuánto vendí*, *cómo vamos*, *por hora*, *qué surtir*…
+
+**Billetes y monedas 3.2 (cajón en vivo)**
+- **Cajón en vivo**: el POS lleva la cuenta de cuántos billetes y monedas hay de cada denominación. Usa el fondo contado, lo que dio cada cliente, el cambio que se le regresó, las entradas, los retiros, los abonos y las devoluciones. Se ve en Caja y cortes, con el botón 🗃 Cajón de la pantalla de cobro y en Telegram con `/cajon`. Trae totales de billetes y monedas, número de piezas y una **precisión**: qué parte del efectivo se registró pieza por pieza y cuánto es estimado.
+- **Cambio inteligente**: el desglose del cambio sale de lo que de verdad hay en el cajón. Si no alcanza, avisa qué falta, por ejemplo "faltan 2 monedas de $1". Cada venta guarda qué billetes dio el cliente y qué cambio se entregó (migración `0005_cajon.sql`).
+- **Menos monedas**: al cobrar sugiere cuánto pedirle al cliente para que el cambio salga redondo. Por ejemplo, si te da $2 más, le regresas $20 en lugar de 4 piezas.
+- **Poco cambio**: avisa cuando quedan menos de 3 piezas de las denominaciones de $1 a $50.
+- **Tope de efectivo** (Configuración → Meta, tope de caja y gastos): al pasarlo, la caja sugiere un **retiro de billetes grandes** que deja al menos el fondo, y lo registra con un clic y las piezas ya contadas. También avisa una vez por Telegram.
+- **Corte Z con arqueo por denominación**: casilla para ver cuántas piezas debería haber de cada una (sin marcar es conteo a ciegas). Marca en verde o rojo la pieza que sobra o falta, separa billetes y monedas, y acepta las flechas ↑ ↓ para contar. El historial, el corte impreso y la alerta de Telegram comparan lo contado contra lo estimado.
+- Monedas con su metal: la de $10 es bimetálica, las de $5, $2 y $1 son de acero y los centavos son dorados. La tabla de movimientos muestra las piezas de cada entrada o retiro.
 
 **Modo oscuro:** en Mi cuenta → Tema (claro, oscuro o automático según el sistema), por equipo.
 

@@ -3,7 +3,7 @@ import {
   estado, api, $, $$, esc, dinero, cantidad, fecha, r2, toast, error, modal, formulario, registrarRuta, encabezado, tabla, puede,
 } from './core.js';
 import { imprimirCorte, nombreMetodo } from './ticket.js';
-import { contador } from './denominaciones.js';
+import { contador, cajonHtml, arqueoHtml, piezaHtml } from './denominaciones.js';
 
 const cajas = () => String(estado.tienda.cajas || 'Caja 1').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -39,15 +39,15 @@ export async function dialogoAbrirCaja() {
   return r?.turno ? r : null;
 }
 
-export async function dialogoMovimiento(tipo) {
-  const cont = contador({ id: 'conteo-mov' });
+export async function dialogoMovimiento(tipo, { monto = '', motivo = '', piezas = null } = {}) {
+  const cont = contador({ id: 'conteo-mov', inicial: piezas || {} });
   const r = await modal({
     titulo: tipo === 'entrada' ? '➕ Entrada de efectivo' : '➖ Salida / retiro de efectivo', ancho: 620,
     cuerpo: `<div class="form-grid">
-        <label class="field"><span>Monto</span><input id="monto-mov" class="cantidad-grande" inputmode="decimal" autofocus></label>
-        <label class="field"><span>Motivo</span><input id="motivo-mov" maxlength="160" placeholder="${tipo === 'entrada' ? 'Ej. Cambio adicional' : 'Ej. Retiro parcial (sangría), pago a proveedor'}"></label>
+        <label class="field"><span>Monto</span><input id="monto-mov" class="cantidad-grande" inputmode="decimal" autofocus value="${esc(String(monto))}"></label>
+        <label class="field"><span>Motivo</span><input id="motivo-mov" maxlength="160" value="${esc(motivo)}" placeholder="${tipo === 'entrada' ? 'Ej. Cambio adicional' : 'Ej. Retiro parcial (sangría), pago a proveedor'}"></label>
       </div>
-      <details class="conteo-plegable"><summary>💵 Contar por billetes y monedas</summary>${cont.html}</details>`,
+      <details class="conteo-plegable" ${piezas ? 'open' : ''}><summary>💵 Contar por billetes y monedas</summary>${cont.html}</details>`,
     acciones: [{ texto: 'Cancelar', clase: 'ghost' }, {
       texto: 'Registrar', clase: 'primary', accion: async (cerrar, raiz) => {
         const monto = Number($('#monto-mov', raiz).value.replace(',', '.'));
@@ -64,6 +64,13 @@ export async function dialogoMovimiento(tipo) {
   return r;
 }
 
+function piezasMov(j) {
+  let o = null;
+  try { o = typeof j === 'string' ? JSON.parse(j) : j; } catch { o = null; }
+  if (!o) return '<span class="muted">—</span>';
+  return `<div class="desglose izq">${Object.entries(o).sort((a, b) => b[0] - a[0]).map(([d, n]) => piezaHtml(Number(d), n)).join('')}</div>`;
+}
+
 function resumenHtml(c) {
   const t = c.turno;
   return `<div class="kpis">
@@ -72,22 +79,29 @@ function resumenHtml(c) {
       <div class="kpi"><div class="etq">Tarjeta</div><div class="val">${esc(dinero(c.por_metodo.tarjeta || 0))}</div><div class="sub">Transferencias ${esc(dinero(c.por_metodo.transferencia || 0))}</div></div>
       <div class="kpi"><div class="etq">Artículos</div><div class="val">${esc(cantidad(c.ventas.articulos, 'pz'))}</div><div class="sub">Descuentos ${esc(dinero(c.ventas.descuentos))}</div></div>
     </div>
+      ${c.cajon ? `<div class="card cajon-card"><h2>🗃 ${t.cerrado ? 'Cajón estimado al cierre' : 'Cajón en vivo'}</h2>${cajonHtml(c.cajon)}
+        ${!t.cerrado && c.cajon.retiro ? `<div class="aviso-cambio">💰 El efectivo pasó el tope de ${esc(dinero(c.cajon.tope))}. Retiro sugerido: ${Object.entries(c.cajon.retiro.piezas).sort((a, b) => b[0] - a[0]).map(([d, n]) => piezaHtml(Number(d), n)).join(' ')} = <b>${esc(dinero(c.cajon.retiro.monto))}</b>
+          <button class="btn sm primary" data-a="retiro">Registrar retiro</button></div>` : ''}
+        ${c.cajon.arqueo?.length ? `<h3 style="margin-top:14px">Arqueo por denominación</h3>${arqueoHtml(c.cajon.arqueo)}` : ''}</div>` : ''}
     <div class="grid-2">
       <div class="card"><h2>Por forma de pago</h2>${tabla([{ titulo: 'Método', valor: (f) => esc(nombreMetodo(f[0])) }, { titulo: 'Importe', clase: 'num', valor: (f) => esc(dinero(f[1])) }],
         Object.entries(c.por_metodo), { vacio: 'Aún no hay ventas' })}</div>
       <div class="card"><h2>Movimientos de efectivo</h2>${tabla([
         { titulo: 'Hora', valor: (m) => esc(fecha(m.fecha)) }, { titulo: 'Tipo', valor: (m) => `<span class="badge ${m.tipo === 'entrada' ? 'verde' : 'rojo'}">${esc(m.tipo)}</span>` },
-        { titulo: 'Motivo', campo: 'motivo' }, { titulo: 'Monto', clase: 'num', valor: (m) => esc(dinero(m.monto)) }], c.movimientos, { vacio: 'Sin entradas ni salidas' })}</div>
+        { titulo: 'Motivo', campo: 'motivo' }, { titulo: 'Monto', clase: 'num', valor: (m) => esc(dinero(m.monto)) },
+        { titulo: 'Piezas', valor: (m) => piezasMov(m.denominaciones) }], c.movimientos, { vacio: 'Sin entradas ni salidas' })}</div>
     </div>`;
 }
 
 async function cerrarCaja(c, recargar) {
-  const cont = contador({ id: 'conteo-cierre' });
+  const cont = contador({ id: 'conteo-cierre', esperado: c.cajon?.piezas || {} });
   let valores = {};
   const r = await modal({
-    titulo: `🔒 Corte Z · ${c.turno.caja}`, ancho: 700,
-    cuerpo: `<p class="muted">Cuenta el efectivo del cajón: toca cada billete o moneda, usa + y −, o escribe solo el total.</p>
-      ${cont.html}
+    titulo: `🔒 Corte Z · ${c.turno.caja}`, ancho: 820,
+    cuerpo: `<p class="muted">Cuenta el efectivo del cajón: toca cada billete o moneda, usa + y − (o las flechas ↑ ↓), o escribe solo el total.</p>
+      ${c.cajon ? '<label class="check"><input type="checkbox" id="ver-esp"> Mostrar cuántas piezas debería haber de cada una (sin marcar = conteo a ciegas)</label>' : ''}
+      <div id="zona-conteo">${cont.html}</div>
+
       <div class="form-grid" style="margin-top:12px"><label class="field"><span>Total contado</span><input id="contado" class="cantidad-grande" inputmode="decimal"></label>
       <div class="field"><span>Esperado</span><div class="cantidad-grande neutro">${esc(dinero(c.efectivo_esperado))}</div></div></div>
       <div id="dif" class="diferencia"></div>
@@ -109,7 +123,12 @@ async function cerrarCaja(c, recargar) {
         $('#dif', raiz).innerHTML = Math.abs(d) < 0.01 ? '<span class="badge verde">✔ Cuadra exacto</span>'
           : `<span class="badge ${d > 0 ? 'azul' : 'rojo'}">${d > 0 ? 'Sobrante' : 'Faltante'}: ${esc(dinero(Math.abs(d)))}</span>`;
       };
-      cont.conectar(raiz, (t, v) => { valores = v; if (Object.keys(v).length) total.value = String(t); dif(); });
+      cont.conectar(raiz, (t, v) => {
+        valores = v;
+        if (Object.keys(v).length) total.value = String(t);
+        dif();
+      });
+      $('#ver-esp', raiz)?.addEventListener('change', (e) => $('#zona-conteo', raiz).classList.toggle('ver-esp', e.target.checked));
       total.addEventListener('input', dif);
     },
   });
@@ -141,6 +160,9 @@ async function render(cont) {
       $$('[data-a]', zona).forEach((b) => b.addEventListener('click', async () => {
         const a = b.dataset.a;
         if (a === 'entrada' || a === 'salida') { if (await dialogoMovimiento(a)) pintar(); }
+        if (a === 'retiro' && c.cajon?.retiro) {
+          if (await dialogoMovimiento('salida', { monto: c.cajon.retiro.monto, motivo: 'Retiro parcial (sangría)', piezas: c.cajon.retiro.piezas })) pintar();
+        }
         if (a === 'x') imprimirCorte(c);
         if (a === 'z') {
           if (c.turno.usuario_id !== estado.usuario.id && !puede('turnos_todos')) return toast('Solo quien abrió la caja o un gerente puede cerrarla', 'error');

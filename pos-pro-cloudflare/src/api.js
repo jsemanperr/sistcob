@@ -10,7 +10,7 @@ import {
 } from './ventas.js';
 import { datosDemo } from './demo.js';
 import {
-  rutasTelegram, webhookTelegram, autoConfigurarTelegram, notificar, enFondo, alertaVenta, alertaStock, alertaCorte, escTg,
+  rutasTelegram, webhookTelegram, autoConfigurarTelegram, notificar, enFondo, alertaVenta, alertaStock, alertaCorte, escTg, avisoTopeEfectivo,
 } from './telegram.js';
 import { generarFaker, exportarFaker, TIPOS_FAKER } from './faker.js';
 import { rutasGastos, calcularAvisos, datosInicio } from './gastos.js';
@@ -350,6 +350,7 @@ export async function manejarApi(request, env, url, ctx) {
         if (m) await notificar(env, m, { tipo: 'venta', teclado: [[['🧾 Ver ticket', '/ticket ' + r.venta.id]]] });
         const st = await alertaStock(env, r.venta);
         if (st) await notificar(env, st, { permiso: 'inventario', tipo: 'stock', teclado: [[['🛒 Qué surtir', '/surtir'], ['📦 Stock bajo', '/stock']]] });
+        await avisoTopeEfectivo(env, cfg, r.venta.turno_id);
       })());
     }
     return json(r, r.duplicada ? 200 : 201);
@@ -846,7 +847,7 @@ function permisosDe(u) {
 function tiendaPublica(cfg) {
   const claves = ['tienda_nombre', 'tienda_rfc', 'tienda_direccion', 'tienda_telefono', 'ticket_pie', 'ticket_ancho', 'moneda',
     'zona_horaria', 'puntos_pct', 'puntos_valor', 'desc_max_cajero', 'desc_max_gerente', 'bascula_prefijo', 'bascula_modo', 'cajas',
-    'denominaciones', 'requerir_turno', 'meta_diaria', 'pago_clabe', 'pago_banco', 'pago_titular', 'categorias_gasto'];
+    'denominaciones', 'requerir_turno', 'meta_diaria', 'tope_efectivo', 'pago_clabe', 'pago_banco', 'pago_titular', 'categorias_gasto'];
   return Object.fromEntries(claves.map((k) => [k, cfg[k]]));
 }
 

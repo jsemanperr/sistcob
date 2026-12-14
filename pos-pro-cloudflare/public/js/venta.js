@@ -6,7 +6,7 @@ import {
 import { imprimirTicket, compartirWhatsApp, nombreMetodo, imprimirCotizacion, urlTicket } from './ticket.js';
 import { svgQr } from './qr.js';
 import { dialogoAbrirCaja, dialogoMovimiento } from './caja.js';
-import { listaDenominaciones, chipDenominacion, desgloseHtml } from './denominaciones.js';
+import { listaDenominaciones, chipDenominacion, desgloseHtml, desglose, aObjeto, piezaHtml, fmtDen, cajonHtml } from './denominaciones.js';
 
 const CLAVE_CATALOGO = 'pos_catalogo_v1';
 const CLAVE_VENTA = 'pos_venta_actual';
@@ -353,13 +353,45 @@ function pintarTurno() {
   const el = $('#estado-turno', vistaRaiz);
   if (!el) return;
   if (turno?.turno) {
-    el.innerHTML = `<span class="punto verde"></span> ${esc(turno.turno.caja)} abierta · ${esc(turno.turno.usuario || '')}`;
+    const cj = turno.cajon;
+    el.innerHTML = `<span class="punto verde"></span> ${esc(turno.turno.caja)} abierta · ${esc(turno.turno.usuario || '')}
+      <button type="button" class="btn sm ghost" id="ver-cajon" title="Billetes y monedas que debería haber">🗃 Cajón ${esc(dinero(turno.efectivo_esperado))}</button>
+      ${cj?.retiro ? `<button type="button" class="badge rojo btn-badge" id="hacer-retiro" title="El efectivo pasó el tope de ${esc(dinero(cj.tope))}">💰 Haz un retiro de ${esc(dinero(cj.retiro.monto))}</button>` : ''}
+      ${cj?.poco_cambio?.length ? `<span class="badge ambar" title="Denominaciones con menos de 3 piezas">🪙 Poco cambio: ${esc(cj.poco_cambio.slice(0, 4).map((p) => fmtDen(p.valor)).join(', '))}</span>` : ''}`;
+    $('#ver-cajon', el).onclick = verCajon;
+    const r = $('#hacer-retiro', el);
+    if (r) r.onclick = hacerRetiro;
   } else {
     el.innerHTML = `<span class="punto rojo"></span> ${esc(estado.caja)} cerrada <button type="button" class="btn sm primary" id="abrir-caja">Abrir caja</button>`;
     $('#abrir-caja', el).onclick = abrirCaja;
   }
   const cola = leerCola();
   $('#estado-cola', vistaRaiz).innerHTML = cola.length ? `<span class="badge ambar">⏳ ${cola.length} venta(s) por enviar</span>` : '';
+}
+
+async function verCajon() {
+  await cargarTurno();
+  if (!turno?.cajon) return;
+  const op = await modal({
+    titulo: `🗃 Cajón en vivo · ${turno.turno.caja}`, ancho: 760,
+    cuerpo: `<p class="muted">Lo que debería haber, pieza por pieza: fondo, lo que dio cada cliente, el cambio entregado, entradas y retiros.</p>
+      ${cajonHtml(turno.cajon)}
+      <div class="fila-cobro" style="margin-top:12px"><span>Efectivo esperado</span><b>${esc(dinero(turno.efectivo_esperado))}</b></div>
+      ${turno.cajon.retiro ? `<div class="aviso-cambio">💰 Pasaste el tope de ${esc(dinero(turno.cajon.tope))}. Retiro sugerido: ${Object.entries(turno.cajon.retiro.piezas).sort((a, b) => b[0] - a[0]).map(([d, n]) => piezaHtml(Number(d), n)).join(' ')} = <b>${esc(dinero(turno.cajon.retiro.monto))}</b></div>` : ''}`,
+    acciones: [{ texto: 'Cerrar', clase: 'ghost' }, ...(turno.cajon.retiro ? [{ texto: '💰 Registrar retiro', clase: 'primary', valor: 'retiro' }] : []),
+      { texto: '➖ Salida', clase: '', valor: 'salida' }, { texto: '➕ Entrada', clase: '', valor: 'entrada' }],
+  });
+  if (op === 'retiro') await hacerRetiro();
+  else if (op === 'entrada' || op === 'salida') { const r = await dialogoMovimiento(op); if (r) { turno = r; pintarTurno(); } }
+  enfocar();
+}
+
+async function hacerRetiro() {
+  const ret = turno?.cajon?.retiro;
+  if (!ret) return;
+  const r = await dialogoMovimiento('salida', { monto: ret.monto, motivo: 'Retiro parcial (sangría)', piezas: ret.piezas });
+  if (r) { turno = r; pintarTurno(); }
+  enfocar();
 }
 
 async function cargarTurno() {
@@ -607,6 +639,17 @@ async function cobrar() {
   ];
   const pagado = () => r2(pagos.reduce((s, p) => s + p.monto, 0));
   const falta = () => r2(Math.max(c.total - pagado(), 0));
+  let recibidos = {}; // billetes tocados en el pago actual: { valor: cantidad }
+  const denPagos = {}; // billetes de los pagos en efectivo ya agregados
+  let denDesconocido = false; // algún pago en efectivo se tecleó sin tocar billetes
+  let cambioFinal = 0;
+  // Lo que hay en el cajón + lo que el cliente acaba de dar: con eso se arma el cambio.
+  const disponible = () => {
+    if (!turno?.cajon) return null;
+    const d = { ...turno.cajon.piezas };
+    for (const o of [denPagos, recibidos]) for (const [k, n] of Object.entries(o)) d[k] = (d[k] || 0) + n;
+    return d;
+  };
 
   const resultado = await modal({
     titulo: 'Cobrar', ancho: 720, clase: 'modal-cobro',
@@ -634,7 +677,6 @@ async function cobrar() {
     alAbrir: (raiz) => {
       const inp = $('#monto', raiz);
       const ref = $('#ref', raiz);
-      let recibidos = {}; // billetes tocados: { valor: cantidad }
       const pintarRecibidos = () => {
         $('#recibidos', raiz).innerHTML = metodo !== 'efectivo' ? '' : `${listaDenominaciones().filter((d) => d >= 1).map((d) => chipDenominacion(d, {
           extra: recibidos[d] ? `<span class="n">×${recibidos[d]}</span>` : '', atributos: 'title="Toca por cada billete o moneda que te dio el cliente"' })).join('')}
@@ -665,7 +707,8 @@ async function cobrar() {
         const cambio = totalPagado > c.total ? Math.min(r2(totalPagado - c.total), efectivo) : 0;
         $('#c-cambio', raiz).textContent = dinero(cambio);
         $('.fila-cobro.cambio', raiz).classList.toggle('activo', cambio > 0);
-        $('#c-desglose', raiz).innerHTML = desgloseHtml(cambio);
+        cambioFinal = cambio;
+        $('#c-desglose', raiz).innerHTML = desgloseHtml(cambio, { disponible: disponible() }) + sugerenciaMonedas(c.total, efectivo, cambio);
         emitirCliente({ pagado: totalPagado, cambio, transferencia: transf });
         pintarRecibidos();
       };
@@ -684,6 +727,12 @@ async function cobrar() {
         if (monto <= 0) return false;
         if (metodo !== 'efectivo' && monto > falta() + 0.009) { toast('Ese pago es mayor a lo que falta', 'error'); return false; }
         pagos.push({ metodo, monto, referencia: ref.value.trim() || undefined });
+        if (metodo === 'efectivo') {
+          const tocado = r2(Object.entries(recibidos).reduce((s, [v, n]) => s + Number(v) * n, 0));
+          if (Object.keys(recibidos).length && Math.abs(tocado - monto) < 0.01) {
+            for (const [k, n] of Object.entries(recibidos)) denPagos[k] = (denPagos[k] || 0) + n;
+          } else denDesconocido = true;
+        }
         recibidos = {};
         inp.value = '';
         ref.value = '';
@@ -703,7 +752,13 @@ async function cobrar() {
         actualizar();
       });
       inp.addEventListener('keydown', () => { recibidos = {}; }, true);
-      $('#lista-pagos', raiz).addEventListener('click', (e) => { const b = e.target.closest('[data-quitar]'); if (b) { pagos.splice(Number(b.dataset.quitar), 1); actualizar(); } });
+      $('#lista-pagos', raiz).addEventListener('click', (e) => {
+        const b = e.target.closest('[data-quitar]');
+        if (!b) return;
+        const [quitado] = pagos.splice(Number(b.dataset.quitar), 1);
+        if (quitado?.metodo === 'efectivo') { for (const k of Object.keys(denPagos)) delete denPagos[k]; denDesconocido = pagos.some((p) => p.metodo === 'efectivo'); }
+        actualizar();
+      });
       $('#agregar-pago', raiz).addEventListener('click', () => { raiz.agregarPago(); inp.focus(); });
       inp.addEventListener('input', actualizar);
       $('#imprimir', raiz).addEventListener('change', (e) => localStorage.setItem('pos_auto_imprimir', e.target.checked ? '1' : '0'));
@@ -729,6 +784,14 @@ async function cobrar() {
       pagos: pagos.map((p) => ({ metodo: p.metodo, monto: p.monto, referencia: p.referencia })),
       cotizacion_id: venta.cotizacion_id || undefined,
     };
+    // Billetes que dio el cliente y cambio que se le entrega: alimentan el cajón en vivo.
+    if (pagos.some((p) => p.metodo === 'efectivo')) {
+      if (!denDesconocido && Object.keys(denPagos).length) cuerpo.den_recibido = { ...denPagos };
+      if (cambioFinal > 0) {
+        const d = desglose(cambioFinal, listaDenominaciones(), disponible());
+        if (d.exacto && !d.sobra) cuerpo.den_cambio = aObjeto(d.piezas);
+      }
+    }
     const imprimir = $('#imprimir', raiz).checked;
     try {
       const r = await conAutorizacion((auth) => api('/ventas', { method: 'POST', body: { ...cuerpo, autorizacion: auth || venta.autorizacion || undefined } }),
@@ -766,9 +829,10 @@ function ventaTerminada(v, imprimir, pendiente = false) {
   canalCliente?.postMessage(gracias);
   setTimeout(() => { if (ultimoCobro === gracias) ultimoCobro = null; }, 12_000);
   if (imprimir) imprimirTicket(v);
+  if (!pendiente) cargarTurno();
   modal({
     titulo: pendiente ? '⏳ Venta guardada sin conexión' : `✅ Venta ${v.folio}`, ancho: 460, clase: 'modal-exito',
-    cuerpo: `<div class="exito">${v.cambio > 0 ? `<div class="etq">Cambio</div><div class="cambio-grande">${esc(dinero(v.cambio))}</div>${desgloseHtml(v.cambio)}` : `<div class="etq">Total</div><div class="cambio-grande neutro">${esc(dinero(v.total))}</div>`}
+    cuerpo: `<div class="exito">${v.cambio > 0 ? `<div class="etq">Cambio</div><div class="cambio-grande">${esc(dinero(v.cambio))}</div>${cambioRegistrado(v)}` : `<div class="etq">Total</div><div class="cambio-grande neutro">${esc(dinero(v.total))}</div>`}
       ${v.descuento > 0 ? `<p class="ahorro">El cliente ahorró ${esc(dinero(v.descuento))}</p>` : ''}
       ${v.puntos_ganados > 0 ? `<p class="muted">+${esc(String(v.puntos_ganados))} puntos para ${esc(v.cliente || '')}</p>` : ''}
       ${pendiente ? '<p class="muted">Se enviará al servidor en cuanto vuelva internet.</p>' : ''}</div>`,
@@ -795,6 +859,38 @@ function ventaTerminada(v, imprimir, pendiente = false) {
       document.addEventListener('keydown', tecla, true);
     },
   }).then(() => enfocar());
+}
+
+/** Desglose del cambio tal como se registró (o el sugerido si la venta no lo trae). */
+function cambioRegistrado(v) {
+  let d = null;
+  try { d = typeof v.den_cambio === 'string' ? JSON.parse(v.den_cambio) : v.den_cambio; } catch { d = null; }
+  if (!d || !Object.keys(d).length) return desgloseHtml(v.cambio);
+  const piezas = Object.entries(d).map(([k, n]) => ({ valor: Number(k), n: Number(n) })).sort((a, b) => b.valor - a.valor);
+  return `<div class="desglose">${piezas.map((p) => piezaHtml(p.valor, p.n)).join('')}</div>`;
+}
+
+/**
+ * Sugerencia para dar menos monedas: si el cliente agrega lo que sobra del total sobre $5 o $10,
+ * el cambio sale redondo. Ej. total $87, paga $100 → cambio $13 (3 piezas); con $2 más → $15 (2 piezas).
+ */
+function sugerenciaMonedas(total, efectivo, cambio) {
+  if (!(cambio > 0) || !(efectivo > 0)) return '';
+  const piezas = (m) => desglose(m).piezas.reduce((s, p) => s + p.n, 0);
+  const actual = piezas(cambio);
+  if (actual < 3) return '';
+  let mejor = null;
+  for (const base of [5, 10, 20]) {
+    const extra = r2((Math.round(cambio * 100) % (base * 100)) / 100);
+    if (!(extra > 0)) continue;
+    // Lo que le falta al cambio para llegar al siguiente múltiplo de $5, $10 o $20.
+    const pide = r2(base - extra);
+    const nuevo = r2(cambio + pide);
+    const n = piezas(nuevo);
+    if (n < actual && (!mejor || pide < mejor.pide)) mejor = { pide, nuevo, n };
+  }
+  if (!mejor) return '';
+  return `<div class="tip-cambio">💡 Si el cliente te da <b>${esc(dinero(mejor.pide))}</b> más, le regresas <b>${esc(dinero(mejor.nuevo))}</b> (${mejor.n} ${mejor.n === 1 ? 'pieza' : 'piezas'} en vez de ${actual}).</div>`;
 }
 
 function qrTicket(v) {
@@ -921,7 +1017,7 @@ async function menuCaja() {
   });
   if (op === 'entrada' || op === 'salida') {
     const r = await dialogoMovimiento(op);
-    if (r) turno = r;
+    if (r) { turno = r; pintarTurno(); }
   } else if (op === 'ultimo') {
     const v = JSON.parse(localStorage.getItem(CLAVE_ULTIMA) || 'null');
     if (v) imprimirTicket(v, { copia: true }); else toast('No hay ticket reciente', 'aviso');

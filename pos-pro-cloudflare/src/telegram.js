@@ -108,11 +108,36 @@ export async function alertaStock(env, v) {
   return `📦 <b>Stock bajo</b>\n${cruzaron.map((p) => `• ${escTg(p.nombre)}: quedan <b>${r2(p.stock)}</b> ${escTg(p.unidad)} (mínimo ${r2(p.stock_min)})`).join('\n')}`;
 }
 
+/** Avisa una sola vez por turno cuando el efectivo de la caja pasa el tope configurado. */
+export async function avisoTopeEfectivo(env, cfg, turnoId) {
+  const tope = Number(cfg.tope_efectivo) || 0;
+  if (!(tope > 0) || !turnoId) return;
+  const ya = await env.DB.prepare("SELECT valor FROM config WHERE clave = 'tg_tope_turno'").first();
+  if (String(ya?.valor || '') === String(turnoId)) return;
+  const { resumenTurno } = await import('./ventas.js');
+  const t = await env.DB.prepare('SELECT t.*, u.nombre AS usuario FROM turnos t JOIN usuarios u ON u.id = t.usuario_id WHERE t.id = ? AND t.cerrado IS NULL').bind(turnoId).first();
+  if (!t) return;
+  const c = await resumenTurno(env, t);
+  if (c.efectivo_esperado <= tope) return;
+  await env.DB.prepare("INSERT INTO config (clave, valor) VALUES ('tg_tope_turno', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor").bind(String(turnoId)).run();
+  const ret = c.cajon?.retiro;
+  await notificar(env, `💰 <b>${escTg(t.caja)} pasó el tope de efectivo</b>\nHay ${pesos(c.efectivo_esperado)} (tope ${pesos(tope)}) · ${escTg(t.usuario || '')}`
+    + `${ret ? `\nRetiro sugerido: ${escTg(piezasTg(ret.piezas))} = <b>${pesos(ret.monto)}</b>` : ''}`, {
+    tipo: 'caja', teclado: [[['🗃 Billetes y monedas', '/cajon'], ['💰 Cajas', '/cajas']]],
+  });
+}
+
 export function alertaCorte(c) {
   const t = c.turno;
   const d = Number(t.diferencia) || 0;
-  const den = t.denominaciones ? Object.entries(t.denominaciones).filter(([, n]) => n > 0)
-    .sort((a, b) => Number(b[0]) - Number(a[0])).map(([v, n]) => `${n}×$${v}`).join(' · ') : '';
+  let den = '';
+  if (t.denominaciones) {
+    const o = typeof t.denominaciones === 'string' ? JSON.parse(t.denominaciones) : t.denominaciones;
+    let b = 0; let m = 0;
+    for (const [v, n] of Object.entries(o)) { if (Number(v) >= 20) b += Number(v) * n; else m += Number(v) * n; }
+    const difs = (c.cajon?.arqueo || []).filter((f) => f.diferencia).map((f) => `${fmtDenTg(f.valor)} ${f.diferencia > 0 ? '+' : ''}${f.diferencia}`);
+    den = `${piezasTg(o)}\nBilletes $${r2(b).toFixed(2)} · Monedas $${r2(m).toFixed(2)}${difs.length ? `\nvs. estimado: ${difs.join(', ')}` : ''}`;
+  }
   return `🔒 <b>Corte Z · ${escTg(t.caja)}</b>\nCajero: ${escTg(t.usuario || '')}\nVentas: <b>${pesos(c.ventas.total)}</b> (${c.ventas.tickets} tickets)\n`
     + `${Object.entries(c.por_metodo).map(([m, v]) => `• ${escTg(m)}: ${pesos(v)}`).join('\n')}\n`
     + `Efectivo esperado: ${pesos(t.esperado ?? c.efectivo_esperado)}\nContado: ${pesos(t.contado)}\n`
@@ -232,6 +257,7 @@ const COMANDOS = [
   ['cancelar', 'Cancelar una venta: /cancelar 123 motivo', 'Ventas'],
   ['top', 'Más vendidos del mes', 'Ventas'],
   ['cajas', 'Cajas abiertas y efectivo', 'Caja'],
+  ['cajon', 'Billetes y monedas en cada caja', 'Caja'],
   ['cortes', 'Últimos cortes: faltantes y sobrantes', 'Caja'],
   ['gasto', 'Registrar gasto: /gasto 250 gasolina', 'Caja'],
   ['gastos', 'Gastos del mes por categoría', 'Caja'],
@@ -284,6 +310,7 @@ const PALABRAS = {
   avisos: '/avisos', pendientes: '/avisos', cortes: '/cortes', corte: '/cortes', gastos: '/gastos', meta: '/meta',
   surtir: '/surtir', 'que surtir': '/surtir', 'que compro': '/surtir', pedido: '/surtir', 'lista de compras': '/surtir',
   abono: '/abono', abonar: '/abono', cancelar: '/cancelar', 'cancelar venta': '/cancelar',
+  cajon: '/cajon', billetes: '/cajon', monedas: '/cajon', cambio: '/cajon', 'hay cambio': '/cajon', efectivo: '/cajon',
 };
 const CON_ARGUMENTOS = new Set(['/precio', '/ticket', '/cliente', '/entrada', '/merma', '/reporte', '/cambiar_precio', '/faker', '/alertas', '/gasto',
   '/gastos', '/meta', '/surtir', '/abono', '/cancelar']);
@@ -416,6 +443,7 @@ async function procesarUpdate(env, tg, upd, origen = '') {
     case '/mes': return resumenPeriodo(env, cfg, usuario, responder, `${hoy.slice(0, 8)}01`, hoy, 'Este mes', '/mes');
     case '/horas': case '/hora': return horas(env, cfg, usuario, responder);
     case '/cajas': return cajas(env, usuario, responder);
+    case '/cajon': return cajon(env, usuario, responder);
     case '/cortes': return cortes(env, cfg, usuario, responder);
     case '/ultimas': return ultimas(env, cfg, usuario, responder);
     case '/ticket': return ticket(env, cfg, usuario, responder, args[0], origen);
@@ -515,7 +543,38 @@ async function cajas(env, usuario, responder) {
   const { results } = await env.DB.prepare('SELECT t.*, u.nombre AS usuario FROM turnos t JOIN usuarios u ON u.id = t.usuario_id WHERE t.cerrado IS NULL').all();
   if (!results.length) return responder('💤 No hay cajas abiertas ahorita.');
   const res = await Promise.all(results.map((t) => resumenTurno(env, t)));
-  return responder(`💰 <b>Cajas abiertas</b>\n\n${res.map((c) => `<b>${escTg(c.turno.caja)}</b> · ${escTg(c.turno.usuario)}\nVentas ${pesos(c.ventas.total)} (${c.ventas.tickets})\nEfectivo en cajón: <b>${pesos(c.efectivo_esperado)}</b>`).join('\n\n')}`);
+  return responder(`💰 <b>Cajas abiertas</b>\n\n${res.map((c) => `<b>${escTg(c.turno.caja)}</b> · ${escTg(c.turno.usuario)}\nVentas ${pesos(c.ventas.total)} (${c.ventas.tickets})\nEfectivo en cajón: <b>${pesos(c.efectivo_esperado)}</b>${c.cajon ? `\n💵 ${pesos(c.cajon.billetes)} en billetes · 🪙 ${pesos(c.cajon.monedas)} en monedas${c.cajon.retiro ? `\n💰 Toca retiro de ${pesos(c.cajon.retiro.monto)}` : ''}` : ''}`).join('\n\n')}`,
+    { reply_markup: botonera([[['🗃 Billetes y monedas', '/cajon'], ['🔒 Cortes', '/cortes']]]) });
+}
+
+const fmtDenTg = (d) => (Number(d) < 1 ? `${Math.round(Number(d) * 100)}¢` : `$${Number(d).toLocaleString('es-MX')}`);
+/** "2×$500 · 3×$200 · 10×$10" ordenado de mayor a menor. */
+export function piezasTg(o) {
+  return Object.entries(o || {}).filter(([, n]) => Number(n) > 0).sort((a, b) => Number(b[0]) - Number(a[0]))
+    .map(([d, n]) => `${n}×${fmtDenTg(d)}`).join(' · ');
+}
+
+/** Cajón en vivo por caja: billetes, monedas, poco cambio y retiro sugerido. */
+async function cajon(env, usuario, responder) {
+  if (!puede(usuario, 'turnos_todos')) return sinPermiso(responder);
+  const { resumenTurno } = await import('./ventas.js');
+  const { results } = await env.DB.prepare('SELECT t.*, u.nombre AS usuario FROM turnos t JOIN usuarios u ON u.id = t.usuario_id WHERE t.cerrado IS NULL').all();
+  if (!results.length) return responder('💤 No hay cajas abiertas ahorita.');
+  const res = await Promise.all(results.map((t) => resumenTurno(env, t)));
+  const bloque = (c) => {
+    const k = c.cajon;
+    if (!k) return `<b>${escTg(c.turno.caja)}</b>: ${pesos(c.efectivo_esperado)}`;
+    const b = Object.fromEntries(Object.entries(k.piezas).filter(([d]) => Number(d) >= 20));
+    const m = Object.fromEntries(Object.entries(k.piezas).filter(([d]) => Number(d) < 20));
+    return `🗃 <b>${escTg(c.turno.caja)}</b> · ${escTg(c.turno.usuario || '')}\nEfectivo: <b>${pesos(c.efectivo_esperado)}</b> · precisión ${k.precision}%\n`
+      + `💵 Billetes ${pesos(k.billetes)} (${k.n_billetes} pz)${piezasTg(b) ? `\n   ${escTg(piezasTg(b))}` : ''}\n`
+      + `🪙 Monedas ${pesos(k.monedas)} (${k.n_monedas} pz)${piezasTg(m) ? `\n   ${escTg(piezasTg(m))}` : ''}`
+      + `${k.poco_cambio?.length ? `\n⚠️ Poco cambio: ${escTg(k.poco_cambio.map((p) => `${fmtDenTg(p.valor)} (${p.n})`).join(', '))}` : ''}`
+      + `${k.retiro ? `\n💰 Pasó el tope de ${pesos(k.tope)}: retira ${escTg(piezasTg(k.retiro.piezas))} = <b>${pesos(k.retiro.monto)}</b>` : ''}`;
+  };
+  return responder(`${res.map(bloque).join('\n\n')}\n\n<i>Estimado con el fondo, lo que dio cada cliente, el cambio, entradas y retiros.</i>`, {
+    reply_markup: botonera([[['🔄 Actualizar', '~/cajon'], ['💰 Cajas', '/cajas']]]),
+  });
 }
 
 async function ultimas(env, cfg, usuario, responder) {
