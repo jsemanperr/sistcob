@@ -129,6 +129,18 @@ function aplicarZoom(z) {
 }
 aplicarZoom(localStorage.getItem('pos_zoom') || '100');
 
+/** Tema claro, oscuro o automático (sigue al sistema). */
+const mqOscuro = window.matchMedia?.('(prefers-color-scheme: dark)');
+function aplicarTema(t) {
+  const v = ['claro', 'oscuro', 'auto'].includes(t) ? t : 'claro';
+  localStorage.setItem('pos_tema', v);
+  const oscuro = v === 'oscuro' || (v === 'auto' && mqOscuro?.matches);
+  document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', oscuro ? '#070c17' : '#0b1220');
+}
+aplicarTema(localStorage.getItem('pos_tema') || 'claro');
+mqOscuro?.addEventListener?.('change', () => { if (localStorage.getItem('pos_tema') === 'auto') aplicarTema('auto'); });
+
 async function miCuenta() {
   const yo = await api('/auth/yo');
   const op = await modal({
@@ -144,12 +156,20 @@ async function miCuenta() {
       <p style="margin-top:14px"><b>Tamaño de pantalla</b> <span class="muted">(en este equipo)</span></p>
       <div class="acciones-fila" id="zoom-opciones">${[['90', 'Compacto'], ['100', 'Normal'], ['115', 'Grande'], ['130', 'Extra grande']].map(([z, t]) =>
         `<button type="button" class="chip ${(localStorage.getItem('pos_zoom') || '100') === z ? 'activo' : ''}" data-zoom="${z}">${t}</button>`).join('')}
+      </div>
+      <p style="margin-top:14px"><b>Tema</b> <span class="muted">(en este equipo)</span></p>
+      <div class="acciones-fila" id="tema-opciones">${[['claro', '☀️ Claro'], ['oscuro', '🌙 Oscuro'], ['auto', '🖥 Automático']].map(([z, t]) =>
+        `<button type="button" class="chip ${(localStorage.getItem('pos_tema') || 'claro') === z ? 'activo' : ''}" data-tema="${z}">${t}</button>`).join('')}
       </div>`,
     alAbrir: (raiz, cerrar) => {
       $$('[data-v]', raiz).forEach((b) => b.addEventListener('click', () => cerrar(b.dataset.v)));
       $$('[data-zoom]', raiz).forEach((b) => b.addEventListener('click', () => {
         aplicarZoom(b.dataset.zoom);
         $$('[data-zoom]', raiz).forEach((x) => x.classList.toggle('activo', x === b));
+      }));
+      $$('[data-tema]', raiz).forEach((b) => b.addEventListener('click', () => {
+        aplicarTema(b.dataset.tema);
+        $$('[data-tema]', raiz).forEach((x) => x.classList.toggle('activo', x === b));
       }));
     },
   });

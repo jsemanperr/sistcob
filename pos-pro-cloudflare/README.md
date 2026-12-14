@@ -40,10 +40,14 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 - El administrador conecta su bot de @BotFather en el menú Telegram y cada usuario vincula su chat con un código de un solo uso.
 - Alertas al momento: ventas grandes, cancelaciones y devoluciones, cortes con sobrante o faltante y su arqueo, retiros de efectivo, productos que llegan al mínimo, entradas de administradores y bloqueos por intentos fallidos.
 - Consultas: `/hoy`, `/ayer`, `/semana`, `/mes`, `/cajas`, `/ultimas`, `/ticket`, `/precio`, `/stock`, `/top`, `/deudores` y `/faker`. Cada usuario solo ve lo que su rol permite.
+- Botones fijos abajo del chat (Hoy, Cajas, Últimas, Stock, Top, Reporte, Datos de prueba, Menú) y palabras sin diagonal: `hoy`, `cajas`, `stock`, `cambiar precio coca 21.50`… Lo que no es comando se busca como producto.
+- Operación desde el chat: `/cambiar_precio` (con botón de confirmar, aviso si queda debajo del costo y protección si alguien lo cambió mientras), `/entrada` y `/merma` (mueven el kardex), `/inventario`, `/cliente` y `/reporte hoy|semana|mes|productos` (archivo CSV para Excel). Todo queda en la bitácora con origen «telegram».
 - Datos de prueba desde el chat: `/faker clientes 50`, `fake productos 20 json` (sin diagonal también) o `/faker todo` para recibir los 8 tipos. Si no pones tipo, salen botones.
 - Resumen del día a la hora configurada (cron cada hora).
 
-**Generador de datos de prueba (faker):** clientes, productos (con EAN-13 válido), ventas, empleados, proveedores, direcciones, usuarios y tarjetas de prueba (marcadores inválidos). Los correos son `@gmail.com` inventados. Se descargan en CSV, JSON o SQL desde la web o desde Telegram; los productos, clientes y proveedores también se pueden cargar a la tienda para practicar.
+**Generador de datos de prueba (faker):** clientes, productos (con EAN-13 válido), ventas, empleados, proveedores, direcciones, usuarios y tarjetas de prueba (marcadores inválidos). Los correos son `@gmail.com` inventados. Se descargan en CSV, JSON o SQL desde la web o desde Telegram; los productos, clientes y proveedores también se pueden cargar a la tienda para practicar. Desde Telegram: `/faker cargar productos 20`.
+
+**Modo oscuro:** en Mi cuenta → Tema (claro, oscuro o automático según el sistema), por equipo.
 
 **Administración**
 - Usuarios con roles (admin, gerente, cajero), contraseña y PIN rápido.

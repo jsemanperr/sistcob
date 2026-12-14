@@ -228,6 +228,54 @@ export const CONFIG_DEFAULT = {
   tg_alerta_stock: '1',
   tg_alerta_seguridad: '1',
 };
+/** Valida y normaliza un valor de configuración; lanza HttpError 400 con un mensaje claro si no es válido. */
+export function validarConfig(clave, v) {
+  const t = String(v ?? '').trim();
+  const mal = (m) => { throw new HttpError(400, m); };
+  const num = (min, max, etq, entero = false) => {
+    const n = Number(t);
+    if (t === '' || !Number.isFinite(n) || n < min || n > max || (entero && !Number.isInteger(n))) mal(`${etq}: debe ser un número de ${min} a ${max}`);
+    return String(n);
+  };
+  const largo = { tienda_nombre: 80, tienda_direccion: 200, tienda_telefono: 30, ticket_pie: 300 };
+  if (clave in largo) {
+    if (clave === 'tienda_nombre' && !t) mal('El nombre de la tienda no puede ir vacío');
+    if (t.length > largo[clave]) mal(`Máximo ${largo[clave]} caracteres`);
+    return t;
+  }
+  if (clave === 'tienda_rfc') {
+    if (t && !/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/iu.test(t)) mal('El RFC no tiene un formato válido');
+    return t.toUpperCase();
+  }
+  if (/^(permitir_sin_stock|requerir_turno|tg_resumen_diario|tg_alerta_\w+)$/u.test(clave)) {
+    if (!['0', '1'].includes(t)) mal(`${clave}: debe ser 0 o 1`);
+    return t;
+  }
+  switch (clave) {
+    case 'ticket_ancho': if (!['58', '80', 'carta'].includes(t)) mal('Ancho de ticket no válido'); return t;
+    case 'moneda': if (!/^[A-Z]{3}$/u.test(t)) mal('Moneda no válida'); return t;
+    case 'bascula_modo': if (!['peso', 'precio'].includes(t)) mal('Modo de báscula no válido'); return t;
+    case 'bascula_prefijo': if (!/^\d{1,2}$/u.test(t)) mal('El prefijo de báscula son 1 o 2 dígitos'); return t;
+    case 'zona_horaria': return num(-12, 14, 'Zona horaria');
+    case 'puntos_pct': return num(0, 100, 'Puntos por compra (%)');
+    case 'puntos_valor': return num(0, 1000, 'Valor del punto');
+    case 'desc_max_cajero': case 'desc_max_gerente': return num(0, 100, 'Descuento máximo (%)');
+    case 'tg_venta_minima': return num(0, 10_000_000, 'Venta grande desde');
+    case 'tg_hora_resumen': return num(0, 23, 'Hora del resumen', true);
+    case 'cajas': {
+      const l = [...new Set(t.split(',').map((x) => x.trim()).filter(Boolean))];
+      if (!l.length || l.length > 30) mal('Escribe de 1 a 30 cajas separadas por comas');
+      if (l.some((x) => x.length > 30)) mal('Cada nombre de caja debe tener máximo 30 caracteres');
+      return l.join(',');
+    }
+    case 'denominaciones': {
+      const l = t.split(',').map((x) => x.trim()).filter(Boolean).map(Number);
+      if (!l.length || l.length > 20 || l.some((n) => !Number.isFinite(n) || n <= 0 || n > 100000)) mal('Las denominaciones deben ser números positivos separados por comas');
+      return [...new Set(l)].sort((x, y) => y - x).join(',');
+    }
+    default: return t.slice(0, 500);
+  }
+}
 export const CONFIG_PRIVADA = new Set(['secreto_sesion', 'telegram_token', 'telegram_secreto', 'telegram_huella', 'tg_ultimo_resumen']);
 
 export async function leerConfig(env) {

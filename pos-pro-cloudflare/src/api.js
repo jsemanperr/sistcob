@@ -1,7 +1,7 @@
 // Rutas de la API del POS.
 import {
   HttpError, json, leerJson, texto, numero, r2, r3, esGranel, exigir, puede, hashSecreto, verificarSecreto,
-  crearToken, leerToken, cookieSesion, leerCookie, COOKIE, ipCliente, auditar, sqlAuditar, leerConfig,
+  crearToken, leerToken, cookieSesion, leerCookie, COOKIE, ipCliente, auditar, sqlAuditar, leerConfig, validarConfig,
   CONFIG_DEFAULT, CONFIG_PRIVADA, rangoUtc, offsetHoras, verificarTotp, nuevoSecretoTotp,
 } from './lib.js';
 import {
@@ -792,7 +792,7 @@ export async function manejarApi(request, env, url, ctx) {
       const stmts = [];
       for (const [k, v] of Object.entries(b)) {
         if (!(k in CONFIG_DEFAULT) || CONFIG_PRIVADA.has(k)) continue;
-        const valor = String(v ?? '').slice(0, 500);
+        const valor = validarConfig(k, v);
         stmts.push(env.DB.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor').bind(k, valor));
       }
       if (stmts.length) await env.DB.batch([...stmts, sqlAuditar(env, yo, 'config', Object.keys(b).join(', '), request)]);
@@ -1189,7 +1189,7 @@ export async function datosDashboard(env, desde, hasta) {
 }
 
 /** Carga registros inventados al catálogo para probar la tienda (marcados como «Datos de prueba»). */
-async function cargarFaker(env, yo, b, request) {
+export async function cargarFaker(env, yo, b, request) {
   exigir(yo, 'config');
   const tipo = b.tipo;
   if (!['productos', 'clientes', 'proveedores'].includes(tipo)) throw new HttpError(400, 'Solo se pueden cargar productos, clientes o proveedores');

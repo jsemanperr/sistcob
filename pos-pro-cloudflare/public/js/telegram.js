@@ -77,7 +77,12 @@ registrarRuta('telegram', {
             ['/cajas', 'Cajas abiertas y efectivo en cajón'], ['/ultimas', 'Últimas 10 ventas'], ['/ticket 125', 'Detalle de un ticket'],
             ['/precio coca', 'Precio y existencia (también sirve escribir el nombre o el código)'], ['/stock', 'Productos bajo mínimo'],
             ['/top', 'Lo más vendido del mes'], ['/deudores', 'Clientes con saldo pendiente'],
-            ['/faker clientes 50 csv', 'Datos de prueba en CSV, JSON o SQL'], ['/alertas', 'Prender o apagar alertas en ese chat'],
+            ['/cambiar_precio coca 21.50', 'Cambia un precio (pide confirmación y queda en la bitácora)'],
+            ['/entrada 7501055300075 24', 'Suma mercancía al inventario (kardex)'], ['/merma pan 2', 'Descuenta merma del inventario'],
+            ['/inventario', 'Valor del inventario a costo y a venta'], ['/reporte mes', 'Ventas en archivo para Excel (hoy, semana, mes o productos)'],
+            ['/cliente juan', 'Compras, puntos y crédito de un cliente'],
+            ['/faker clientes 50 csv', 'Datos de prueba en CSV, JSON o SQL'], ['/faker cargar productos 20', 'Mete productos de prueba a la tienda'],
+            ['/alertas', 'Prender o apagar alertas en ese chat'], ['hoy, cajas, stock…', 'También funciona sin diagonal y con los botones de abajo'],
           ].map(([c, d]) => `<div><code>${esc(c)}</code><span class="muted">${esc(d)}</span></div>`).join('')}</div>
         </section>`;
       $('#tg-conectar', cont)?.addEventListener('click', () => conectar(pintar, t.desde_secreto).catch(error));
