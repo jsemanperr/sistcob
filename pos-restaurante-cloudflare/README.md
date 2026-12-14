@@ -2,6 +2,19 @@
 
 POS web para hamburguesas y alitas con menú D1, carrito, modificadores, órdenes, sesión de cajero, ticket térmico imprimible, resumen para WhatsApp y un **panel de administración** con reportes, CRUD de productos, clientes y gestión de órdenes. El cálculo y el precio se vuelven a validar en Pages Functions; el navegador nunca decide el total guardado.
 
+## Novedades 3.0
+
+- **Imágenes en todo el menú:** cada producto lleva una imagen 3D incluida (Fluent Emoji de Microsoft, licencia MIT, en `public/img/`), elegida sola por el nombre o la categoría, o escogida a mano en el panel. También se le puede **subir una foto real** desde el panel: el navegador la reduce a 640 px en WebP y se guarda en D1 (`fotos_producto`, máx. 350 KB, se revisa que sea WebP/JPEG/PNG de verdad).
+- **Pantalla de cocina** (`/cocina`, requiere sesión): comandas en tres columnas (Nuevas → Preparando → Listas), con tiempo transcurrido en verde, amarillo o rojo, notas para cocina, sonido y aviso del navegador al llegar una orden.
+- **Pantalla para clientes** (`/pantalla`, pública, para una TV): códigos en preparación y listos para recoger, campanita al estar listo y carrusel del menú con precios con IVA. Solo muestra el código, la inicial del nombre o la mesa.
+- **Tipo de servicio:** Comer aquí (con mesa), Para llevar o Domicilio (pide teléfono y dirección). Notas para cocina por orden.
+- **Descuento y propina:** descuento por % o monto con motivo (se aplica antes del IVA) y propina de 10/15/20 % (se suma después del IVA y no cuenta como venta en los reportes).
+- **Agotado por hoy:** botón rápido en el panel; la tarjeta sale tachada en la caja y el servidor rechaza venderlo.
+- **Descripción** corta de cada producto, visible en la caja.
+- Panel con tiempo promedio de cocina, órdenes en cocina, propinas y descuentos del día, y gráfica de “¿Cómo piden?”.
+
+Créditos: imágenes de [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) © Microsoft, licencia MIT (`public/img/LICENSE-fluentui-emoji.txt`).
+
 ## Novedades 2.0
 
 **Caja**

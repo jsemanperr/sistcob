@@ -13,6 +13,7 @@ import {
 const ORIGINS = new Set(["Mostrador", "Teléfono", "DoorDash", "Uber Eats"]);
 const PAYMENT_METHODS = new Set(["Efectivo", "Tarjeta", "Transferencia", "Plataforma"]);
 const ESTADOS = new Set(["pendiente", "completado", "cancelado"]);
+const TIPOS = new Set(["Comer aquí", "Para llevar", "Domicilio"]);
 const MAX_LINEAS = 40;
 const MAX_CANTIDAD = 50;
 
@@ -32,7 +33,8 @@ export async function onRequestGet({ request, env }) {
   try {
     const [result, conteo] = await Promise.all([
       env.DB.prepare(
-        `SELECT id, fecha, total, cliente_nombre, cliente_telefono, origen, metodo_pago, estado, codigo_recogida
+        `SELECT id, fecha, total, cliente_nombre, cliente_telefono, origen, metodo_pago, estado, codigo_recogida,
+                tipo_servicio, mesa, propina, descuento, estado_cocina
          FROM ordenes
          ${where}
          ORDER BY fecha DESC
@@ -55,6 +57,21 @@ function texto(value) {
   return typeof value === "string" ? value.trim().replace(/\s+/gu, " ") : "";
 }
 
+/** Lee un ajuste {tipo: "pct" | "monto", valor} y lo devuelve en centavos sobre `base`. */
+function ajuste(valor, base, maxPct, nombre) {
+  if (valor === undefined || valor === null) return { centavos: 0 };
+  if (typeof valor !== "object" || !["pct", "monto"].includes(valor.tipo)) return { error: `${nombre} no es válido.` };
+  const n = Number(valor.valor);
+  if (!Number.isFinite(n) || n < 0) return { error: `${nombre} no es válido.` };
+  if (valor.tipo === "pct") {
+    if (n > maxPct) return { error: `${nombre} no puede pasar de ${maxPct} %.` };
+    return { centavos: Math.round((base * n) / 100) };
+  }
+  const centavos = Math.round(n * 100);
+  if (centavos > 10_000_000) return { error: `${nombre} es demasiado grande.` };
+  return { centavos };
+}
+
 export async function onRequestPost({ request, env }) {
   if (!(await requireSession(request, env))) {
     return json({ error: "Inicia sesión antes de cobrar." }, 401);
@@ -75,25 +92,40 @@ export async function onRequestPost({ request, env }) {
     return invalid("El contenido de la orden no es válido.");
   }
 
-  const nombre = texto(body.cliente_nombre);
+  const tipoServicio = body.tipo_servicio ?? "Para llevar";
+  if (!TIPOS.has(tipoServicio)) return invalid("Elige si es para comer aquí, para llevar o a domicilio.");
+  const mesa = texto(body.mesa).slice(0, 10);
+  if (tipoServicio === "Comer aquí" && !/^[\p{L}\p{N} -]{1,10}$/u.test(mesa)) {
+    return invalid("Escribe el número o nombre de la mesa.");
+  }
+  let nombre = texto(body.cliente_nombre);
+  if (!nombre && tipoServicio === "Comer aquí") nombre = `Mesa ${mesa}`;
   const telefonoCapturado = texto(body.cliente_telefono);
   const correo = texto(body.cliente_correo).toLowerCase();
   const direccion = texto(body.cliente_direccion);
+  const notas = texto(body.notas);
+  const motivoDescuento = texto(body.motivo_descuento);
   if (nombre.length < 2 || nombre.length > 100) {
     return invalid("Escribe el nombre del cliente (2-100 caracteres).");
   }
-  if (!/^\+?[0-9 ()-]{7,20}$/u.test(telefonoCapturado)) {
-    return invalid("El teléfono no tiene un formato válido.");
+  // El teléfono es obligatorio solo a domicilio; si viene, se valida y sirve
+  // como clave del cliente ("55 1234-5678" y "5512345678" son el mismo).
+  let telefono = "";
+  if (telefonoCapturado || tipoServicio === "Domicilio") {
+    if (!/^\+?[0-9 ()-]{7,20}$/u.test(telefonoCapturado)) {
+      return invalid(tipoServicio === "Domicilio" ? "Para domicilio escribe un teléfono válido." : "El teléfono no tiene un formato válido.");
+    }
+    telefono = telefonoCapturado.replace(/[\s()-]/gu, "");
+    const digitos = telefono.replace(/\D/gu, "").length;
+    if (digitos < 7 || digitos > 15) return invalid("El teléfono debe tener entre 7 y 15 dígitos.");
   }
-  // El teléfono es la clave del cliente: se normaliza para que
-  // "55 1234-5678" y "5512345678" sean el mismo cliente.
-  const telefono = telefonoCapturado.replace(/[\s()-]/gu, "");
-  const digitos = telefono.replace(/\D/gu, "").length;
-  if (digitos < 7 || digitos > 15) return invalid("El teléfono debe tener entre 7 y 15 dígitos.");
   if (correo && (correo.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(correo))) {
     return invalid("El correo no tiene un formato válido.");
   }
   if (direccion.length > 200) return invalid("La dirección es demasiado larga.");
+  if (tipoServicio === "Domicilio" && direccion.length < 5) return invalid("Para domicilio escribe la dirección de entrega.");
+  if (notas.length > 200) return invalid("Las notas pueden tener hasta 200 caracteres.");
+  if (motivoDescuento.length > 60) return invalid("El motivo del descuento es demasiado largo.");
   if (!ORIGINS.has(body.origen)) return invalid("Selecciona un origen de pedido válido.");
   if (!PAYMENT_METHODS.has(body.metodo_pago)) return invalid("Selecciona un método de pago válido.");
   if (!Array.isArray(body.productos) || body.productos.length < 1 || body.productos.length > MAX_LINEAS) {
@@ -133,7 +165,7 @@ export async function onRequestPost({ request, env }) {
     //    de la base, nunca del navegador.
     const ids = [...new Set(solicitadas.map((linea) => linea.productoId))];
     const { results } = await env.DB.prepare(
-      `SELECT id, nombre, precio, modificadores_disponibles
+      `SELECT id, nombre, precio, modificadores_disponibles, agotado
        FROM productos
        WHERE activo = 1 AND id IN (${ids.map(() => "?").join(", ")})`,
     )
@@ -145,6 +177,7 @@ export async function onRequestPost({ request, env }) {
     for (const solicitada of solicitadas) {
       const producto = catalogo.get(solicitada.productoId);
       if (!producto) return invalid("Uno de los productos ya no está disponible. Actualiza el menú.");
+      if (producto.agotado) return invalid(`${producto.nombre} está agotado. Quítalo de la orden.`);
 
       const disponibles = parseJsonArray(producto.modificadores_disponibles);
       if (solicitada.modificadores.some((modificador) => !disponibles.includes(modificador))) {
@@ -166,10 +199,18 @@ export async function onRequestPost({ request, env }) {
       });
     }
 
-    // 3) Totales en centavos enteros; el IVA se redondea una sola vez.
+    // 3) Totales en centavos enteros. El descuento baja la base del IVA; la
+    //    propina se suma al final y no causa IVA.
     const subtotalCentavos = lineas.reduce((total, linea) => total + linea.subtotalCentavos, 0);
-    const impuestoCentavos = Math.round(subtotalCentavos * iva);
-    const totalCentavos = subtotalCentavos + impuestoCentavos;
+    const desc = ajuste(body.descuento, subtotalCentavos, 100, "El descuento");
+    if (desc.error) return invalid(desc.error);
+    if (desc.centavos > subtotalCentavos) return invalid("El descuento no puede ser mayor que el subtotal.");
+    const baseCentavos = subtotalCentavos - desc.centavos;
+    const impuestoCentavos = Math.round(baseCentavos * iva);
+    const prop = ajuste(body.propina, baseCentavos, 50, "La propina");
+    if (prop.error) return invalid(prop.error);
+    if (prop.centavos > Math.max(baseCentavos, 100_000)) return invalid("La propina es demasiado grande.");
+    const totalCentavos = baseCentavos + impuestoCentavos + prop.centavos;
     const id = crypto.randomUUID();
     const fecha = new Date().toISOString();
     const codigoRecogida = id.slice(0, 6).toUpperCase();
@@ -180,8 +221,9 @@ export async function onRequestPost({ request, env }) {
       env.DB.prepare(
         `INSERT INTO ordenes (
            id, fecha, enviado_en, subtotal, impuesto, total, cliente_nombre,
-           cliente_telefono, cliente_correo, cliente_direccion, origen, metodo_pago, estado, codigo_recogida
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completado', ?)`,
+           cliente_telefono, cliente_correo, cliente_direccion, origen, metodo_pago, estado, codigo_recogida,
+           tipo_servicio, mesa, notas, descuento, motivo_descuento, propina, estado_cocina
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completado', ?, ?, ?, ?, ?, ?, ?, 'nueva')`,
       ).bind(
         id,
         fecha,
@@ -196,6 +238,12 @@ export async function onRequestPost({ request, env }) {
         body.origen,
         body.metodo_pago,
         codigoRecogida,
+        tipoServicio,
+        tipoServicio === "Comer aquí" ? mesa : null,
+        notas || null,
+        fromCents(desc.centavos),
+        desc.centavos ? motivoDescuento || null : null,
+        fromCents(prop.centavos),
       ),
       ...lineas.map((linea) =>
         env.DB.prepare(
@@ -213,18 +261,22 @@ export async function onRequestPost({ request, env }) {
           JSON.stringify(linea.modificadores),
         ),
       ),
-      env.DB.prepare(
-        `INSERT INTO clientes (nombre, telefono, correo, direccion, primera_compra, ultima_compra, pedidos_total, gastado_total)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-         ON CONFLICT(telefono) DO UPDATE SET
-           nombre = excluded.nombre,
-           correo = COALESCE(NULLIF(excluded.correo, ''), clientes.correo),
-           direccion = COALESCE(NULLIF(excluded.direccion, ''), clientes.direccion),
-           ultima_compra = excluded.ultima_compra,
-           pedidos_total = clientes.pedidos_total + 1,
-           gastado_total = ROUND(clientes.gastado_total + excluded.gastado_total, 2)`,
-      ).bind(nombre, telefono, correo || null, direccion || null, fecha, fecha, fromCents(totalCentavos)),
     ];
+    if (telefono) {
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO clientes (nombre, telefono, correo, direccion, primera_compra, ultima_compra, pedidos_total, gastado_total)
+           VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+           ON CONFLICT(telefono) DO UPDATE SET
+             nombre = excluded.nombre,
+             correo = COALESCE(NULLIF(excluded.correo, ''), clientes.correo),
+             direccion = COALESCE(NULLIF(excluded.direccion, ''), clientes.direccion),
+             ultima_compra = excluded.ultima_compra,
+             pedidos_total = clientes.pedidos_total + 1,
+             gastado_total = ROUND(clientes.gastado_total + excluded.gastado_total, 2)`,
+        ).bind(nombre, telefono, correo || null, direccion || null, fecha, fecha, fromCents(totalCentavos)),
+      );
+    }
 
     await env.DB.batch(statements);
 
@@ -235,7 +287,10 @@ export async function onRequestPost({ request, env }) {
           fecha,
           enviado_en: fecha,
           subtotal: fromCents(subtotalCentavos),
+          descuento: fromCents(desc.centavos),
+          motivo_descuento: desc.centavos ? motivoDescuento || null : null,
           impuesto: fromCents(impuestoCentavos),
+          propina: fromCents(prop.centavos),
           total: fromCents(totalCentavos),
           cliente_nombre: nombre,
           cliente_telefono: telefono,
@@ -244,7 +299,11 @@ export async function onRequestPost({ request, env }) {
           origen: body.origen,
           metodo_pago: body.metodo_pago,
           estado: "completado",
+          estado_cocina: "nueva",
           codigo_recogida: codigoRecogida,
+          tipo_servicio: tipoServicio,
+          mesa: tipoServicio === "Comer aquí" ? mesa : null,
+          notas: notas || null,
           productos: lineas.map((linea) => ({
             producto_id: linea.id,
             nombre: linea.nombre,

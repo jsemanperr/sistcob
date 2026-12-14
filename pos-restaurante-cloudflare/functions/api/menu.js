@@ -1,4 +1,5 @@
 import { TIME_ZONE, ivaRate, json, parseJsonArray } from "../_shared/http.js";
+import { COLUMNAS_PRODUCTO, productoApi } from "../_shared/productos.js";
 
 export async function onRequestGet({ env }) {
   try {
@@ -9,19 +10,16 @@ export async function onRequestGet({ env }) {
     }
 
     const result = await env.DB.prepare(
-      `SELECT id, nombre, precio, categoria, modificadores_disponibles
-       FROM productos
-       WHERE activo = 1
-       ORDER BY categoria, nombre`,
+      `SELECT ${COLUMNAS_PRODUCTO}
+       FROM productos p LEFT JOIN fotos_producto f ON f.producto_id = p.id
+       WHERE p.activo = 1
+       ORDER BY p.categoria, p.nombre`,
     ).all();
 
-    const productos = result.results.map((row) => ({
-      id: row.id,
-      nombre: row.nombre,
-      precio: Number(row.precio),
-      categoria: row.categoria,
-      modificadores: parseJsonArray(row.modificadores_disponibles),
-    }));
+    const productos = result.results.map((row) => {
+      const { activo, ...producto } = productoApi(row, parseJsonArray);
+      return producto;
+    });
     return json({
       productos,
       configuracion: {

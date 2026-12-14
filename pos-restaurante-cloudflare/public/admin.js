@@ -7,7 +7,9 @@ import {
   el,
   estadoBadge,
   formatDateTime,
-  iconoProducto,
+  IMAGENES,
+  imagenAuto,
+  imgProducto,
   money,
   retryButton,
   saludo,
@@ -146,11 +148,16 @@ async function loadResumen(silencioso = false) {
     } else {
       delta.textContent = "";
     }
+    const extras = data.extras_hoy || {};
+    contar($("#enCocina"), Number(extras.en_cocina || 0), (n) => String(Math.round(n)));
+    $("#tiempoCocina").textContent = extras.minutos_cocina === null || extras.minutos_cocina === undefined ? "—" : `${extras.minutos_cocina} min`;
+    contar($("#propinasHoy"), Number(extras.propinas || 0));
+    contar($("#descuentosHoy"), Number(extras.descuentos || 0));
     const dias = data.por_dia || [];
     $("#chispaHoy").replaceChildren(chispa(dias.map((d) => Number(d.total))));
 
     // En la actualización automática solo se redibuja si cambió algo, para no repetir animaciones.
-    const firma = JSON.stringify([data.por_hora, dias, data.por_metodo, data.top_productos, data.por_origen]);
+    const firma = JSON.stringify([data.por_hora, dias, data.por_metodo, data.top_productos, data.por_origen, data.por_tipo]);
     if (silencioso && firma === loadResumen.firma) return;
     loadResumen.firma = firma;
 
@@ -162,8 +169,14 @@ async function loadResumen(silencioso = false) {
       color: (PAGO[m.metodo_pago] || [0, "#64748b"])[1],
       sub: `${money.format(m.total)} · ${m.pedidos} pedidos`,
     })), "cobrado"));
+    $("#chartTipo").replaceChildren(dona((data.por_tipo || []).map((t) => ({
+      etiqueta: `${({ "Comer aquí": "🍽️", "Para llevar": "🛍️", Domicilio: "🛵" })[t.tipo_servicio] || "•"} ${t.tipo_servicio}`,
+      valor: Number(t.total),
+      color: ({ "Comer aquí": "#f97316", "Para llevar": "#38bdf8", Domicilio: "#a855f7" })[t.tipo_servicio] || "#64748b",
+      sub: `${t.pedidos} pedidos`,
+    })), "30 días"));
     $("#chartProductos").replaceChildren(barrasH((data.top_productos || []).map((p) => ({
-      icono: iconoProducto(p.nombre),
+      imagen: imgProducto({ id: p.producto_id, nombre: p.nombre, categoria: "", imagen: p.imagen, foto: p.foto }),
       etiqueta: p.nombre,
       valor: Number(p.cantidad),
       texto: `${p.cantidad} u.`,
@@ -225,13 +238,15 @@ function pintarProductos() {
   $("#productsTable").replaceChildren(el("div", { class: "table-wrap" }, el("table", { class: "data-table" },
     el("thead", {}, el("tr", {}, ["Producto", "Categoría", "Precio", "Opciones", "Estado", ""].map((t, i) => el("th", { class: i === 2 ? "right" : i === 3 ? "hide-sm" : undefined, text: t })))),
     el("tbody", {}, lista.map((p, i) => el("tr", { class: `fila-entra${p.activo ? "" : " inactivo"}`, style: `--i:${Math.min(i, 20)}` },
-      el("td", {}, el("span", { class: "prod-celda" }, el("span", { class: "prod-ico", "aria-hidden": "true", text: iconoProducto(p.nombre, p.categoria) }), el("span", { class: "strong", text: p.nombre }))),
+      el("td", {}, el("span", { class: "prod-celda" }, el("span", { class: "prod-ico" }, imgProducto(p)),
+        el("span", {}, el("span", { class: "strong", text: p.nombre }), p.agotado ? el("span", { class: "badge badge-danger", text: "Agotado" }) : null, el("span", { class: "cell-sub", text: p.descripcion || "" })))),
       el("td", { class: "nowrap" }, p.categoria),
       el("td", { class: "right strong num nowrap" }, money.format(p.precio)),
       el("td", { class: "hide-sm" }, el("span", { class: "cell-sub", text: p.modificadores.length ? p.modificadores.join(", ") : "—" })),
       el("td", {}, el("span", { class: `badge ${p.activo ? "badge-success" : ""}`, text: p.activo ? "Activo" : "Inactivo" })),
       el("td", {}, el("div", { class: "cell-actions" },
         el("button", { type: "button", class: "btn btn-sm", text: "Editar", onClick: () => abrirProducto(p) }),
+        p.activo ? el("button", { type: "button", class: "btn btn-sm", text: p.agotado ? "Hay de nuevo" : "Agotado", onClick: () => guardarRapido(p, { agotado: !p.agotado }) }) : null,
         el("button", { type: "button", class: `btn btn-sm ${p.activo ? "btn-ghost" : ""}`, text: p.activo ? "Desactivar" : "Activar", onClick: () => alternarProducto(p) })))))))));
 }
 
@@ -241,13 +256,39 @@ async function alternarProducto(p) {
       if (!window.confirm(`¿Desactivar «${p.nombre}»? Ya no aparecerá en la caja.`)) return;
       await api(`/api/productos/${p.id}`, { method: "DELETE" });
     } else {
-      await api(`/api/productos/${p.id}`, { method: "PUT", body: JSON.stringify({ nombre: p.nombre, precio: p.precio, categoria: p.categoria, modificadores: p.modificadores, activo: true }) });
+      await api(`/api/productos/${p.id}`, { method: "PUT", body: JSON.stringify({ ...cuerpoProducto(p), activo: true }) });
     }
     showToast(p.activo ? "Producto desactivado." : "Producto activado.");
     loadProductos();
   } catch (error) {
     showToast(error.message, true);
   }
+}
+
+function cuerpoProducto(p) {
+  return { nombre: p.nombre, precio: p.precio, categoria: p.categoria, descripcion: p.descripcion || "", modificadores: p.modificadores, activo: p.activo, agotado: p.agotado, imagen: p.imagen };
+}
+
+async function guardarRapido(p, cambios) {
+  try {
+    await api(`/api/productos/${p.id}`, { method: "PUT", body: JSON.stringify({ ...cuerpoProducto(p), ...cambios }) });
+    showToast(cambios.agotado ? `${p.nombre}: agotado.` : `${p.nombre}: disponible otra vez.`);
+    loadProductos();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+let productoEditado = null;
+let imagenElegida = null;
+
+function pintarPicker() {
+  const auto = imagenAuto($("#productName").value, $("#productCategory").value);
+  $("#imagePicker").replaceChildren(
+    el("button", { type: "button", class: "img-op", "aria-pressed": String(!imagenElegida), title: "Automática", onClick: () => { imagenElegida = null; vistaPrevia(); } },
+      el("img", { src: `/img/${auto}.webp`, alt: "" }), el("small", { text: "Auto" })),
+    ...IMAGENES.map((clave) => el("button", { type: "button", class: "img-op", "aria-pressed": String(imagenElegida === clave), title: clave, onClick: () => { imagenElegida = clave; vistaPrevia(); } },
+      el("img", { src: `/img/${clave}.webp`, alt: clave, loading: "lazy" }))));
 }
 
 function abrirProducto(p = null) {
@@ -258,15 +299,70 @@ function abrirProducto(p = null) {
   $("#productPrice").value = p ? p.precio : "";
   $("#productCategory").value = p ? p.categoria : "";
   $("#productModifiers").value = p ? p.modificadores.join(", ") : "";
+  $("#productDescription").value = p ? p.descripcion || "" : "";
   $("#productActive").checked = p ? p.activo : true;
+  $("#productSoldOut").checked = p ? p.agotado : false;
+  productoEditado = p ? { ...p } : null;
+  imagenElegida = p ? p.imagen : null;
+  $("#photoLabel").hidden = !p;
+  $("#photoHint").textContent = p ? "La foto se reduce sola antes de subirse (máx. 640 px)." : "Guarda el producto primero para poder subirle una foto.";
   vistaPrevia();
   $("#productDialog").showModal();
   $("#productName").focus();
 }
 
 function vistaPrevia() {
-  $("#productPreviewIco").textContent = iconoProducto($("#productName").value, $("#productCategory").value);
+  const p = { id: productoEditado?.id, nombre: $("#productName").value, categoria: $("#productCategory").value, imagen: imagenElegida, foto: productoEditado?.foto };
+  $("#productPreviewImg").replaceChildren(imgProducto(p, p.foto ? "foto-real" : "foto-3d"));
+  $("#removePhoto").hidden = !productoEditado?.foto;
+  pintarPicker();
 }
+
+/** Reduce la foto en el navegador (máx. 640 px, WebP) y la sube en base64. */
+async function subirFoto(archivo) {
+  if (!productoEditado || !archivo) return;
+  if (!archivo.type.startsWith("image/")) {
+    showToast("Elige un archivo de imagen.", true);
+    return;
+  }
+  try {
+    const bitmap = await createImageBitmap(archivo);
+    const escala = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * escala);
+    canvas.height = Math.round(bitmap.height * escala);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    let blob = await new Promise((r) => canvas.toBlob(r, "image/webp", 0.82));
+    if (!blob || blob.type !== "image/webp") blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.82));
+    if (blob.size > 340_000) blob = await new Promise((r) => canvas.toBlob(r, blob.type, 0.6));
+    const buffer = new Uint8Array(await blob.arrayBuffer());
+    let binario = "";
+    for (let i = 0; i < buffer.length; i += 0x8000) binario += String.fromCharCode(...buffer.subarray(i, i + 0x8000));
+    const r = await api(`/api/productos/${productoEditado.id}/foto`, { method: "PUT", body: JSON.stringify({ mime: blob.type, datos: btoa(binario) }) });
+    productoEditado.foto = r.foto;
+    vistaPrevia();
+    showToast("Foto guardada.");
+    loadProductos();
+  } catch (error) {
+    showToast(error.message || "No se pudo procesar la foto.", true);
+  }
+}
+
+$("#productPhoto").addEventListener("change", (ev) => {
+  subirFoto(ev.target.files[0]);
+  ev.target.value = "";
+});
+$("#removePhoto").addEventListener("click", async () => {
+  if (!productoEditado) return;
+  try {
+    await api(`/api/productos/${productoEditado.id}/foto`, { method: "DELETE" });
+    productoEditado.foto = null;
+    vistaPrevia();
+    loadProductos();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+});
 
 $("#productName").addEventListener("input", vistaPrevia);
 $("#productCategory").addEventListener("input", vistaPrevia);
@@ -284,7 +380,10 @@ $("#productForm").addEventListener("submit", async (event) => {
     precio: Number($("#productPrice").value),
     categoria: $("#productCategory").value.trim(),
     modificadores: $("#productModifiers").value.split(",").map((m) => m.trim()).filter(Boolean),
+    descripcion: $("#productDescription").value.trim(),
     activo: $("#productActive").checked,
+    agotado: $("#productSoldOut").checked,
+    imagen: imagenElegida,
   };
   const boton = $("#saveProduct");
   setLoading(boton, true);

@@ -10,7 +10,9 @@ import {
   formatDateTime,
   formatTime,
   iconoCategoria,
-  iconoProducto,
+  imgProducto,
+  badgeCocina,
+  TIPO_ICONO,
   money,
   reanimar,
   retryButton,
@@ -39,6 +41,7 @@ let relojTimer = null;
 let hoyTimer = null;
 let clienteTimer = null;
 const cart = [];
+const ajustes = { descuento: 0, descuentoMonto: false, propina: 0 };
 
 // ---------- Sesión ---------------------------------------------------------
 
@@ -177,16 +180,19 @@ function renderMenu() {
     const n = enCarrito(product.id);
     return el("button", {
       type: "button",
-      class: "menu-card",
+      class: `menu-card${product.agotado ? " agotado" : ""}`,
       style: `--c1:${c1};--c2:${c2};--i:${Math.min(i, 16)}`,
       "data-id": product.id,
-      "aria-label": `${product.nombre}, ${money.format(product.precio)}`,
+      disabled: product.agotado,
+      "aria-label": `${product.nombre}, ${money.format(product.precio)}${product.agotado ? ", agotado" : ""}`,
       onClick: (ev) => chooseProduct(product, ev.currentTarget),
     },
-    el("span", { class: "menu-card-ico", "aria-hidden": "true", text: iconoProducto(product.nombre, product.categoria) }),
+    el("span", { class: "menu-card-foto" }, imgProducto(product, product.foto ? "foto-real" : "foto-3d")),
+    product.agotado ? el("span", { class: "menu-card-agotado", text: "Agotado" }) : null,
     n ? el("span", { class: "menu-card-badge", text: String(n) }) : null,
     el("span", { class: "menu-card-cat", text: product.categoria }),
     el("span", { class: "menu-card-name", text: product.nombre }),
+    product.descripcion ? el("span", { class: "menu-card-desc", text: product.descripcion }) : null,
     el("span", { class: "menu-card-foot" },
       el("span", { class: "menu-card-price num", text: money.format(product.precio) }),
       product.modificadores.length ? el("span", { class: "menu-card-mods", text: `${product.modificadores.length} ${product.modificadores.length === 1 ? "opción" : "opciones"}` }) : el("span", { class: "menu-card-mas", "aria-hidden": "true", text: "+" })));
@@ -199,8 +205,9 @@ function chooseProduct(product, origen) {
     return;
   }
   selectedProduct = { product, origen };
-  $("#modifierTitle").textContent = `${iconoProducto(product.nombre, product.categoria)} ${product.nombre}`;
-  $("#modifierPrice").textContent = money.format(product.precio);
+  $("#modifierTitle").textContent = product.nombre;
+  $("#modifierPrice").textContent = `${money.format(product.precio)}${product.descripcion ? ` · ${product.descripcion}` : ""}`;
+  $("#modifierImage").replaceChildren(imgProducto(product, product.foto ? "foto-real" : "foto-3d"));
   $("#modifierOptions").replaceChildren(...product.modificadores.map((mod) =>
     el("label", { class: "option" }, el("input", { type: "checkbox", name: "modifier", value: mod }), el("span", { text: mod }))));
   $("#modifierDialog").showModal();
@@ -210,7 +217,7 @@ function addToCart(product, modifiers, origen) {
   const mods = [...modifiers].sort();
   const existing = cart.find((i) => i.id === product.id && i.modifiers.join("|") === mods.join("|"));
   if (existing) existing.quantity = Math.min(existing.quantity + 1, 50);
-  else cart.push({ id: product.id, name: product.nombre, categoria: product.categoria, price: product.precio, quantity: 1, modifiers: mods });
+  else cart.push({ id: product.id, name: product.nombre, categoria: product.categoria, price: product.precio, quantity: 1, modifiers: mods, product });
   volar(product, origen);
   renderCart();
   renderMenuBadges();
@@ -222,7 +229,7 @@ function volar(product, origen) {
   if (!origen || !destino || sinMovimiento() || destino.hidden) return;
   const a = origen.getBoundingClientRect();
   const b = destino.getBoundingClientRect();
-  const nodo = el("span", { class: "vuela", "aria-hidden": "true", text: iconoProducto(product.nombre, product.categoria) });
+  const nodo = el("span", { class: "vuela", "aria-hidden": "true" }, imgProducto(product));
   nodo.style.left = `${a.left + a.width / 2 - 20}px`;
   nodo.style.top = `${a.top + a.height / 2 - 20}px`;
   document.body.append(nodo);
@@ -260,10 +267,19 @@ function renderMenuBadges() {
 
 // ---------- Orden ------------------------------------------------------------
 
+/** Totales en centavos, con la misma regla que el servidor: el descuento baja la base del IVA y la propina va al final. */
 function totales() {
   const subtotal = cart.reduce((t, i) => t + Math.round(i.price * 100) * i.quantity, 0);
-  const tax = Math.round(subtotal * taxRate);
-  return { subtotal: subtotal / 100, tax: tax / 100, total: (subtotal + tax) / 100, piezas: cart.reduce((t, i) => t + i.quantity, 0) };
+  let descuento = 0;
+  if (ajustes.descuentoMonto) descuento = Math.min(Math.round((Number($("#discountAmount").value) || 0) * 100), subtotal);
+  else descuento = Math.round((subtotal * ajustes.descuento) / 100);
+  const base = subtotal - descuento;
+  const tax = Math.round(base * taxRate);
+  const propina = Math.round((base * ajustes.propina) / 100);
+  return {
+    subtotal: subtotal / 100, descuento: descuento / 100, tax: tax / 100, propina: propina / 100,
+    total: (base + tax + propina) / 100, piezas: cart.reduce((t, i) => t + i.quantity, 0),
+  };
 }
 
 function guardarCarrito() {
@@ -285,18 +301,19 @@ function restaurarCarrito() {
   for (const g of Array.isArray(guardado) ? guardado : []) {
     const p = menuProducts.find((x) => x.id === g.id);
     if (!p || !Number.isSafeInteger(g.quantity) || g.quantity < 1) continue;
+    if (p.agotado) continue;
     const mods = (Array.isArray(g.modifiers) ? g.modifiers : []).filter((m) => p.modificadores.includes(m));
-    cart.push({ id: p.id, name: p.nombre, categoria: p.categoria, price: p.precio, quantity: Math.min(g.quantity, 50), modifiers: mods });
+    cart.push({ id: p.id, name: p.nombre, categoria: p.categoria, price: p.precio, quantity: Math.min(g.quantity, 50), modifiers: mods, product: p });
   }
   if (cart.length) showToast("Recuperamos la orden que tenías abierta.");
 }
 
 function renderCart() {
-  const { subtotal, tax, total, piezas } = totales();
+  const { subtotal, descuento, tax, propina, total, piezas } = totales();
   $("#cart").replaceChildren(...cart.map((item) =>
     el("li", { class: "cart-line" },
-      el("div", {},
-        el("p", { class: "cart-line-name" }, el("span", { class: "cart-ico", "aria-hidden": "true", text: iconoProducto(item.name, item.categoria) }), item.name),
+      el("div", { class: "cart-line-info" },
+        el("p", { class: "cart-line-name" }, el("span", { class: "cart-thumb" }, imgProducto(item.product || { id: item.id, nombre: item.name, categoria: item.categoria })), item.name),
         item.modifiers.length ? el("p", { class: "cart-line-mods", text: item.modifiers.join(" · ") }) : null,
         el("p", { class: "cart-line-price num", text: `${money.format(item.price)} c/u` }),
         el("div", { class: "qty" },
@@ -311,6 +328,12 @@ function renderCart() {
   $("#checkoutButton").textContent = cart.length ? `Cobrar ${money.format(total)}` : "Cobrar";
   $("#cartCount").textContent = String(piezas);
   $("#subtotal").textContent = money.format(subtotal);
+  $("#discountRow").hidden = !(descuento > 0);
+  $("#discount").textContent = `-${money.format(descuento)}`;
+  $("#discountLabel").textContent = ajustes.descuentoMonto ? "Descuento" : `Descuento (${ajustes.descuento} %)`;
+  $("#tipRow").hidden = !(propina > 0);
+  $("#tip").textContent = money.format(propina);
+  $("#tipLabel").textContent = `Propina (${ajustes.propina} %)`;
   $("#tax").textContent = money.format(tax);
   contar($("#total"), total, (n) => money.format(n), 450);
   $("#mobileCartBar").hidden = cart.length === 0;
@@ -462,15 +485,15 @@ async function loadRecentOrders() {
       el("tr", { class: `fila-entra${o.estado === "cancelado" ? " cancelada" : ""}`, style: `--i:${i}` },
         el("td", { class: "nowrap num" }, formatTime(o.fecha)),
         el("td", { class: "nowrap" }, el("span", { class: "codigo", text: `#${o.codigo_recogida}` })),
-        el("td", {}, el("span", { class: "strong", text: o.cliente_nombre }), el("span", { class: "cell-sub num", text: o.cliente_telefono })),
-        el("td", { class: "nowrap hide-sm" }, `${ORIGEN_ICONO[o.origen] || ""} ${o.origen}`),
+        el("td", {}, el("span", { class: "strong", text: o.cliente_nombre }), el("span", { class: "cell-sub num", text: o.cliente_telefono || "" })),
+        el("td", { class: "nowrap hide-sm" }, `${TIPO_ICONO[o.tipo_servicio] || ""} ${o.tipo_servicio || ""}${o.mesa ? ` ${o.mesa}` : ""}`, el("span", { class: "cell-sub", text: `${ORIGEN_ICONO[o.origen] || ""} ${o.origen}` })),
         el("td", { class: "nowrap hide-sm" }, `${PAGO_ICONO[o.metodo_pago] || ""} ${o.metodo_pago}`),
         el("td", { class: "nowrap right strong num" }, money.format(o.total)),
-        el("td", { class: "nowrap" }, estadoBadge(o.estado)),
+        el("td", { class: "nowrap" }, o.estado === "cancelado" ? estadoBadge(o.estado) : badgeCocina(o.estado_cocina)),
         el("td", { class: "right" }, el("button", { type: "button", class: "btn btn-sm", text: "Ticket", onClick: () => abrirTicket(o.id) }))));
     cont.replaceChildren(el("div", { class: "table-wrap" },
       el("table", { class: "data-table" },
-        el("thead", {}, el("tr", {}, ["Hora", "Código", "Cliente", "Origen", "Pago", "Total", "Estado", ""].map((t, i) =>
+        el("thead", {}, el("tr", {}, ["Hora", "Código", "Cliente", "Servicio", "Pago", "Total", "Estado", ""].map((t, i) =>
           el("th", { class: [3, 4].includes(i) ? "hide-sm" : i === 5 ? "right" : undefined, text: t })))),
         el("tbody", {}, filas))));
   } catch (error) {
@@ -577,13 +600,27 @@ $("#orderForm").addEventListener("submit", async (event) => {
         cliente_telefono: $("#customerPhone").value,
         cliente_correo: $("#customerEmail").value,
         cliente_direccion: $("#customerAddress").value,
+        tipo_servicio: tipoServicio(),
+        mesa: $("#tableNumber").value,
+        notas: $("#orderNotes").value,
+        descuento: ajustes.descuentoMonto
+          ? { tipo: "monto", valor: Number($("#discountAmount").value) || 0 }
+          : { tipo: "pct", valor: ajustes.descuento },
+        motivo_descuento: $("#discountReason").value,
+        propina: { tipo: "pct", valor: ajustes.propina },
         origen: $("#origin").value,
         metodo_pago: $("#paymentMethod").value,
         productos: cart.map((item) => ({ producto_id: item.id, cantidad: item.quantity, modificadores: item.modifiers })),
       }),
     });
     cart.splice(0, cart.length);
-    for (const id of ["#customerName", "#customerPhone", "#customerEmail", "#customerAddress", "#cashReceived"]) $(id).value = "";
+    for (const id of ["#customerName", "#customerPhone", "#customerEmail", "#customerAddress", "#cashReceived", "#tableNumber", "#orderNotes", "#discountAmount", "#discountReason"]) $(id).value = "";
+    elegirChip("#discountChips", "0");
+    elegirChip("#tipChips", "0");
+    ajustes.descuento = 0;
+    ajustes.descuentoMonto = false;
+    ajustes.propina = 0;
+    $("#discountExtra").hidden = true;
     $("#clienteHint").hidden = true;
     renderCart();
     renderMenuBadges();
@@ -610,7 +647,58 @@ $("#ticketDialog").addEventListener("close", () => {
   if (!$("#posPanel").hidden) $("#search").focus({ preventScroll: true });
 });
 
+// ---------- Tipo de servicio, descuento y propina ---------------------------
+
+function tipoServicio() {
+  return document.querySelector("#serviceType input:checked")?.value || "Para llevar";
+}
+
+function pintarServicio(enfocar = false) {
+  const tipo = tipoServicio();
+  $("#tableField").hidden = tipo !== "Comer aquí";
+  $("#tableNumber").required = tipo === "Comer aquí";
+  $("#nameReq").hidden = tipo === "Comer aquí";
+  $("#phoneHint").textContent = tipo === "Domicilio" ? "*" : "(opcional)";
+  $("#phoneHint").className = tipo === "Domicilio" ? "req" : "faint";
+  $("#addressHint").textContent = tipo === "Domicilio" ? "*" : "(opcional)";
+  $("#addressHint").className = tipo === "Domicilio" ? "req" : "faint";
+  $("#customerPhone").required = tipo === "Domicilio";
+  $("#customerAddress").required = tipo === "Domicilio";
+  $("#customerName").required = tipo !== "Comer aquí";
+  $("#customerName").placeholder = tipo === "Comer aquí" ? "Opcional" : "";
+  if (enfocar && tipo === "Comer aquí") $("#tableNumber").focus();
+}
+
+function elegirChip(grupo, valor) {
+  for (const b of document.querySelectorAll(`${grupo} .chip`)) {
+    b.setAttribute("aria-pressed", String((b.dataset.desc ?? b.dataset.tip) === valor));
+  }
+}
+
+$("#serviceType").addEventListener("change", () => pintarServicio(true));
+$("#discountChips").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-desc]");
+  if (!b) return;
+  elegirChip("#discountChips", b.dataset.desc);
+  ajustes.descuentoMonto = b.dataset.desc === "monto";
+  ajustes.descuento = ajustes.descuentoMonto ? 0 : Number(b.dataset.desc);
+  $("#discountExtra").hidden = b.dataset.desc === "0";
+  $("#discountAmount").hidden = !ajustes.descuentoMonto;
+  if (ajustes.descuentoMonto) $("#discountAmount").focus();
+  renderCart();
+});
+$("#discountAmount").addEventListener("input", renderCart);
+$("#tipChips").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-tip]");
+  if (!b) return;
+  elegirChip("#tipChips", b.dataset.tip);
+  ajustes.propina = Number(b.dataset.tip);
+  renderCart();
+});
+
 // ---------- Arranque ---------------------------------------------------------
+
+pintarServicio();
 
 (async () => {
   const actual = await currentUser();

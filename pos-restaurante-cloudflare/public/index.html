@@ -22,7 +22,9 @@
           </span>
         </a>
         <nav class="topbar-actions" aria-label="Navegación principal">
-          <a href="/admin.html" class="btn btn-ghost btn-sm" aria-label="Panel de administración">⚙️<span class="hide-sm">&nbsp;Panel admin</span></a>
+          <a href="/cocina" class="btn btn-ghost btn-sm" aria-label="Cocina">👨‍🍳<span class="hide-sm">&nbsp;Cocina</span></a>
+          <a href="/pantalla" class="btn btn-ghost btn-sm hide-sm" target="_blank" rel="noopener">📺&nbsp;Pantalla</a>
+          <a href="/admin.html" class="btn btn-ghost btn-sm" aria-label="Panel de administración">⚙️<span class="hide-sm">&nbsp;Panel</span></a>
           <span id="sessionStatus" class="user-pill" hidden></span>
           <button id="logoutButton" type="button" class="btn btn-sm" hidden>Salir</button>
         </nav>
@@ -35,7 +37,20 @@
         <span class="sr-only">Cargando…</span>
       </div>
 
-      <section id="loginPanel" class="login-wrap" hidden>
+      <section id="loginPanel" class="login-wrap login-hero" hidden>
+        <div class="login-arte" aria-hidden="true">
+          <img src="/img/hamburger.webp" alt="" class="la la-1">
+          <img src="/img/french-fries.webp" alt="" class="la la-2">
+          <img src="/img/poultry-leg.webp" alt="" class="la la-3">
+          <img src="/img/cup-with-straw.webp" alt="" class="la la-4">
+          <img src="/img/soft-ice-cream.webp" alt="" class="la la-5">
+          <img src="/img/hot-pepper.webp" alt="" class="la la-6">
+          <div class="login-lema">
+            <p class="login-kicker">Punto de venta</p>
+            <p class="login-titulo">Hamburguesas <span>&amp;</span> Alitas</p>
+            <p class="login-sub">Caja, cocina y pantalla de pedidos en un solo lugar.</p>
+          </div>
+        </div>
         <div class="card login-card">
           <h2>Acceso de cajero</h2>
           <p class="section-sub">Inicia sesión para cobrar y consultar órdenes.</p>
@@ -94,32 +109,49 @@
 
             <div class="totals" aria-live="polite">
               <div class="totals-row"><span>Subtotal</span><span id="subtotal" class="num">$0.00</span></div>
+              <div class="totals-row descuento" id="discountRow" hidden><span id="discountLabel">Descuento</span><span id="discount" class="num">-$0.00</span></div>
               <div class="totals-row"><span id="taxLabel">IVA (16 %)</span><span id="tax" class="num">$0.00</span></div>
+              <div class="totals-row" id="tipRow" hidden><span id="tipLabel">Propina</span><span id="tip" class="num">$0.00</span></div>
               <div class="totals-row grand"><span>Total</span><span id="total" class="num">$0.00</span></div>
             </div>
 
             <form id="orderForm" class="form-grid" novalidate>
-              <p class="form-divider">Datos del cliente</p>
               <p id="orderError" class="form-error" role="alert" hidden></p>
-              <label class="field">
-                <span class="field-label">Nombre <span class="req" aria-hidden="true">*</span></span>
-                <input id="customerName" class="input" required minlength="2" maxlength="100" autocomplete="off">
+              <div class="segmento" role="radiogroup" aria-label="Tipo de servicio" id="serviceType">
+                <label><input type="radio" name="tipo" value="Comer aquí"><span>🍽️ Comer aquí</span></label>
+                <label><input type="radio" name="tipo" value="Para llevar" checked><span>🛍️ Para llevar</span></label>
+                <label><input type="radio" name="tipo" value="Domicilio"><span>🛵 Domicilio</span></label>
+              </div>
+              <label class="field" id="tableField" hidden>
+                <span class="field-label">Mesa <span class="req" aria-hidden="true">*</span></span>
+                <input id="tableNumber" class="input" maxlength="10" placeholder="Ej. 4 o Terraza 2" autocomplete="off">
               </label>
-              <label class="field">
-                <span class="field-label">Teléfono <span class="req" aria-hidden="true">*</span></span>
-                <input id="customerPhone" class="input" type="tel" inputmode="tel" required maxlength="20" placeholder="55 1234 5678" pattern="\+?[0-9 \(\)\-]{7,20}" autocomplete="off">
-              </label>
-              <p id="clienteHint" class="cliente-hint" role="status" hidden></p>
+              <p class="form-divider">Cliente</p>
               <div class="form-grid-2">
+                <label class="field">
+                  <span class="field-label">Nombre <span class="req" id="nameReq" aria-hidden="true">*</span></span>
+                  <input id="customerName" class="input" maxlength="100" autocomplete="off">
+                </label>
+                <label class="field">
+                  <span class="field-label">Teléfono <span class="faint" id="phoneHint">(opcional)</span></span>
+                  <input id="customerPhone" class="input" type="tel" inputmode="tel" maxlength="20" placeholder="55 1234 5678" pattern="\+?[0-9 \(\)\-]{7,20}" autocomplete="off">
+                </label>
+              </div>
+              <p id="clienteHint" class="cliente-hint" role="status" hidden></p>
+              <div class="form-grid-2" id="extraFields">
                 <label class="field">
                   <span class="field-label">Correo <span class="faint">(opcional)</span></span>
                   <input id="customerEmail" class="input" type="email" maxlength="150" placeholder="cliente@correo.com" autocomplete="off">
                 </label>
                 <label class="field">
-                  <span class="field-label">Dirección <span class="faint">(opcional)</span></span>
+                  <span class="field-label">Dirección <span class="faint" id="addressHint">(opcional)</span></span>
                   <input id="customerAddress" class="input" maxlength="200" placeholder="Calle, número, colonia" autocomplete="off">
                 </label>
               </div>
+              <label class="field">
+                <span class="field-label">Notas para cocina <span class="faint">(opcional)</span></span>
+                <textarea id="orderNotes" class="input textarea" maxlength="200" rows="2" placeholder="Ej. sin cebolla en todo, salsas aparte"></textarea>
+              </label>
               <div class="form-grid-2">
                 <label class="field">
                   <span class="field-label">Origen</span>
@@ -139,6 +171,31 @@
                     <option>Plataforma</option>
                   </select>
                 </label>
+              </div>
+              <div class="ajustes">
+                <div class="field">
+                  <span class="field-label">Descuento</span>
+                  <div class="chips-mini" id="discountChips" role="group" aria-label="Descuento">
+                    <button type="button" class="chip" data-desc="0" aria-pressed="true">Sin</button>
+                    <button type="button" class="chip" data-desc="10" aria-pressed="false">10 %</button>
+                    <button type="button" class="chip" data-desc="15" aria-pressed="false">15 %</button>
+                    <button type="button" class="chip" data-desc="20" aria-pressed="false">20 %</button>
+                    <button type="button" class="chip" data-desc="monto" aria-pressed="false">$</button>
+                  </div>
+                  <div class="form-grid-2 desc-extra" id="discountExtra" hidden>
+                    <input id="discountAmount" class="input num" type="number" min="0" step="1" placeholder="Monto $" aria-label="Monto del descuento" hidden>
+                    <input id="discountReason" class="input" maxlength="60" placeholder="Motivo (cumpleaños, cortesía…)" aria-label="Motivo del descuento">
+                  </div>
+                </div>
+                <div class="field">
+                  <span class="field-label">Propina</span>
+                  <div class="chips-mini" id="tipChips" role="group" aria-label="Propina">
+                    <button type="button" class="chip" data-tip="0" aria-pressed="true">Sin</button>
+                    <button type="button" class="chip" data-tip="10" aria-pressed="false">10 %</button>
+                    <button type="button" class="chip" data-tip="15" aria-pressed="false">15 %</button>
+                    <button type="button" class="chip" data-tip="20" aria-pressed="false">20 %</button>
+                  </div>
+                </div>
               </div>
               <div id="cashBox" class="cash-box">
                 <label class="field">
@@ -173,6 +230,7 @@
 
     <dialog id="modifierDialog" class="modal" aria-labelledby="modifierTitle">
       <form method="dialog" id="modifierForm" class="modal-body">
+        <div id="modifierImage" class="modal-foto" aria-hidden="true"></div>
         <h2 id="modifierTitle" class="modal-title">Personaliza el producto</h2>
         <p id="modifierPrice" class="modal-sub"></p>
         <fieldset style="border: 0; padding: 0; margin: 0">
@@ -193,6 +251,7 @@
           <p class="ok-titulo">¡Orden cobrada!</p>
           <p class="ok-codigo">Código de recogida <b id="ticketCodigo" class="num"></b></p>
           <p id="ticketCambio" class="ok-cambio" hidden></p>
+          <p class="ok-cocina">👨‍🍳 Ya va para la cocina</p>
         </div>
         <section id="ticketPaper" class="ticket-paper">
           <pre id="ticketText" class="ticket-text"></pre>

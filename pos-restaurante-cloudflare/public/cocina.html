@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0e1014">
+    <meta name="color-scheme" content="dark">
+    <meta name="robots" content="noindex">
+    <title>Cocina · Hamburguesas y Alitas</title>
+    <link rel="icon" href="/img/shallow-pan-of-food.webp">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body class="kds">
+    <header class="topbar">
+      <div class="container topbar-inner kds-top">
+        <a class="brand" href="/" aria-label="Ir a la caja">
+          <img class="brand-img" src="/img/shallow-pan-of-food.webp" alt="">
+          <span class="brand-text">
+            <span class="brand-kicker">Cocina</span>
+            <span class="brand-name" id="storeName">Hamburguesas y Alitas</span>
+          </span>
+        </a>
+        <div class="kds-stats" aria-live="polite">
+          <span class="kds-stat"><b id="enCola" class="num">0</b> en cola</span>
+          <span class="kds-stat hide-sm">Prom. hoy <b id="promedio" class="num">—</b></span>
+          <span id="reloj" class="kds-reloj num"></span>
+        </div>
+        <nav class="topbar-actions">
+          <button id="sonido" type="button" class="btn btn-sm" aria-pressed="false">🔕 Sonido</button>
+          <a href="/" class="btn btn-ghost btn-sm">🧾<span class="hide-sm">&nbsp;Caja</span></a>
+        </nav>
+      </div>
+    </header>
+    <main class="kds-main">
+      <p id="aviso" class="kds-aviso" hidden></p>
+      <section class="kds-col" data-estado="nueva">
+        <h2><span>🔔 Nuevas</span><b class="kds-n" id="n-nueva">0</b></h2>
+        <div class="kds-lista" id="col-nueva"></div>
+      </section>
+      <section class="kds-col" data-estado="preparando">
+        <h2><span>🔥 Preparando</span><b class="kds-n" id="n-preparando">0</b></h2>
+        <div class="kds-lista" id="col-preparando"></div>
+      </section>
+      <section class="kds-col" data-estado="lista">
+        <h2><span>✅ Listas para entregar</span><b class="kds-n" id="n-lista">0</b></h2>
+        <div class="kds-lista" id="col-lista"></div>
+      </section>
+    </main>
+    <footer class="kds-pie">
+      <span class="faint">Entregadas hace poco:</span>
+      <div id="entregadas" class="kds-entregadas"></div>
+    </footer>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/cocina.js"></script>
+  </body>
+</html>

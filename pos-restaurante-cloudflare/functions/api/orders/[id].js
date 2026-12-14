@@ -13,7 +13,8 @@ export async function onRequestGet({ request, env, params }) {
     const [orden, detalle] = await Promise.all([
       env.DB.prepare(
         `SELECT id, fecha, enviado_en, subtotal, impuesto, total, cliente_nombre,
-                cliente_telefono, cliente_correo, cliente_direccion, origen, metodo_pago, estado, codigo_recogida
+                cliente_telefono, cliente_correo, cliente_direccion, origen, metodo_pago, estado, codigo_recogida,
+                tipo_servicio, mesa, notas, descuento, motivo_descuento, propina, estado_cocina
          FROM ordenes
          WHERE id = ?`,
       ).bind(params.id).first(),

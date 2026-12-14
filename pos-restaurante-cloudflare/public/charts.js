@@ -167,7 +167,7 @@ export function barrasH(items) {
   return el("ol", { class: "ranking" }, items.map((it, i) =>
     el("li", { style: `--i:${i}` },
       el("span", { class: "rank-pos", text: medallas[i] || String(i + 1) }),
-      el("span", { class: "rank-ico", text: it.icono || "" }),
+      it.imagen ? el("span", { class: "rank-ico" }, it.imagen) : el("span", { class: "rank-ico", text: it.icono || "" }),
       el("div", { class: "rank-info" },
         el("div", { class: "rank-top" }, el("span", { class: "rank-nombre", text: it.etiqueta }), el("b", { class: "num", text: it.texto })),
         el("div", { class: "rank-barra" }, el("i", { style: `--p:${((it.valor / max) * 100).toFixed(1)}%` })),

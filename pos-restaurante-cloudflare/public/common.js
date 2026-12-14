@@ -147,7 +147,7 @@ export function ticketLines(order, storeName = "Hamburguesas y Alitas") {
     storeName.toUpperCase(),
     rule,
     `Orden: #${order.codigo_recogida}`,
-    `Origen: ${order.origen}`,
+    `${order.tipo_servicio || "Para llevar"}${order.mesa ? ` · Mesa ${order.mesa}` : ""} · ${order.origen}`,
     `Fecha: ${formatDateTime(order.fecha, { timeStyle: "medium" })}`,
   ];
   if (order.estado === "cancelado") lines.push("*** ORDEN CANCELADA ***");
@@ -161,16 +161,19 @@ export function ticketLines(order, storeName = "Hamburguesas y Alitas") {
   lines.push(
     rule,
     pad("Subtotal:", money.format(order.subtotal)),
+    ...(Number(order.descuento) > 0 ? [pad(`Descuento${order.motivo_descuento ? ` (${order.motivo_descuento})` : ""}:`.slice(0, 30), `-${money.format(order.descuento)}`)] : []),
     pad("IVA:", money.format(order.impuesto)),
+    ...(Number(order.propina) > 0 ? [pad("Propina:", money.format(order.propina))] : []),
     pad("TOTAL:", money.format(order.total)),
     `Pago: ${order.metodo_pago}`,
     rule,
     "CLIENTE",
     `Nombre: ${order.cliente_nombre}`,
-    `Teléfono: ${order.cliente_telefono}`,
   );
+  if (order.cliente_telefono) lines.push(`Teléfono: ${order.cliente_telefono}`);
   if (order.cliente_correo) lines.push(`Correo: ${order.cliente_correo}`);
   if (order.cliente_direccion) lines.push(`Dirección: ${order.cliente_direccion}`);
+  if (order.notas) lines.push(rule, "NOTAS", order.notas);
   lines.push(rule, "¡Gracias por tu compra!", `Folio: ${order.id}`);
   return lines;
 }
@@ -285,3 +288,77 @@ export function saludo() {
   if (hora < 19) return ["🌤️", "Buenas tardes"];
   return ["🌙", "Buenas noches"];
 }
+
+// ---------- Imágenes de producto ------------------------------------------
+
+/** Imágenes incluidas en /img (Fluent Emoji 3D de Microsoft, licencia MIT). */
+export const IMAGENES = ["bacon", "bell", "birthday-cake", "bowl-with-spoon", "bubble-tea", "burrito", "cheese-wedge", "chocolate-bar", "clinking-glasses", "cookie", "cup-with-straw", "cut-of-meat", "doughnut", "droplet", "fire", "fork-and-knife-with-plate", "french-fries", "glass-of-milk", "green-salad", "hamburger", "hot-dog", "hot-pepper", "ice", "leafy-green", "lemon", "mushroom", "onion", "pie", "pizza", "poultry-leg", "sandwich", "shallow-pan-of-food", "shortcake", "soft-ice-cream", "taco", "takeout-box"];
+
+const AUTO_IMAGEN = [
+  [/hot ?dog|jocho/iu, "hot-dog"],
+  [/boneless|alita|wing|tender|pollo frito|nugget/iu, "poultry-leg"],
+  [/wrap|burrito/iu, "burrito"],
+  [/taco/iu, "taco"],
+  [/pizza/iu, "pizza"],
+  [/s[aá]ndwich|torta|sammy/iu, "sandwich"],
+  [/hamburg|burger|doble carne/iu, "hamburger"],
+  [/aros|cebolla/iu, "onion"],
+  [/papa|fries/iu, "french-fries"],
+  [/limon/iu, "lemon"],
+  [/agua/iu, "droplet"],
+  [/t[eé] helado|frapp|boba/iu, "bubble-tea"],
+  [/malteada|leche|shake/iu, "glass-of-milk"],
+  [/refresco|soda|bebida/iu, "cup-with-straw"],
+  [/coleslaw|col /iu, "leafy-green"],
+  [/ensalada|c[eé]sar/iu, "green-salad"],
+  [/brownie|chocolate/iu, "chocolate-bar"],
+  [/cheesecake|pastel|shortcake/iu, "shortcake"],
+  [/pay|pie/iu, "pie"],
+  [/helado|nieve/iu, "soft-ice-cream"],
+  [/galleta|cookie/iu, "cookie"],
+  [/dona|donut/iu, "doughnut"],
+  [/tocino|bacon/iu, "bacon"],
+  [/carne|steak|arrachera/iu, "cut-of-meat"],
+];
+const IMAGEN_CATEGORIA = {
+  hamburguesas: "hamburger", alitas: "poultry-leg", pollo: "poultry-leg", papas: "french-fries",
+  bebidas: "cup-with-straw", ensaladas: "green-salad", postres: "shortcake",
+};
+
+/** Clave de la imagen incluida que mejor le queda a un producto. */
+export function imagenAuto(nombre, categoria = "") {
+  for (const [patron, clave] of AUTO_IMAGEN) if (patron.test(nombre)) return clave;
+  return IMAGEN_CATEGORIA[normaliza(categoria)] || "fork-and-knife-with-plate";
+}
+
+/** URL de la imagen de un producto: su foto subida, la elegida o la automática. */
+export function imagenProducto(p) {
+  if (p.foto) return `/api/productos/${encodeURIComponent(p.id)}/foto?v=${encodeURIComponent(p.foto)}`;
+  return `/img/${p.imagen && IMAGENES.includes(p.imagen) ? p.imagen : imagenAuto(p.nombre, p.categoria)}.webp`;
+}
+
+/** <img> de producto con carga diferida y respaldo si la foto falla. */
+export function imgProducto(p, clase = "") {
+  const img = el("img", { class: clase, src: imagenProducto(p), alt: "", loading: "lazy", decoding: "async", width: 144, height: 144 });
+  img.addEventListener("error", () => {
+    const respaldo = `/img/${imagenAuto(p.nombre, p.categoria)}.webp`;
+    if (!img.src.endsWith(respaldo)) img.src = respaldo;
+  }, { once: true });
+  return img;
+}
+
+// ---------- Cocina ----------------------------------------------------------
+
+export const ESTADOS_COCINA = {
+  nueva: ["🔔 Nueva", "badge-info"],
+  preparando: ["🔥 Preparando", "badge-warning"],
+  lista: ["✅ Lista", "badge-success"],
+  entregada: ["📦 Entregada", ""],
+};
+
+export function badgeCocina(estado) {
+  const [texto, clase] = ESTADOS_COCINA[estado] || [estado || "—", ""];
+  return el("span", { class: `badge ${clase}`, text: texto });
+}
+
+export const TIPO_ICONO = { "Comer aquí": "🍽️", "Para llevar": "🛍️", Domicilio: "🛵" };

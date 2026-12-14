@@ -14,15 +14,28 @@ const TIPOS = {
   ".svg": "image/svg+xml",
   ".json": "application/json; charset=utf-8",
   ".webmanifest": "application/manifest+json",
+  ".webp": "image/webp",
+  ".png": "image/png",
+  ".txt": "text/plain; charset=utf-8",
 };
+const BINARIOS = new Set([".webp", ".png"]);
+
+/** Lista los archivos de public/ (incluidas subcarpetas como img/). */
+function archivos(dir, prefijo = "") {
+  return readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap((e) =>
+    e.isDirectory() ? archivos(join(dir, e.name), `${prefijo}${e.name}/`) : [`${prefijo}${e.name}`]);
+}
 
 const activos = {};
-for (const nombre of readdirSync(PUBLICO).sort()) {
-  const tipo = TIPOS[extname(nombre)];
+for (const nombre of archivos(PUBLICO)) {
+  const ext = extname(nombre);
+  const tipo = TIPOS[ext];
   if (!tipo) continue;
-  const cuerpo = readFileSync(join(PUBLICO, nombre), "utf8");
-  const etag = `"${createHash("sha256").update(cuerpo).digest("hex").slice(0, 16)}"`;
-  activos[`/${nombre}`] = { tipo, etag, cuerpo };
+  const bytes = readFileSync(join(PUBLICO, nombre));
+  const etag = `"${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}"`;
+  activos[`/${nombre}`] = BINARIOS.has(ext)
+    ? { tipo, etag, b64: bytes.toString("base64") }
+    : { tipo, etag, cuerpo: bytes.toString("utf8") };
 }
 activos["/"] = activos["/index.html"];
 
