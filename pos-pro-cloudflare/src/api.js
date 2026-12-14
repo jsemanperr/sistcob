@@ -13,6 +13,7 @@ import {
   rutasTelegram, webhookTelegram, autoConfigurarTelegram, notificar, enFondo, alertaVenta, alertaStock, alertaCorte, escTg,
 } from './telegram.js';
 import { generarFaker, exportarFaker, TIPOS_FAKER } from './faker.js';
+import { rutasGastos, calcularAvisos, datosInicio } from './gastos.js';
 
 const UNIDADES = ['pz', 'kg', 'g', 'l', 'm', 'caja', 'paq'];
 const ROLES = ['admin', 'gerente', 'cajero'];
@@ -424,6 +425,16 @@ export async function manejarApi(request, env, url, ctx) {
   }
 
   // --- Cotizaciones ---
+  if (partes[0] === 'gastos') {
+    const r = await rutasGastos(env, yo, request, partes, metodo, url);
+    if (metodo === 'POST' && !partes[1]) {
+      const g = await r.clone().json();
+      if (g.de_caja) enFondo(ctx, notificar(env, `🧾 <b>Gasto pagado de caja</b>\n${escTg(`$${Number(g.monto).toFixed(2)}`)} · ${escTg(g.categoria)}: ${escTg(g.concepto)}\nPor ${escTg(yo.nombre)}`, { tipo: 'caja' }));
+    }
+    return r;
+  }
+  if (ruta === '/avisos' && metodo === 'GET') return json(await calcularAvisos(env, yo));
+  if (ruta === '/inicio' && metodo === 'GET') return json(await datosInicio(env, yo));
   if (partes[0] === 'cotizaciones') return rutasCotizaciones(env, yo, request, partes, metodo, url);
 
   // --- Telegram ---
@@ -811,7 +822,7 @@ export async function manejarApi(request, env, url, ctx) {
   if (ruta === '/respaldo' && metodo === 'GET') {
     exigir(yo, 'respaldo');
     const tablas = ['config', 'categorias', 'proveedores', 'productos', 'clientes', 'promociones', 'turnos', 'movimientos_caja', 'ventas',
-      'venta_items', 'pagos', 'devoluciones', 'abonos', 'compras', 'kardex', 'cotizaciones'];
+      'venta_items', 'pagos', 'devoluciones', 'abonos', 'compras', 'kardex', 'cotizaciones', 'gastos'];
     const res = await env.DB.batch(tablas.map((t) => env.DB.prepare(`SELECT * FROM ${t}`)));
     const datos = Object.fromEntries(tablas.map((t, i) => [t, res[i].results]));
     datos.config = datos.config.filter((c) => !CONFIG_PRIVADA.has(c.clave));
@@ -828,14 +839,14 @@ export async function manejarApi(request, env, url, ctx) {
 function permisosDe(u) {
   const todos = ['vender', 'turno', 'clientes_ver', 'clientes_crear', 'abonos', 'ventas_ver', 'cancelar', 'devoluciones', 'cambiar_precio',
     'productos', 'inventario', 'compras', 'proveedores', 'promociones', 'reportes', 'clientes_editar', 'turnos_todos', 'usuarios',
-    'config', 'auditoria', 'respaldo'];
+    'config', 'auditoria', 'respaldo', 'gastos'];
   return todos.filter((p) => puede(u, p));
 }
 
 function tiendaPublica(cfg) {
   const claves = ['tienda_nombre', 'tienda_rfc', 'tienda_direccion', 'tienda_telefono', 'ticket_pie', 'ticket_ancho', 'moneda',
     'zona_horaria', 'puntos_pct', 'puntos_valor', 'desc_max_cajero', 'desc_max_gerente', 'bascula_prefijo', 'bascula_modo', 'cajas',
-    'denominaciones', 'requerir_turno'];
+    'denominaciones', 'requerir_turno', 'meta_diaria', 'pago_clabe', 'pago_banco', 'pago_titular', 'categorias_gasto'];
   return Object.fromEntries(claves.map((k) => [k, cfg[k]]));
 }
 
@@ -1164,6 +1175,7 @@ export async function datosDashboard(env, desde, hasta) {
       ORDER BY (stock - stock_min) LIMIT 12`),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM ventas v WHERE v.estado = 'cancelada' AND v.fecha >= ? AND v.fecha < ?`).bind(r.ini, r.fin),
     db.prepare('SELECT COALESCE(SUM(saldo),0) AS cartera, COUNT(*) AS deudores FROM clientes WHERE saldo > 0 AND activo = 1'),
+    db.prepare('SELECT COALESCE(SUM(monto),0) AS total, COUNT(*) AS n FROM gastos WHERE cancelado = 0 AND fecha >= ? AND fecha < ?').bind(r.ini, r.fin),
   ]);
   const k = res[0].results[0];
   const prev = res[1].results[0];
@@ -1181,6 +1193,8 @@ export async function datosDashboard(env, desde, hasta) {
       ventas_previo: r2(prev.ventas), tickets_previo: prev.tickets,
       variacion: prev.ventas ? r2((k.ventas - prev.ventas) / prev.ventas * 100) : null,
       cartera: r2(res[12].results[0].cartera), deudores: res[12].results[0].deudores,
+      gastos: r2(res[13].results[0].total), gastos_n: res[13].results[0].n,
+      utilidad_neta: r2(utilidad - res[13].results[0].total),
     },
     por_dia: redondear(res[3].results), por_hora: redondear(res[4].results), por_metodo: redondear(res[5].results),
     por_categoria: redondear(res[6].results), top_productos: redondear(res[7].results), por_cajero: redondear(res[8].results),

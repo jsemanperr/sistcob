@@ -406,7 +406,7 @@ export function ir(ruta) {
 }
 export function rutaActual() {
   const [nombre, ...resto] = location.hash.replace(/^#\/?/u, '').split('/');
-  return { nombre: nombre || 'venta', params: resto };
+  return { nombre: nombre || '', params: resto };
 }
 export function obtenerRuta(nombre) {
   return rutas.get(nombre);

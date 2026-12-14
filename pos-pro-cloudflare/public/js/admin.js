@@ -172,6 +172,21 @@ const SECCIONES = [
     ],
   },
   {
+    titulo: '🎯 Meta y gastos', desc: 'La meta aparece en Inicio y en el resumen de Telegram. Los gastos restan a la utilidad para darte la utilidad neta.',
+    campos: [
+      { clave: 'meta_diaria', etq: 'Meta de ventas por día (MXN)', tipo: 'numero', min: 0, max: 100000000, ayuda: '0 = sin meta.' },
+      { clave: 'categorias_gasto', etq: 'Categorías de gasto', completo: true, ayuda: 'Separadas por comas. Ej. Renta, Luz, Sueldos, Gasolina, Otros' },
+    ],
+  },
+  {
+    titulo: '🏦 Pagos por transferencia', desc: 'Al cobrar con transferencia, la caja y la pantalla del cliente muestran estos datos con un código QR.',
+    campos: [
+      { clave: 'pago_clabe', etq: 'CLABE interbancaria', max: 22, ayuda: '18 dígitos. Déjala vacía para no mostrar nada.' },
+      { clave: 'pago_banco', etq: 'Banco', max: 60 },
+      { clave: 'pago_titular', etq: 'Titular de la cuenta', max: 60, completo: true },
+    ],
+  },
+  {
     titulo: '🌎 Regional y efectivo',
     campos: [
       { clave: 'zona_horaria', etq: 'Zona horaria', tipo: 'select', opciones: ZONAS, ayuda: 'Define el inicio y fin del día en reportes y cortes.' },

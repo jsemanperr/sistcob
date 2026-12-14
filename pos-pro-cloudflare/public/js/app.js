@@ -2,6 +2,7 @@
 import {
   estado, api, $, $$, esc, toast, error, modal, formulario, listaRutas, obtenerRuta, rutaActual, ir, hayModal, ErrorApi,
 } from './core.js';
+import './inicio.js';
 import './venta.js';
 import './caja.js';
 import './ventas.js';
@@ -13,7 +14,11 @@ import './reportes.js';
 import './admin.js';
 import './telegram.js';
 import './datos-prueba.js';
+import './gastos.js';
+import './etiquetas.js';
+import './verificador.js';
 import { vincularTelegram } from './telegram.js';
+import { iniciarHerramientas } from './paleta.js';
 
 const raiz = document.getElementById('raiz');
 const RECIENTES = 'pos_usuarios_recientes';
@@ -140,6 +145,7 @@ function aplicarTema(t) {
 }
 aplicarTema(localStorage.getItem('pos_tema') || 'claro');
 mqOscuro?.addEventListener?.('change', () => { if (localStorage.getItem('pos_tema') === 'auto') aplicarTema('auto'); });
+window.addEventListener('pos:tema', (e) => aplicarTema(e.detail));
 
 async function miCuenta() {
   const yo = await api('/auth/yo');
@@ -280,6 +286,10 @@ function pintarLayout() {
   raiz.innerHTML = `<div id="app" class="${localStorage.getItem('pos_menu_compacto') === '1' ? 'compacto' : ''}">
     <aside class="lateral">
       <div class="marca"><span class="logo">🛒</span><div>${esc(estado.tienda.tienda_nombre)}<small>${esc(estado.caja)}</small></div></div>
+      <div class="herramientas">
+        <button type="button" class="buscador" data-herr="buscar" title="Buscar (Ctrl+K)"><span>🔍</span><span class="txt">Buscar…</span><kbd>Ctrl K</kbd></button>
+        <button type="button" class="campana" data-herr="avisos" title="Avisos"><span>🔔</span><b class="contador oculto">0</b></button>
+      </div>
       <nav class="nav">${Object.entries(grupos).map(([g, rs]) => `<div class="grupo">${esc(g)}</div>${rs.map((r) =>
         `<a href="#/${r.nombre}" data-ruta="${r.nombre}" title="${esc(r.titulo)}"><span class="ico">${r.icono}</span><span>${esc(r.titulo)}</span></a>`).join('')}`).join('')}</nav>
       <div class="usuario-box"><span class="avatar">${esc(iniciales(u.nombre))}</span><div><b>${esc(u.nombre)}</b>${esc(u.rol)} ·
@@ -288,6 +298,7 @@ function pintarLayout() {
     <main class="principal"><div id="offline" class="barra-offline ${navigator.onLine ? 'oculto' : ''}">Sin internet: las ventas se guardan y se envían solas al volver la conexión</div><div id="vista"></div></main>
   </div>`;
   $('#salir').addEventListener('click', salir);
+  iniciarHerramientas();
   $('#mi-clave').addEventListener('click', () => miCuenta().catch(error));
   $('#compactar').addEventListener('click', () => {
     const c = $('#app').classList.toggle('compacto');
@@ -308,8 +319,10 @@ async function navegar() {
   const { nombre, params } = rutaActual();
   let ruta = obtenerRuta(nombre);
   if (!ruta || (ruta.permiso && !estado.permisos.includes(ruta.permiso))) {
-    ruta = obtenerRuta('venta');
-    if (location.hash !== '#/venta') history.replaceState(null, '', '#/venta');
+    // Dueños y gerentes empiezan en el panel de Inicio; cajeros directo a vender.
+    const inicio = !location.hash.replace(/^#\/?/u, '') && estado.permisos.includes('reportes') ? 'inicio' : 'venta';
+    ruta = obtenerRuta(inicio);
+    if (location.hash !== `#/${inicio}`) history.replaceState(null, '', `#/${inicio}`);
   }
   $$('.nav a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === ruta.nombre));
   const vista = $('#vista');
@@ -317,7 +330,7 @@ async function navegar() {
   try { salidaActual?.salir?.(); } catch { /* nada */ }
   salidaActual = null;
   vista.className = ruta.pantallaCompleta ? 'pantalla-completa' : 'contenido';
-  vista.innerHTML = '<div class="muted" style="padding:30px">Cargando…</div>';
+  vista.innerHTML = '<div class="esqueleto-pagina"><div class="esqueleto titulo"></div><div class="esqueleto-fila"><div class="esqueleto"></div><div class="esqueleto"></div><div class="esqueleto"></div></div><div class="esqueleto alto"></div></div>';
   try {
     salidaActual = await ruta.render(vista, params);
   } catch (e) {
@@ -339,7 +352,7 @@ window.addEventListener('offline', () => { estado.enLinea = false; $('#offline')
 // Atajos globales de navegación (Alt + letra)
 document.addEventListener('keydown', (e) => {
   if (!estado.usuario || hayModal() || !e.altKey) return;
-  const mapa = { v: 'venta', c: 'caja', h: 'ventas', p: 'productos', i: 'inventario', l: 'clientes', r: 'reportes' };
+  const mapa = { v: 'venta', c: 'caja', h: 'ventas', p: 'productos', i: 'inventario', l: 'clientes', r: 'reportes', n: 'inicio', g: 'gastos', e: 'etiquetas' };
   const destino = mapa[e.key.toLowerCase()];
   if (destino && obtenerRuta(destino)) { e.preventDefault(); ir(destino); }
 });

@@ -47,6 +47,17 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 
 **Generador de datos de prueba (faker):** clientes, productos (con EAN-13 válido), ventas, empleados, proveedores, direcciones, usuarios y tarjetas de prueba (marcadores inválidos). Los correos son `@gmail.com` inventados. Se descargan en CSV, JSON o SQL desde la web o desde Telegram; los productos, clientes y proveedores también se pueden cargar a la tienda para practicar. Desde Telegram: `/faker cargar productos 20`.
 
+**Novedades 3.0**
+- **Inicio en vivo** (dueños y gerentes entran aquí): meta del día con anillo de avance, ventas acumuladas por hora contra ayer, utilidad bruta y neta, últimas ventas, cajas abiertas con su efectivo, lo más vendido y avisos. Se actualiza cada 30 s.
+- **Buscador universal (Ctrl+K)**: páginas, acciones (registrar gasto, etiquetas, tema, pantalla completa…), productos con su ficha, clientes y tickets por folio (`#125`).
+- **Centro de avisos** (campana): productos agotados o en mínimo, cajas abiertas más de 14 h, cotizaciones por vencer, clientes pasados de crédito, administradores sin 2FA y Telegram sin vincular.
+- **Gastos**: renta, luz, sueldos, etc. por categoría; si se pagan con efectivo de la caja, salen del cajón y el corte cuadra (al cancelar regresan). Los reportes muestran la **utilidad neta**. Desde Telegram: `/gasto 250 gasolina`.
+- **Etiquetas de precio** con código de barras (EAN-13, EAN-8 o Code 128) en 3 tamaños, en hoja carta o rollo; atajos para los productos que cambiaron esta semana o toda una categoría.
+- **Verificador de precios**: pantalla completa para que el cliente escanee y vea precio, mayoreo y promociones.
+- **QR del ticket digital**: impreso en el ticket, en la pantalla del cliente al terminar y con el botón 📱 QR.
+- **Pago por transferencia con QR**: configura tu CLABE y se muestra en la caja y en la pantalla del cliente.
+- Diseño renovado: animaciones suaves, esqueletos de carga, barra lateral con buscador y campana, y una versión para celular.
+
 **Modo oscuro:** en Mi cuenta → Tema (claro, oscuro o automático según el sistema), por equipo.
 
 **Administración**

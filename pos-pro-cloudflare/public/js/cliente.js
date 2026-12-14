@@ -1,4 +1,6 @@
 // Pantalla para el cliente: muestra lo que la caja va registrando (misma computadora, segunda ventana o monitor).
+import { svgQr } from './qr.js';
+const qr = (t, o) => { try { return svgQr(t, o); } catch { return ''; } };
 const canal = new BroadcastChannel('pos-cliente');
 const vista = document.getElementById('vista');
 const fmt = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
@@ -25,7 +27,8 @@ function pintar(m) {
     enGracias = true;
     vista.innerHTML = `<div class="gracias"><div class="grande">¡Gracias por su compra!</div>
       ${m.cambio > 0 ? `<p>Su cambio</p><div class="monto">${esc(din(m.cambio))}</div>` : `<p>Total pagado ${esc(din(m.total))}</p>`}
-      ${m.ahorro > 0 ? `<p>Hoy ahorró ${esc(din(m.ahorro))} 🎉</p>` : ''}</div>`;
+      ${m.ahorro > 0 ? `<p>Hoy ahorró ${esc(din(m.ahorro))} 🎉</p>` : ''}
+      ${m.ticket ? `<div class="qr-cliente">${qr(m.ticket, { tam: 220, margen: 2 })}<span>📱 Escanea y llévate tu ticket digital</span></div>` : ''}</div>`;
     temporizador = setTimeout(() => { enGracias = false; espera(); }, 12_000);
     return;
   }
@@ -39,6 +42,9 @@ function pintar(m) {
       ${m.cliente ? `<div class="dato"><span>Cliente</span><span>${esc(m.cliente)}${m.puntos ? ` · ⭐ ${esc(m.puntos)}` : ''}</span></div>` : ''}
       ${m.pagado > 0 ? `<div class="dato"><span>Recibido</span><span>${esc(din(m.pagado))}</span></div>` : ''}
       ${m.cambio > 0 ? `<div class="dato cambio"><span>Cambio</span><span>${esc(din(m.cambio))}</span></div>` : ''}
+      ${m.transferencia ? `<div class="transf-cliente">${qr(`CLABE ${m.transferencia.clabe}${m.transferencia.banco ? ` ${m.transferencia.banco}` : ''}${m.transferencia.titular ? ` ${m.transferencia.titular}` : ''}`, { tam: 150, margen: 2 })}
+        <div><div class="etq">Transferencia</div><b>${esc(m.transferencia.clabe.replace(/(\d{3})(\d{3})(\d{11})(\d)/u, '$1 $2 $3 $4'))}</b>
+        <span>${esc([m.transferencia.banco, m.transferencia.titular].filter(Boolean).join(' · '))}</span></div></div>` : ''}
     </div>`;
   const lista = vista.querySelector('.lista');
   lista.scrollTop = lista.scrollHeight;

@@ -42,3 +42,8 @@ body.carta { width: auto; font-family: system-ui, -apple-system, "Segoe UI", Rob
 .doc-tabla .num { text-align: right; white-space: nowrap; }
 .doc-tabla tfoot td { border-top: 1px solid #000; border-bottom: 0; font-weight: 700; }
 .doc-tabla .doc-linea { width: 22mm; border-bottom: 1px solid #000; }
+
+/* QR del ticket digital */
+.qr-ticket { display: flex; flex-direction: column; align-items: center; gap: 1mm; margin-top: 2mm; }
+.qr-ticket svg { width: 26mm; height: 26mm; }
+body.t58 .qr-ticket svg { width: 22mm; height: 22mm; }

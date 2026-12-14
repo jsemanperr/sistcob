@@ -3,7 +3,8 @@ import {
   estado, api, $, $$, esc, dinero, cantidad, r2, r3, esGranel, toast, error, modal, confirmar, formulario,
   registrarRuta, ir, hayModal, uid, sonido, conAutorizacion, autorizar, ErrorApi, puede, debounce, eanValido,
 } from './core.js';
-import { imprimirTicket, compartirWhatsApp, nombreMetodo, imprimirCotizacion } from './ticket.js';
+import { imprimirTicket, compartirWhatsApp, nombreMetodo, imprimirCotizacion, urlTicket } from './ticket.js';
+import { svgQr } from './qr.js';
 import { dialogoAbrirCaja, dialogoMovimiento } from './caja.js';
 import { listaDenominaciones, chipDenominacion, desgloseHtml } from './denominaciones.js';
 
@@ -617,6 +618,7 @@ async function cobrar() {
         <div class="rapidos" id="billetes"></div>
         <div class="recibidos" id="recibidos"></div>
         <div id="info-metodo" class="muted"></div>
+        <div id="info-transferencia"></div>
         <button type="button" class="btn" id="agregar-pago">+ Agregar este pago (pago mixto)</button>
       </div>
       <div class="cobro-der">
@@ -648,6 +650,11 @@ async function cobrar() {
         if (metodo === 'credito') info = `Crédito disponible: ${dinero(cli.limite_credito - cli.saldo)}`;
         if (metodo === 'puntos') info = `Puntos: ${r2(cli.puntos)} = ${dinero(cli.puntos * (Number(estado.tienda.puntos_valor) || 1))}`;
         $('#info-metodo', raiz).textContent = info;
+        const t = estado.tienda;
+        const transf = metodo === 'transferencia' && t.pago_clabe ? { clabe: t.pago_clabe, banco: t.pago_banco, titular: t.pago_titular } : null;
+        $('#info-transferencia', raiz).innerHTML = transf ? `<div class="transf">${svgQr(`CLABE ${transf.clabe}${transf.banco ? ` ${transf.banco}` : ''}${transf.titular ? ` ${transf.titular}` : ''}`, { tam: 120, margen: 2 })}
+          <div><b>Datos para transferir</b><div class="clabe">${esc(transf.clabe.replace(/(\d{3})(\d{3})(\d{11})(\d)/u, '$1 $2 $3 $4'))}</div>
+          <small>${esc([transf.banco, transf.titular].filter(Boolean).join(' · '))}</small><small>También se ven en la pantalla del cliente.</small></div></div>` : '';
         const recibido = Number(inp.value.replace(',', '.')) || 0;
         const totalPagado = r2(pagado() + recibido);
         $('#lista-pagos', raiz).innerHTML = pagos.map((p, i) => `<div class="fila-cobro pago"><span>${esc(nombreMetodo(p.metodo))}${p.referencia ? ` (${esc(p.referencia)})` : ''}</span>
@@ -659,7 +666,7 @@ async function cobrar() {
         $('#c-cambio', raiz).textContent = dinero(cambio);
         $('.fila-cobro.cambio', raiz).classList.toggle('activo', cambio > 0);
         $('#c-desglose', raiz).innerHTML = desgloseHtml(cambio);
-        emitirCliente({ pagado: totalPagado, cambio });
+        emitirCliente({ pagado: totalPagado, cambio, transferencia: transf });
         pintarRecibidos();
       };
       const elegir = (m) => {
@@ -746,7 +753,7 @@ async function cobrar() {
 }
 
 function ventaTerminada(v, imprimir, pendiente = false) {
-  const gracias = { tipo: 'gracias', tienda: estado.tienda?.tienda_nombre, total: v.total, cambio: v.cambio, ahorro: v.descuento };
+  const gracias = { tipo: 'gracias', tienda: estado.tienda?.tienda_nombre, total: v.total, cambio: v.cambio, ahorro: v.descuento, ticket: !pendiente && v.uid ? urlTicket(v) : null };
   // Descuenta existencias localmente para que la caja vea el stock al momento.
   for (const l of venta.lineas) { const p = indice.porId.get(l.producto_id); if (p && p.inventariable) p.stock = r3(p.stock - l.cantidad); }
   venta = nuevaVenta();
@@ -766,7 +773,7 @@ function ventaTerminada(v, imprimir, pendiente = false) {
       ${v.puntos_ganados > 0 ? `<p class="muted">+${esc(String(v.puntos_ganados))} puntos para ${esc(v.cliente || '')}</p>` : ''}
       ${pendiente ? '<p class="muted">Se enviará al servidor en cuanto vuelva internet.</p>' : ''}</div>`,
     acciones: [
-      ...(pendiente ? [] : [{ texto: '💬 WhatsApp', clase: '', accion: () => whatsapp(v) }]),
+      ...(pendiente ? [] : [{ texto: '💬 WhatsApp', clase: '', accion: () => whatsapp(v) }, { texto: '📱 QR', clase: '', accion: () => qrTicket(v) }]),
       { texto: '🖨 Imprimir', clase: '', accion: () => imprimirTicket(v) },
       { texto: 'Nueva venta (Enter)', clase: 'primary', valor: true },
     ],
@@ -788,6 +795,14 @@ function ventaTerminada(v, imprimir, pendiente = false) {
       document.addEventListener('keydown', tecla, true);
     },
   }).then(() => enfocar());
+}
+
+function qrTicket(v) {
+  return modal({
+    titulo: `📱 Ticket digital ${v.folio}`, ancho: 380,
+    cuerpo: `<div class="qr-grande">${svgQr(urlTicket(v), { tam: 260 })}<p>Pide al cliente que lo escanee con la cámara de su celular.</p></div>`,
+    acciones: [{ texto: 'Listo', clase: 'primary', valor: true }],
+  });
 }
 
 async function whatsapp(v) {

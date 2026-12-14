@@ -4,6 +4,8 @@ import { esc, dinero, cantidad, fecha, imprimirHtml, estado, r2 } from './core.j
 const METODO = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', vales: 'Vales', credito: 'Crédito tienda', puntos: 'Puntos' };
 export const nombreMetodo = (m) => METODO[m] || m;
 
+import { svgQr } from './qr.js';
+
 export function urlTicket(venta) {
   return `${location.origin}/t/${venta.uid}`;
 }
@@ -52,9 +54,11 @@ export function ticketHtml(v, tienda = estado.tienda, { copia = false, titulo = 
     <div class="sep"></div>
     ${nota ? `<div class="c b">${esc(nota)}</div>` : ''}
     <div class="c">${esc(t.ticket_pie || '¡Gracias por su compra!')}</div>
-    ${v.uid ? `<div class="c peq">Consulta tu ticket: ${esc(urlTicket(v))}</div>` : ''}
+    ${v.uid ? `<div class="qr-ticket">${qrSeguro(urlTicket(v))}<div class="c peq">Escanea para tu ticket digital<br>${esc(urlTicket(v))}</div></div>` : ''}
   </div>`;
 }
+
+function qrSeguro(t) { try { return svgQr(t, { tam: 240, margen: 2 }); } catch { return ''; } }
 
 export function imprimirTicket(v, opciones = {}) {
   const ancho = Number(estado.tienda.ticket_ancho) === 58 ? 58 : 80;

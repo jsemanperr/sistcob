@@ -22,3 +22,12 @@ main { flex: 1; display: grid; grid-template-columns: 1.4fr 1fr; gap: 24px; padd
 .gracias .monto { font-size: 96px; font-weight: 900; color: #34d399; }
 @keyframes entra { from { background: #1e3a8a; } to { background: transparent; } }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; } .caja-total .monto { font-size: 56px; } }
+
+.qr-cliente { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 8px; }
+.qr-cliente svg { width: 200px; height: 200px; border-radius: 12px; }
+.qr-cliente span { font-size: 22px; color: #cbd5e1; }
+.transf-cliente { display: flex; gap: 14px; align-items: center; background: #0f172a; border: 1px solid #334155; border-radius: 16px; padding: 12px; }
+.transf-cliente svg { width: 130px; height: 130px; border-radius: 8px; flex: none; }
+.transf-cliente .etq { color: #94a3b8; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; }
+.transf-cliente b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.transf-cliente span { color: #cbd5e1; font-size: 16px; }

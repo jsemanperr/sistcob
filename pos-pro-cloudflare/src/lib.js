@@ -171,7 +171,7 @@ export const PERMISOS = {
   gerente: [
     'vender', 'turno', 'clientes_ver', 'clientes_crear', 'abonos', 'ventas_ver_propias',
     'ventas_ver', 'cancelar', 'devoluciones', 'cambiar_precio', 'productos', 'inventario', 'compras',
-    'proveedores', 'promociones', 'reportes', 'clientes_editar', 'turnos_todos',
+    'proveedores', 'promociones', 'reportes', 'clientes_editar', 'turnos_todos', 'gastos',
   ],
   admin: ['*'],
 };
@@ -227,6 +227,11 @@ export const CONFIG_DEFAULT = {
   tg_alerta_caja: '1',
   tg_alerta_stock: '1',
   tg_alerta_seguridad: '1',
+  meta_diaria: '0',
+  categorias_gasto: 'Renta,Luz,Agua,Gas,Internet y teléfono,Sueldos,Gasolina,Mantenimiento,Limpieza,Papelería,Publicidad,Impuestos,Otros',
+  pago_clabe: '',
+  pago_banco: '',
+  pago_titular: '',
 };
 /** Valida y normaliza un valor de configuración; lanza HttpError 400 con un mensaje claro si no es válido. */
 export function validarConfig(clave, v) {
@@ -262,6 +267,18 @@ export function validarConfig(clave, v) {
     case 'desc_max_cajero': case 'desc_max_gerente': return num(0, 100, 'Descuento máximo (%)');
     case 'tg_venta_minima': return num(0, 10_000_000, 'Venta grande desde');
     case 'tg_hora_resumen': return num(0, 23, 'Hora del resumen', true);
+    case 'meta_diaria': return num(0, 100_000_000, 'Meta de ventas del día');
+    case 'pago_clabe': {
+      const c = t.replace(/\s/gu, '');
+      if (c && !/^\d{18}$/u.test(c)) mal('La CLABE son 18 dígitos');
+      return c;
+    }
+    case 'pago_banco': case 'pago_titular': if (t.length > 60) mal('Máximo 60 caracteres'); return t;
+    case 'categorias_gasto': {
+      const l = [...new Set(t.split(',').map((x) => x.trim()).filter(Boolean))];
+      if (!l.length || l.length > 40 || l.some((x) => x.length > 40)) mal('Escribe de 1 a 40 categorías de gasto separadas por comas (máx. 40 letras cada una)');
+      return l.join(',');
+    }
     case 'cajas': {
       const l = [...new Set(t.split(',').map((x) => x.trim()).filter(Boolean))];
       if (!l.length || l.length > 30) mal('Escribe de 1 a 30 cajas separadas por comas');

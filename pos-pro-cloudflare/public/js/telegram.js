@@ -80,7 +80,7 @@ registrarRuta('telegram', {
             ['/cambiar_precio coca 21.50', 'Cambia un precio (pide confirmación y queda en la bitácora)'],
             ['/entrada 7501055300075 24', 'Suma mercancía al inventario (kardex)'], ['/merma pan 2', 'Descuenta merma del inventario'],
             ['/inventario', 'Valor del inventario a costo y a venta'], ['/reporte mes', 'Ventas en archivo para Excel (hoy, semana, mes o productos)'],
-            ['/cliente juan', 'Compras, puntos y crédito de un cliente'],
+            ['/cliente juan', 'Compras, puntos y crédito de un cliente'], ['/gasto 250 gasolina', 'Registra un gasto (también: gasté 80 agua tarjeta)'],
             ['/faker clientes 50 csv', 'Datos de prueba en CSV, JSON o SQL'], ['/faker cargar productos 20', 'Mete productos de prueba a la tienda'],
             ['/alertas', 'Prender o apagar alertas en ese chat'], ['hoy, cajas, stock…', 'También funciona sin diagonal y con los botones de abajo'],
           ].map(([c, d]) => `<div><code>${esc(c)}</code><span class="muted">${esc(d)}</span></div>`).join('')}</div>

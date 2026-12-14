@@ -4,6 +4,7 @@ import {
 } from './lib.js';
 import { datosDashboard, cargarFaker } from './api.js';
 import { generarFaker, exportarFaker, TIPOS_FAKER } from './faker.js';
+import { registrarGasto, categoriasGasto } from './gastos.js';
 
 const API = (env) => env.TELEGRAM_API || 'https://api.telegram.org';
 const VIGENCIA_CODIGO = 10 * 60;
@@ -223,6 +224,7 @@ const COMANDOS = [
   ['top', 'Más vendidos del mes'],
   ['reporte', 'Reporte en Excel: /reporte hoy|semana|mes|productos'],
   ['cliente', 'Buscar cliente: /cliente juan'],
+  ['gasto', 'Registrar gasto: /gasto 250 gasolina'],
   ['deudores', 'Clientes con saldo pendiente'],
   ['faker', 'Datos de prueba: /faker clientes 50 (o /faker todo)'],
   ['alertas', 'Prender o apagar alertas'],
@@ -255,9 +257,9 @@ const PALABRAS = {
   hoy: '/hoy', ayer: '/ayer', semana: '/semana', mes: '/mes', cajas: '/cajas', caja: '/cajas', ultimas: '/ultimas', ventas: '/hoy',
   stock: '/stock', top: '/top', deudores: '/deudores', menu: '/menu', ayuda: '/ayuda', reporte: '/reporte', inventario: '/inventario',
   'datos de prueba': '/faker', faker: '/faker', fake: '/faker', datos: '/faker', alertas: '/alertas', ticket: '/ticket', cliente: '/cliente',
-  precio: '/precio', entrada: '/entrada', merma: '/merma', 'cambiar precio': '/cambiar_precio', ocultar: '/ocultar',
+  precio: '/precio', entrada: '/entrada', merma: '/merma', gasto: '/gasto', gaste: '/gasto', 'gasté': '/gasto', 'cambiar precio': '/cambiar_precio', ocultar: '/ocultar',
 };
-const CON_ARGUMENTOS = new Set(['/precio', '/ticket', '/cliente', '/entrada', '/merma', '/reporte', '/cambiar_precio', '/faker', '/alertas']);
+const CON_ARGUMENTOS = new Set(['/precio', '/ticket', '/cliente', '/entrada', '/merma', '/reporte', '/cambiar_precio', '/faker', '/alertas', '/gasto']);
 const normalizar = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').replace(/^[^\p{L}\p{N}/]+/u, '').trim().toLowerCase();
 
 /** Convierte "📊 Hoy", "hoy", "cambiar precio coca 20" en ['/hoy', args]. */
@@ -352,6 +354,7 @@ async function procesarUpdate(env, tg, upd) {
     case '/merma': return movimientoStock(env, usuario, responder, args, 'merma');
     case '/reporte': return reporte(env, tg, chatId, cfg, usuario, responder, args);
     case '/cliente': case '/clientes': return cliente(env, usuario, responder, args.join(' '));
+    case '/gasto': case '/gastos': return gasto(env, cfg, usuario, responder, args);
     case '/cancelar_accion': return responder('👌 Cancelado, no cambié nada.');
     case '/top': return top(env, cfg, usuario, responder);
     case '/deudores': return deudores(env, usuario, responder);
@@ -401,6 +404,8 @@ async function resumenPeriodo(env, cfg, usuario, responder, desde, hasta, titulo
   return responder(`📊 <b>${escTg(titulo)}</b> · ${escTg(cfg.tienda_nombre)}\n${desde === hasta ? escTg(desde) : `${escTg(desde)} → ${escTg(hasta)}`}\n\n`
     + `Ventas: <b>${pesos(k.ventas)}</b>${flecha}\nTickets: <b>${k.tickets}</b> · Promedio ${pesos(k.promedio)}\n`
     + `Utilidad: <b>${pesos(k.utilidad)}</b> (${k.margen}%)\nDescuentos: ${pesos(k.descuentos)}\n`
+    + `${k.gastos ? `Gastos: ${pesos(k.gastos)} · Utilidad neta: <b>${pesos(k.utilidad_neta)}</b>\n` : ''}`
+    + `${desde === hasta && Number(cfg.meta_diaria) > 0 ? `${barraMeta(k.ventas, Number(cfg.meta_diaria))}\n` : ''}`
     + `${k.devoluciones ? `Devoluciones: ${pesos(k.devoluciones)} (${k.devoluciones_n})\n` : ''}${k.canceladas ? `Canceladas: ${k.canceladas} (${pesos(k.canceladas_total)})\n` : ''}`
     + `${d.por_metodo.length ? `\n<b>Formas de pago</b>\n${d.por_metodo.map((m) => `• ${escTg(m.metodo)}: ${pesos(m.total)}`).join('\n')}\n` : ''}`
     + `${d.top_productos.length ? `\n<b>Lo más vendido</b>\n${d.top_productos.slice(0, 5).map((p, i) => `${i + 1}. ${escTg(p.nombre)} — ${pesos(p.ventas)}`).join('\n')}\n` : ''}`
@@ -483,6 +488,39 @@ async function deudores(env, usuario, responder) {
 }
 
 const LIMITE_PRECIO = 10_000_000;
+
+function barraMeta(ventas, meta) {
+  const pct = Math.min(Math.round(ventas / meta * 100), 999);
+  const llenos = Math.min(Math.round(pct / 10), 10);
+  return `🎯 Meta ${pesos(meta)}: ${'🟩'.repeat(llenos)}${'⬜'.repeat(10 - llenos)} ${pct}%${pct >= 100 ? ' ¡Lograda! 🎉' : ''}`;
+}
+
+const normTxt = (t) => String(t).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+async function gasto(env, cfg, usuario, responder, args) {
+  if (!puede(usuario, 'gastos')) return sinPermiso(responder);
+  const i = args.findIndex((a) => Number.isFinite(Number(String(a).replace(/^\$/u, '').replace(',', '.'))));
+  if (i < 0 || args.length < 2) {
+    return responder('Escribe el monto y en qué fue, por ejemplo:\n<code>/gasto 250 gasolina</code>\n<code>/gasto 1800 luz bimestre</code>\n\n'
+      + `Categorías: ${categoriasGasto(cfg).map((c) => escTg(c)).join(', ')}`);
+  }
+  const monto = Number(String(args[i]).replace(/^\$/u, '').replace(',', '.'));
+  const resto = args.filter((_, j) => j !== i);
+  let metodo = 'efectivo';
+  const texto = resto.filter((a) => {
+    const n = normTxt(a);
+    if (['tarjeta', 'transferencia', 'efectivo'].includes(n)) { metodo = n; return false; }
+    return true;
+  }).join(' ').trim();
+  if (!texto) return responder('¿En qué fue el gasto? Ej: <code>/gasto 250 gasolina</code>');
+  const cats = categoriasGasto(cfg);
+  const palabras = normTxt(texto).split(/\s+/u);
+  const categoria = cats.find((c) => palabras.some((p) => p.length >= 3 && normTxt(c).includes(p))) || (cats.includes('Otros') ? 'Otros' : cats[cats.length - 1]);
+  let r;
+  try { r = await registrarGasto(env, usuario, { monto, concepto: texto, categoria, metodo }, null, 'telegram'); } catch (e) { return responder(`❌ ${escTg(e.message)}`); }
+  const mes = await env.DB.prepare("SELECT COALESCE(SUM(monto),0) AS t FROM gastos WHERE cancelado = 0 AND fecha >= datetime('now', 'start of month')").first();
+  return responder(`🧾 Gasto registrado: <b>${pesos(r.gasto.monto)}</b>\n${escTg(r.gasto.categoria)} · ${escTg(r.gasto.concepto)} (${escTg(metodo)})\nGastos del mes: ${pesos(mes.t)}`);
+}
 const auditarTg = (env, usuario, accion, detalle) => env.DB.prepare('INSERT INTO auditoria (usuario_id, accion, detalle, ip) VALUES (?, ?, ?, ?)')
   .bind(usuario.id, accion, String(detalle).slice(0, 2000), 'telegram');
 

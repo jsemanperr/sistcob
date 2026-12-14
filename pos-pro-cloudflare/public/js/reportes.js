@@ -196,6 +196,8 @@ registrarRuta('reportes', {
         <div class="kpi"><div class="etq">Ticket promedio</div><div class="val">${dinero(k.promedio)}</div><div class="sub">${crudo(variacion(k.promedio, promPrevio))}</div></div>
         <div class="kpi"><div class="etq">Utilidad bruta</div><div class="val">${dinero(k.utilidad)}</div><div class="sub">Margen ${pct(k.margen)}</div></div>
         <div class="kpi"><div class="etq">Artículos vendidos</div><div class="val">${numeroFmt(k.articulos, Number.isInteger(k.articulos) ? 0 : 1)}</div><div class="sub">${k.tickets ? `${numeroFmt(k.articulos / k.tickets, 1)} por ticket` : '—'}</div></div>
+        <div class="kpi"><div class="etq">Gastos</div><div class="val">${dinero(k.gastos)}</div><div class="sub">${k.gastos_n} registro${k.gastos_n === 1 ? '' : 's'}</div></div>
+        <div class="kpi"><div class="etq">Utilidad neta</div><div class="val ${k.utilidad_neta < 0 ? 'negativo' : ''}">${dinero(k.utilidad_neta)}</div><div class="sub">Utilidad bruta − gastos</div></div>
         <div class="kpi"><div class="etq">Descuentos</div><div class="val">${dinero(k.descuentos)}</div><div class="sub">${k.ventas ? `${pct((k.descuentos / (k.ventas + k.descuentos)) * 100)} del bruto` : '—'}</div></div>
         <div class="kpi"><div class="etq">Devoluciones</div><div class="val ${k.devoluciones ? 'baja' : ''}">${dinero(k.devoluciones)}</div><div class="sub">${numeroFmt(k.devoluciones_n)} devoluciones · netas ${dinero(k.ventas_netas)}</div></div>
         <div class="kpi"><div class="etq">Canceladas</div><div class="val ${k.canceladas ? 'baja' : ''}">${numeroFmt(k.canceladas)}</div><div class="sub">${dinero(k.canceladas_total)} cancelado</div></div>
