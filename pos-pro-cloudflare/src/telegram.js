@@ -5,6 +5,7 @@ import {
 import { datosDashboard, cargarFaker, aplicarAbono } from './api.js';
 import { generarFaker, exportarFaker, TIPOS_FAKER } from './faker.js';
 import { registrarGasto, categoriasGasto, calcularAvisos } from './gastos.js';
+import { estadoSimulacion, simularAhora, borrarSimuladas } from './simulacion.js';
 
 const API = (env) => env.TELEGRAM_API || 'https://api.telegram.org';
 const VIGENCIA_CODIGO = 10 * 60;
@@ -275,6 +276,7 @@ const COMANDOS = [
   ['avisos', 'Pendientes de la tienda', 'Más'],
   ['reporte', 'Reporte en Excel: /reporte hoy|semana|mes|productos', 'Más'],
   ['faker', 'Datos de prueba: /faker clientes 50 (o /faker todo)', 'Más'],
+  ['simulacion', 'Compras simuladas: /simulacion on|off|ya|borrar', 'Más'],
   ['alertas', 'Prender o apagar alertas', 'Más'],
   ['desvincular', 'Desvincular este chat', 'Más'],
   ['ayuda', 'Qué puedo hacer', 'Más'],
@@ -287,6 +289,7 @@ const TECLADO = botonera([
   [['📦 Stock bajo', '/stock'], ['🛒 Qué surtir', '/surtir'], ['🏷 Inventario', '/inventario']],
   [['📒 Deudores', '/deudores'], ['🧾 Gastos', '/gastos'], ['🔔 Avisos', '/avisos']],
   [['📈 Reporte del mes', '/reporte mes'], ['🏆 Top', '/top'], ['🧪 Datos de prueba', '/faker']],
+  [['🎲 Compras simuladas', '/simulacion']],
   [['🔕 Alertas on/off', '/alertas']],
 ]);
 
@@ -475,6 +478,7 @@ async function procesarUpdate(env, tg, upd, origen = '') {
     case '/top': return top(env, cfg, usuario, responder);
     case '/deudores': return deudores(env, usuario, responder);
     case '/faker': case '/fake': case '/datos': return faker(env, tg, chatId, usuario, responder, args);
+    case '/simulacion': case '/simular': case '/simulador': return simulacion(env, usuario, responder, args);
     case '/alertas': {
       const nuevo = args[0] ? (/^(on|si|sí|1|prender)$/iu.test(args[0]) ? 1 : 0) : (vinculo.alertas ? 0 : 1);
       await env.DB.prepare('UPDATE telegram_chats SET alertas = ? WHERE chat_id = ?').bind(nuevo, chatId).run();
@@ -1070,6 +1074,44 @@ async function meta(env, cfg, usuario, responder, args) {
   return responder(`🎯 <b>Meta del día</b>${args[0] !== undefined ? ' actualizada' : ''}\n${barraMeta(k.ventas, m)}\nLlevas ${pesos(k.ventas)} de ${pesos(m)}`
     + `${falta > 0 ? `\nFaltan <b>${pesos(falta)}</b>${k.promedio > 0 ? ` (~${Math.ceil(falta / k.promedio)} tickets de ${pesos(k.promedio)})` : ''}` : '\n¡Ya la lograste! 🎉'}`,
   { reply_markup: botonera([[['🔄 Actualizar', '~/meta'], ['⏱ Por hora', '/horas']]]) });
+}
+
+const hora = (iso) => (!iso ? '—' : Date.parse(iso) <= Date.now() + 60_000 ? 'en unos minutos' : new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' }));
+
+async function simulacion(env, usuario, responder, args) {
+  if (!puede(usuario, 'reportes')) return sinPermiso(responder);
+  const accion = String(args[0] || '').toLowerCase();
+  let nota = '';
+  if (accion) {
+    if (!puede(usuario, 'config')) return responder('🔒 Solo un administrador puede cambiar la simulación.');
+    if (/^(on|si|sí|prender|activar|1)$/u.test(accion) || /^(off|no|apagar|pausar|0)$/u.test(accion)) {
+      const on = /^(on|si|sí|prender|activar|1)$/u.test(accion);
+      await guardarConfig(env, { sim_activa: on ? '1' : '0' });
+      await auditar(env, usuario, 'config', `sim_activa=${on ? 1 : 0} (Telegram)`, null);
+      nota = on ? '▶️ Simulación <b>prendida</b>.\n\n' : '⏸ Simulación <b>pausada</b>: ya no se crean ventas de prueba.\n\n';
+    } else if (['ya', 'ahora', 'una'].includes(accion)) {
+      const r = await simularAhora(env, 'ambas');
+      nota = `🧪 Listo, simulé ${r.length} compra${r.length === 1 ? '' : 's'}: ${r.map((x) => (x.tienda === 'pos' ? `folio ${escTg(x.folio)}` : `orden #${escTg(x.codigo)}`) + ` ${pesos(x.total)}`).join(' · ')}\n\n`;
+    } else if (accion === 'borrar') {
+      const e = await estadoSimulacion(env);
+      return responder(`🗑 ¿Borro <b>${e.simuladas.pos.n}</b> ventas simuladas del POS y <b>${e.simuladas.rest.n}</b> órdenes simuladas del restaurante?\nLas ventas reales no se tocan y se regresa la existencia.`, {
+        reply_markup: botonera([[['🗑 Sí, borrar', '~/simulacion borrar_ok'], ['Cancelar', '~/cancelar_accion']]]),
+      });
+    } else if (accion === 'borrar_ok') {
+      const b = await borrarSimuladas(env, usuario, null);
+      nota = `🗑 Borré ${b.pos} ventas y ${b.rest} órdenes simuladas.\n\n`;
+    }
+  }
+  const e = await estadoSimulacion(env);
+  const texto = `${nota}🧪 <b>Simulación de compras</b>: ${e.activa ? (e.en_horario ? '🟢 prendida' : '🟡 prendida (fuera de horario)') : '⏸ pausada'}\n`
+    + `Horario: ${escTg(e.horario)} · cada ${escTg(e.cada)}\n`
+    + `${e.activa && e.proxima.pos ? `Próxima en la tienda: ${hora(e.proxima.pos)}\n` : ''}`
+    + `${e.activa && e.proxima.rest ? `Próxima en el restaurante: ${hora(e.proxima.rest)}\n` : ''}`
+    + `\nSimuladas guardadas:\n🏪 Tienda: ${e.simuladas.pos.n} · ${pesos(e.simuladas.pos.total)}\n🍔 Restaurante: ${e.restaurante_conectado ? `${e.simuladas.rest.n} · ${pesos(e.simuladas.rest.total)}` : 'no conectado'}`;
+  const botones = puede(usuario, 'config')
+    ? [[e.activa ? ['⏸ Pausar', '~/simulacion off'] : ['▶️ Prender', '~/simulacion on'], ['🧪 Simular una ya', '~/simulacion ya']], [['🗑 Borrar simuladas', '~/simulacion borrar'], ['🔄 Actualizar', '~/simulacion']]]
+    : [[['🔄 Actualizar', '~/simulacion']]];
+  return responder(texto, { reply_markup: botonera(botones) });
 }
 
 async function avisos(env, usuario, responder) {

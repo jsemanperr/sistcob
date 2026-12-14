@@ -109,6 +109,11 @@ export async function calcularAvisos(env, yo) {
   if (puede(yo, 'usuarios') && dos[0]?.n > 0) {
     avisos.push({ id: '2fa', nivel: 'medio', icono: '🔐', titulo: `${dos[0].n} administrador${dos[0].n === 1 ? '' : 'es'} sin verificación en dos pasos`, detalle: 'Actívala en Mi cuenta para que nadie entre solo con la contraseña.', accion: 'cuenta' });
   }
+  const cfgSim = await leerConfig(env);
+  if (cfgSim.sim_activa === '1' && puede(yo, 'reportes')) {
+    avisos.push({ id: 'simulacion', nivel: 'info', icono: '🧪', titulo: 'Simulación de compras prendida',
+      detalle: `Se crean ventas de prueba cada ${cfgSim.sim_cada_min}–${cfgSim.sim_cada_max} min de ${cfgSim.sim_hora_inicio} a ${cfgSim.sim_hora_fin} h. Apágala o bórralas en Configuración.`, ruta: 'config' });
+  }
   if (tg[0]?.bot && !tg[0].mios) {
     avisos.push({ id: 'telegram', nivel: 'info', icono: '📲', titulo: 'Vincula tu Telegram', detalle: `Recibe alertas y consulta ventas desde @${tg[0].bot}.`, accion: 'telegram' });
   }

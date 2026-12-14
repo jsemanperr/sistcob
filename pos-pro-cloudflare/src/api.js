@@ -14,6 +14,7 @@ import {
 } from './telegram.js';
 import { generarFaker, exportarFaker, TIPOS_FAKER } from './faker.js';
 import { rutasGastos, calcularAvisos, datosInicio } from './gastos.js';
+import { rutasSimulacion } from './simulacion.js';
 
 const UNIDADES = ['pz', 'kg', 'g', 'l', 'm', 'caja', 'paq'];
 const ROLES = ['admin', 'gerente', 'cajero'];
@@ -435,6 +436,7 @@ export async function manejarApi(request, env, url, ctx) {
     return r;
   }
   if (ruta === '/avisos' && metodo === 'GET') return json(await calcularAvisos(env, yo));
+  if (ruta === '/simulacion' || ruta.startsWith('/simulacion/')) return json(await rutasSimulacion(env, yo, request, metodo, ruta, leerJson));
   if (ruta === '/inicio' && metodo === 'GET') return json(await datosInicio(env, yo));
   if (partes[0] === 'cotizaciones') return rutasCotizaciones(env, yo, request, partes, metodo, url);
 
@@ -748,7 +750,7 @@ export async function manejarApi(request, env, url, ctx) {
   // --- Usuarios ---
   if (ruta === '/usuarios') {
     exigir(yo, 'usuarios');
-    if (metodo === 'GET') return json((await env.DB.prepare('SELECT * FROM usuarios ORDER BY activo DESC, nombre').all()).results.map(usuarioPublico));
+    if (metodo === 'GET') return json((await env.DB.prepare("SELECT * FROM usuarios WHERE usuario <> 'simulador' ORDER BY activo DESC, nombre").all()).results.map(usuarioPublico));
     if (metodo === 'POST') {
       const b = await leerJson(request);
       const rol = ROLES.includes(b.rol) ? b.rol : 'cajero';

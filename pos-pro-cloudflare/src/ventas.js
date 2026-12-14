@@ -150,7 +150,7 @@ function nombreCaja(v, cfg) {
   return c;
 }
 
-export async function crearVenta(env, usuario, body, request) {
+export async function crearVenta(env, usuario, body, request, { simulada = false } = {}) {
   exigir(usuario, 'vender');
   const cfg = await leerConfig(env);
   const uid = texto(body.uid, 'uid', { max: 64 }) || crypto.randomUUID();
@@ -160,9 +160,10 @@ export async function crearVenta(env, usuario, body, request) {
   if (existente) return { venta: await detalleVenta(env, existente.id), duplicada: true };
 
   const caja = nombreCaja(body.caja, cfg);
-  const turno = await turnoAbierto(env, caja);
+  // Las ventas simuladas no entran a ninguna caja real, para no descuadrar el efectivo ni los cortes.
+  const turno = simulada ? null : await turnoAbierto(env, caja);
   const offline = body.offline ? 1 : 0;
-  if (!turno && cfg.requerir_turno === '1' && !offline) {
+  if (!turno && cfg.requerir_turno === '1' && !offline && !simulada) {
     throw new HttpError(409, `Abre la ${caja} (fondo inicial) antes de vender`, { requiere_turno: true });
   }
 
@@ -246,12 +247,13 @@ export async function crearVenta(env, usuario, body, request) {
   const ventaSql = `(SELECT id FROM ventas WHERE uid = ?)`;
   const stmts = [
     db.prepare(`INSERT INTO ventas (uid, fecha, usuario_id, turno_id, cliente_id, articulos, subtotal, descuento, impuestos, total,
-                costo_total, pagado, cambio, puntos_ganados, puntos_usados, notas, offline, den_recibido, den_cambio)
-                VALUES (?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                costo_total, pagado, cambio, puntos_ganados, puntos_usados, notas, offline, den_recibido, den_cambio, simulada)
+                VALUES (?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(uid, fecha, usuario.id, turno?.id ?? null, cliente?.id ?? null, cot.articulos, cot.subtotal, cot.descuento,
         cot.impuestos, cot.total, cot.costo, recibido, cambio, puntosGanados, puntosUsados,
         texto(body.notas, 'Notas', { max: 300 }), offline,
-        efectivoIn > 0 && cuadra(denRecibido, efectivoIn) ? denRecibido : null, cambio > 0 && cuadra(denCambio, cambio) ? denCambio : null),
+        efectivoIn > 0 && cuadra(denRecibido, efectivoIn) ? denRecibido : null, cambio > 0 && cuadra(denCambio, cambio) ? denCambio : null,
+        simulada ? 1 : 0),
   ];
   for (const l of cot.lineas) {
     stmts.push(db.prepare(`INSERT INTO venta_items (venta_id, producto_id, nombre, codigo, unidad, cantidad, precio, precio_lista,

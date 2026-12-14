@@ -15,6 +15,10 @@ POS web para hamburguesas y alitas con menú D1, carrito, modificadores, órdene
 
 Créditos: imágenes de [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) © Microsoft, licencia MIT (`public/img/LICENSE-fluentui-emoji.txt`).
 
+### Simulación de compras
+
+El Worker de POS Pro puede crear órdenes de prueba en este restaurante (columna `ordenes.simulada`, se ven con 🧪 en la caja, la cocina y el panel). Se prenden, apagan y borran desde la configuración de POS Pro o con `/simulacion` en su bot de Telegram.
+
 ## Novedades 2.0
 
 **Caja**

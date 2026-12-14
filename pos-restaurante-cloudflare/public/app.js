@@ -484,7 +484,8 @@ async function loadRecentOrders() {
     const filas = ordenes.map((o, i) =>
       el("tr", { class: `fila-entra${o.estado === "cancelado" ? " cancelada" : ""}`, style: `--i:${i}` },
         el("td", { class: "nowrap num" }, formatTime(o.fecha)),
-        el("td", { class: "nowrap" }, el("span", { class: "codigo", text: `#${o.codigo_recogida}` })),
+        el("td", { class: "nowrap" }, el("span", { class: "codigo", text: `#${o.codigo_recogida}` }),
+          o.simulada ? el("span", { class: "sim-tag", title: "Orden simulada de prueba", text: "🧪" }) : null),
         el("td", {}, el("span", { class: "strong", text: o.cliente_nombre }), el("span", { class: "cell-sub num", text: o.cliente_telefono || "" })),
         el("td", { class: "nowrap hide-sm" }, `${TIPO_ICONO[o.tipo_servicio] || ""} ${o.tipo_servicio || ""}${o.mesa ? ` ${o.mesa}` : ""}`, el("span", { class: "cell-sub", text: `${ORIGEN_ICONO[o.origen] || ""} ${o.origen}` })),
         el("td", { class: "nowrap hide-sm" }, `${PAGO_ICONO[o.metodo_pago] || ""} ${o.metodo_pago}`),

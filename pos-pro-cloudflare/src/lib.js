@@ -233,6 +233,16 @@ export const CONFIG_DEFAULT = {
   pago_clabe: '',
   pago_banco: '',
   pago_titular: '',
+  // Simulación de compras (ventas de prueba marcadas; se borran en Configuración o con /simulacion).
+  sim_activa: '1',
+  sim_pos: '1',
+  sim_restaurante: '1',
+  sim_hora_inicio: '9',
+  sim_hora_fin: '22',
+  sim_cada_min: '15',
+  sim_cada_max: '40',
+  sim_aviso_cada: '60',
+  tg_alerta_simulacion: '1',
 };
 /** Valida y normaliza un valor de configuración; lanza HttpError 400 con un mensaje claro si no es válido. */
 export function validarConfig(clave, v) {
@@ -253,7 +263,7 @@ export function validarConfig(clave, v) {
     if (t && !/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/iu.test(t)) mal('El RFC no tiene un formato válido');
     return t.toUpperCase();
   }
-  if (/^(permitir_sin_stock|requerir_turno|tg_resumen_diario|tg_alerta_\w+)$/u.test(clave)) {
+  if (/^(permitir_sin_stock|requerir_turno|tg_resumen_diario|tg_alerta_\w+|sim_activa|sim_pos|sim_restaurante)$/u.test(clave)) {
     if (!['0', '1'].includes(t)) mal(`${clave}: debe ser 0 o 1`);
     return t;
   }
@@ -270,6 +280,11 @@ export function validarConfig(clave, v) {
     case 'tg_hora_resumen': return num(0, 23, 'Hora del resumen', true);
     case 'meta_diaria': return num(0, 100_000_000, 'Meta de ventas del día');
     case 'tope_efectivo': return num(0, 100_000_000, 'Tope de efectivo en caja');
+    case 'sim_hora_inicio': return num(0, 23, 'Simulación: hora de inicio', true);
+    case 'sim_hora_fin': return num(1, 24, 'Simulación: hora de fin', true);
+    case 'sim_cada_min': return num(5, 240, 'Simulación: mínimo de minutos entre ventas', true);
+    case 'sim_cada_max': return num(5, 480, 'Simulación: máximo de minutos entre ventas', true);
+    case 'sim_aviso_cada': return num(15, 1440, 'Simulación: minutos entre avisos de Telegram', true);
     case 'pago_clabe': {
       const c = t.replace(/\s/gu, '');
       if (c && !/^\d{18}$/u.test(c)) mal('La CLABE son 18 dígitos');
@@ -295,7 +310,8 @@ export function validarConfig(clave, v) {
     default: return t.slice(0, 500);
   }
 }
-export const CONFIG_PRIVADA = new Set(['secreto_sesion', 'telegram_token', 'telegram_secreto', 'telegram_huella', 'tg_ultimo_resumen', 'tg_tope_turno']);
+export const CONFIG_PRIVADA = new Set(['secreto_sesion', 'telegram_token', 'telegram_secreto', 'telegram_huella', 'tg_ultimo_resumen', 'tg_tope_turno',
+  'sim_prox_pos', 'sim_prox_rest', 'sim_ultimo_aviso', 'sim_pendiente']);
 
 export async function leerConfig(env) {
   const { results } = await env.DB.prepare('SELECT clave, valor FROM config').all();

@@ -11,7 +11,7 @@ export async function onRequestGet({ request, env }) {
     const [ordenes, tiempos] = await Promise.all([
       env.DB.prepare(
         `SELECT id, fecha, codigo_recogida, cliente_nombre, tipo_servicio, mesa, notas, origen,
-                estado_cocina, cocina_inicio, lista_en, entregada_en
+                estado_cocina, cocina_inicio, lista_en, entregada_en, simulada
          FROM ordenes
          WHERE estado != 'cancelado'
            AND fecha >= datetime('now', '-1 day')

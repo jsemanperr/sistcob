@@ -1,6 +1,6 @@
 // Administración: usuarios, configuración (con respaldo y mi cuenta) y bitácora de auditoría.
 import {
-  api, descargar, html, esc, fecha, toast, error, formulario, confirmar, tabla, encabezado, registrarRuta, puede, estado, debounce, $,
+  api, descargar, html, esc, fecha, toast, error, formulario, confirmar, tabla, encabezado, registrarRuta, puede, estado, debounce, $, dinero,
 } from './core.js';
 import { paginacion } from './bo-comun.js';
 
@@ -112,6 +112,7 @@ const ZONAS = [
   ['-5', 'Quintana Roo (UTC−5)'], ['-6', 'Centro: CDMX, Guadalajara, Monterrey (UTC−6)'],
   ['-7', 'Pacífico: Sonora, Sinaloa, BCS (UTC−7)'], ['-8', 'Noroeste: Baja California (UTC−8)'],
 ];
+const HORAS_SIM = Array.from({ length: 24 }, (_, h) => [String(h), `${String(h).padStart(2, '0')}:00`]);
 const SECCIONES = [
   {
     titulo: '🏪 Tienda y ticket', desc: 'Estos datos aparecen en el encabezado y pie de cada ticket.',
@@ -169,6 +170,7 @@ const SECCIONES = [
       { clave: 'tg_alerta_caja', etq: 'Cortes de caja y retiros de efectivo', tipo: 'check' },
       { clave: 'tg_alerta_stock', etq: 'Productos que llegan a su mínimo', tipo: 'check' },
       { clave: 'tg_alerta_seguridad', etq: 'Seguridad: entradas de administradores y bloqueos por intentos fallidos', tipo: 'check' },
+      { clave: 'tg_alerta_simulacion', etq: 'Resumen de compras simuladas (máx. uno cada cierto tiempo)', tipo: 'check' },
     ],
   },
   {
@@ -186,6 +188,22 @@ const SECCIONES = [
       { clave: 'pago_banco', etq: 'Banco', max: 60 },
       { clave: 'pago_titular', etq: 'Titular de la cuenta', max: 60, completo: true },
     ],
+  },
+  {
+    titulo: '🎲 Simulación de compras', desc: 'Crea ventas de prueba en esta tienda y en el restaurante (jsemanper.win) a intervalos al azar, más seguido a la hora de la comida y la cena. Quedan marcadas como 🧪 simuladas, no entran a ninguna caja y se pueden borrar todas juntas.',
+    campos: [
+      { clave: 'sim_activa', etq: 'Simulación prendida', tipo: 'check' },
+      { clave: 'sim_pos', etq: 'Simular ventas en esta tienda', tipo: 'check' },
+      { clave: 'sim_restaurante', etq: 'Simular órdenes en el restaurante (avanzan solas por la cocina)', tipo: 'check' },
+      { clave: 'sim_hora_inicio', etq: 'Desde', tipo: 'select', opciones: HORAS_SIM },
+      { clave: 'sim_hora_fin', etq: 'Hasta', tipo: 'select', opciones: [...HORAS_SIM.slice(1), ['24', '24:00']] },
+      { clave: 'sim_cada_min', etq: 'Cada (mínimo, minutos)', tipo: 'numero', min: 5, max: 240 },
+      { clave: 'sim_cada_max', etq: 'Cada (máximo, minutos)', tipo: 'numero', min: 5, max: 480 },
+      { clave: 'sim_aviso_cada', etq: 'Aviso de Telegram cada (minutos)', tipo: 'numero', min: 15, max: 1440, ayuda: 'Las compras se juntan en un solo mensaje para no llenarte el chat.' },
+    ],
+    extra: `<div class="bo-sim" id="cfg-sim"><p class="muted bo-mini" id="cfg-sim-estado">Cargando estado…</p>
+      <div class="bo-sim-botones"><button type="button" class="btn" id="cfg-sim-ya">🧪 Simular una compra ya</button>
+      <button type="button" class="btn danger" id="cfg-sim-borrar">🗑 Borrar compras simuladas</button></div></div>`,
   },
   {
     titulo: '🌎 Regional y efectivo',
@@ -283,6 +301,7 @@ registrarRuta('config', {
         val('cajas').value = cfg.cajas;
         val('denominaciones').value = cfg.denominaciones;
         toast(antes.cajas !== cfg.cajas || antes.nombre !== cfg.tienda_nombre || antes.zona !== cfg.zona_horaria ? 'Configuración guardada. Algunos cambios se verán al recargar la página.' : 'Configuración guardada', 'ok', 4500);
+        simEstado();
       } catch (e) { error(e); }
       return true;
     };
@@ -299,6 +318,39 @@ registrarRuta('config', {
       const b = e.currentTarget;
       b.disabled = true;
       try { await descargar('/respaldo'); toast('Respaldo descargado'); } catch (err) { error(err); } finally { b.disabled = false; }
+    });
+
+    const simEstado = async (datos) => {
+      const caja = $('#cfg-sim-estado', cont);
+      if (!caja) return;
+      try {
+        const e = datos || await api('/simulacion');
+        const hora = (iso) => (!iso ? '—' : Date.parse(iso) <= Date.now() + 60_000 ? 'en unos minutos' : new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }));
+        const pl = (n, s, p) => `${n} ${n === 1 ? s : p}`;
+        caja.innerHTML = `${e.activa ? (e.en_horario ? '🟢 <b>Prendida</b>' : '🟡 <b>Prendida</b> (fuera de horario)') : '⏸ <b>Pausada</b>'}
+          · próxima en la tienda: <b>${esc(e.activa ? hora(e.proxima.pos) : '—')}</b> · en el restaurante: <b>${esc(e.activa ? hora(e.proxima.rest) : '—')}</b><br>
+          Guardadas: 🏪 ${pl(e.simuladas.pos.n, 'venta', 'ventas')} (${esc(dinero(e.simuladas.pos.total))})
+          · 🍔 ${e.restaurante_conectado ? `${pl(e.simuladas.rest.n, 'orden', 'órdenes')} (${esc(dinero(e.simuladas.rest.total))})` : 'restaurante no conectado'}`;
+      } catch (err) { caja.textContent = `No se pudo leer el estado: ${err.message}`; }
+    };
+    simEstado();
+    $('#cfg-sim-ya', cont)?.addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        const r = await api('/simulacion/ahora', { method: 'POST', body: { tienda: 'ambas' } });
+        toast(`🧪 Simulé ${r.creadas.length} compra${r.creadas.length === 1 ? '' : 's'}: ${r.creadas.map((x) => (x.tienda === 'pos' ? `folio ${x.folio}` : `orden #${x.codigo}`) + ` ${dinero(x.total)}`).join(' · ')}`, 'ok', 5000);
+        simEstado(r.estado);
+      } catch (err) { error(err); } finally { b.disabled = false; }
+    });
+    $('#cfg-sim-borrar', cont)?.addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      if (!await confirmar('Se borran todas las ventas y órdenes marcadas como simuladas en las dos tiendas. Las ventas reales no se tocan y la existencia vendida en la simulación regresa al inventario.', { titulo: 'Borrar compras simuladas', textoOk: 'Sí, borrar', peligro: true })) return;
+      b.disabled = true;
+      try {
+        const r = await api('/simulacion/borrar', { method: 'POST', body: {} });
+        toast(`🗑 Borré ${r.borradas.pos} ventas y ${r.borradas.rest} órdenes simuladas`, 'ok', 4500);
+        simEstado(r.estado);
+      } catch (err) { error(err); } finally { b.disabled = false; }
     });
 
     $('#cfg-pass', cont).addEventListener('submit', async (e) => {

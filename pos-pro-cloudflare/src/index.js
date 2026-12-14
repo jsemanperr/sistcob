@@ -3,6 +3,7 @@ import { HttpError, json, CABECERAS_SEGURIDAD } from './lib.js';
 import { manejarApi } from './api.js';
 import { ASSETS } from './assets.gen.js';
 import { cronTelegram } from './telegram.js';
+import { cronSimulacion } from './simulacion.js';
 
 function conCabeceras(resp) {
   const r = new Response(resp.body, resp);
@@ -49,5 +50,6 @@ export default {
   // Cada hora: manda el resumen del día por Telegram a la hora configurada.
   async scheduled(evento, env, ctx) {
     ctx.waitUntil(cronTelegram(env).catch((e) => console.error('cron', e?.stack || e)));
+    ctx.waitUntil(cronSimulacion(env).catch((e) => console.error('simulacion', e?.stack || e)));
   },
 };

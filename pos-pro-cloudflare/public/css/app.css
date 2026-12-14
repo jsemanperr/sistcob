@@ -414,6 +414,9 @@ div.cantidad-grande { display: flex; align-items: center; justify-content: flex-
 .bo-cfg { margin-bottom: 16px; }
 .card.bo-cfg + .card.bo-cfg { margin-top: 0; }
 .bo-cfg h2 { margin-bottom: 4px; }
+.bo-sim { margin-top: 12px; padding: 12px; border: 1px dashed var(--borde, #3a3f4b); border-radius: 12px; }
+.bo-sim .bo-mini { line-height: 1.6; }
+.bo-sim-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .bo-cfg .bo-mini { margin: 0 0 12px; }
 .bo-guardar-pie { display: flex; justify-content: flex-end; margin: 0 0 16px; }
 .bo-detalle { display: inline-block; max-width: 520px; white-space: normal; word-break: break-word; font-size: 13px; }

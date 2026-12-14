@@ -69,7 +69,8 @@ function tarjeta(o, nueva) {
   const [sig, textoSig] = SIGUIENTE[o.estado_cocina] || [];
   return el("article", { class: `comanda nivel-${nivel}${nueva ? " recien" : ""}`, "data-id": o.id },
     el("header", {},
-      el("span", { class: "comanda-codigo", text: `#${o.codigo_recogida}` }),
+      el("span", { class: "comanda-codigo", text: `#${o.codigo_recogida}` },
+        o.simulada ? el("span", { class: "sim-tag", title: "Orden simulada de prueba", text: "🧪 prueba" }) : null),
       el("span", { class: "comanda-tiempo num", "data-desde": o.fecha, text: textoTiempo(m) })),
     el("p", { class: "comanda-quien" },
       `${TIPO_ICONO[o.tipo_servicio] || ""} ${o.tipo_servicio === "Comer aquí" && o.mesa ? `Mesa ${o.mesa}` : o.tipo_servicio}`,

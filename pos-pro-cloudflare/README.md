@@ -90,6 +90,13 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 - Configuración de tienda y ticket, bitácora de auditoría y respaldo completo en JSON.
 - Tamaño de pantalla por equipo (compacto, normal, grande o extra grande) en «Mi cuenta».
 
+**Simulación de compras** (Configuración → 🎲 Simulación de compras, o `/simulacion` en Telegram)
+- Un cron cada 5 minutos crea ventas de prueba en esta tienda y órdenes en el restaurante (base `pos-restaurante-db`, enlazada como `REST_DB`) a intervalos al azar (15–40 min por defecto, un poco más seguido de 13 a 16 h y de 19 a 21 h), solo dentro del horario configurado (9 a 22 h).
+- Quedan marcadas (`ventas.simulada`, `ordenes.simulada`, 🧪), las firma el usuario `simulador` (desactivado, sin contraseña válida) y no entran a ninguna caja, así que no descuadran cortes ni el cajón.
+- Las órdenes simuladas del restaurante avanzan solas por la cocina (nueva → preparando → lista → entregada) y aparecen en la pantalla de pedidos.
+- Telegram junta las compras en un solo mensaje como máximo cada 60 min (configurable). `/simulacion on|off|ya|borrar`.
+- «Borrar compras simuladas» elimina todas las de las dos tiendas, regresa la existencia y no toca las ventas reales.
+
 ## Seguridad
 - Contraseñas y PIN con PBKDF2-SHA256 (100,000 iteraciones). Sesión firmada con HMAC en una cookie `HttpOnly; Secure; SameSite=Strict`.
 - Bloqueo tras 5 intentos fallidos durante 15 minutos, por usuario y por IP.

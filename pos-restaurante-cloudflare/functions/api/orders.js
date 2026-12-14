@@ -34,7 +34,7 @@ export async function onRequestGet({ request, env }) {
     const [result, conteo] = await Promise.all([
       env.DB.prepare(
         `SELECT id, fecha, total, cliente_nombre, cliente_telefono, origen, metodo_pago, estado, codigo_recogida,
-                tipo_servicio, mesa, propina, descuento, estado_cocina
+                tipo_servicio, mesa, propina, descuento, estado_cocina, simulada
          FROM ordenes
          ${where}
          ORDER BY fecha DESC
