@@ -11,7 +11,7 @@ export async function onRequestGet({ request, env }) {
   }
 
   try {
-    const [porDia, topProductos, porMetodo, totalHoy, totalMes, hoyLocal] = await Promise.all([
+    const [porDia, topProductos, porMetodo, totalHoy, totalMes, hoyLocal, porHora, porOrigen, totalAyer] = await Promise.all([
       env.DB.prepare(
         `SELECT date(fecha, '${TZ}') AS dia, ROUND(SUM(total), 2) AS total, COUNT(*) AS pedidos
          FROM ordenes
@@ -51,7 +51,34 @@ export async function onRequestGet({ request, env }) {
            AND fecha >= datetime('now', '-32 days')
            AND strftime('%Y-%m', fecha, '${TZ}') = strftime('%Y-%m', 'now', '${TZ}')`,
       ).first(),
-      env.DB.prepare(`SELECT date('now', '${TZ}') AS hoy`).first(),
+      env.DB.prepare(`SELECT date('now', '${TZ}') AS hoy, CAST(strftime('%H', 'now', '${TZ}') AS INTEGER) AS hora`).first(),
+      // Ventas por hora local de hoy y de ayer (para comparar el ritmo del día).
+      env.DB.prepare(
+        `SELECT CASE WHEN date(fecha, '${TZ}') = date('now', '${TZ}') THEN 'hoy' ELSE 'ayer' END AS dia,
+                CAST(strftime('%H', fecha, '${TZ}') AS INTEGER) AS hora,
+                ROUND(SUM(total), 2) AS total, COUNT(*) AS pedidos
+         FROM ordenes
+         WHERE estado != 'cancelado'
+           AND fecha >= datetime('now', '-3 days')
+           AND date(fecha, '${TZ}') >= date('now', '${TZ}', '-1 day')
+         GROUP BY dia, hora`,
+      ).all(),
+      env.DB.prepare(
+        `SELECT origen, ROUND(SUM(total), 2) AS total, COUNT(*) AS pedidos
+         FROM ordenes
+         WHERE estado != 'cancelado' AND fecha >= datetime('now', '-30 days')
+         GROUP BY origen
+         ORDER BY total DESC`,
+      ).all(),
+      // Ayer completo y ayer hasta esta misma hora.
+      env.DB.prepare(
+        `SELECT ROUND(COALESCE(SUM(total), 0), 2) AS total, COUNT(*) AS pedidos,
+                ROUND(COALESCE(SUM(CASE WHEN time(fecha, '${TZ}') <= time('now', '${TZ}') THEN total END), 0), 2) AS a_esta_hora
+         FROM ordenes
+         WHERE estado != 'cancelado'
+           AND fecha >= datetime('now', '-3 days')
+           AND date(fecha, '${TZ}') = date('now', '${TZ}', '-1 day')`,
+      ).first(),
     ]);
 
     // Rellena los días sin ventas para que la gráfica muestre siempre 7 barras.
@@ -69,6 +96,10 @@ export async function onRequestGet({ request, env }) {
       por_metodo: porMetodo.results,
       total_hoy: totalHoy,
       total_mes: totalMes,
+      total_ayer: totalAyer,
+      hora_actual: hoyLocal.hora,
+      por_hora: porHora.results,
+      por_origen: porOrigen.results,
     });
   } catch (error) {
     console.error("No fue posible generar los reportes.", error);

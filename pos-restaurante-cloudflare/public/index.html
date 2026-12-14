@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#0e1014">
+    <meta name="color-scheme" content="dark">
     <meta name="description" content="Punto de venta de Hamburguesas y Alitas">
     <title>Caja · Hamburguesas y Alitas</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f97316'/%3E%3Ctext x='32' y='44' font-family='Arial' font-weight='900' font-size='34' text-anchor='middle' fill='%231a0d02'%3EH%3C/text%3E%3C/svg%3E">
@@ -21,7 +22,7 @@
           </span>
         </a>
         <nav class="topbar-actions" aria-label="Navegación principal">
-          <a href="/admin.html" class="btn btn-ghost btn-sm">Panel admin</a>
+          <a href="/admin.html" class="btn btn-ghost btn-sm" aria-label="Panel de administración">⚙️<span class="hide-sm">&nbsp;Panel admin</span></a>
           <span id="sessionStatus" class="user-pill" hidden></span>
           <button id="logoutButton" type="button" class="btn btn-sm" hidden>Salir</button>
         </nav>
@@ -54,6 +55,18 @@
       </section>
 
       <section id="posPanel" hidden>
+        <div class="hoy-strip" aria-label="Resumen de hoy">
+          <div class="hoy-saludo">
+            <span id="saludoIcono" class="hoy-icono" aria-hidden="true">☀️</span>
+            <div>
+              <p id="saludoTexto" class="hoy-hola">Hola</p>
+              <p class="hoy-sub"><span id="reloj" class="num"></span> · <span class="vivo">En vivo</span></p>
+            </div>
+          </div>
+          <div class="hoy-dato"><span>Vendido hoy</span><b id="hoyTotal" class="num">$0.00</b><small id="hoyVsAyer" class="faint"></small></div>
+          <div class="hoy-dato"><span>Órdenes</span><b id="hoyPedidos" class="num">0</b></div>
+          <div class="hoy-dato"><span>Ticket promedio</span><b id="hoyPromedio" class="num">$0.00</b></div>
+        </div>
         <div class="pos-layout">
           <section aria-labelledby="menuTitle">
             <div class="section-head">
@@ -64,7 +77,7 @@
             </div>
             <div class="toolbar">
               <label class="sr-only" for="search">Buscar en el menú</label>
-              <input id="search" type="search" class="input input-search" placeholder="Buscar hamburguesas, alitas, papas…" autocomplete="off">
+              <input id="search" type="search" class="input input-search" placeholder="Buscar hamburguesas, alitas, papas…  (tecla /)" autocomplete="off">
               <div id="categories" class="chips" role="group" aria-label="Filtrar por categoría"></div>
             </div>
             <div id="menu" class="menu-grid" aria-live="polite"></div>
@@ -94,8 +107,9 @@
               </label>
               <label class="field">
                 <span class="field-label">Teléfono <span class="req" aria-hidden="true">*</span></span>
-                <input id="customerPhone" class="input" type="tel" inputmode="tel" required maxlength="20" placeholder="55 1234 5678" pattern="\+?[0-9 ()\-]{7,20}" autocomplete="off">
+                <input id="customerPhone" class="input" type="tel" inputmode="tel" required maxlength="20" placeholder="55 1234 5678" pattern="\+?[0-9 \(\)\-]{7,20}" autocomplete="off">
               </label>
+              <p id="clienteHint" class="cliente-hint" role="status" hidden></p>
               <div class="form-grid-2">
                 <label class="field">
                   <span class="field-label">Correo <span class="faint">(opcional)</span></span>
@@ -125,6 +139,14 @@
                     <option>Plataforma</option>
                   </select>
                 </label>
+              </div>
+              <div id="cashBox" class="cash-box">
+                <label class="field">
+                  <span class="field-label">Efectivo recibido <span class="faint">(para calcular el cambio)</span></span>
+                  <input id="cashReceived" class="input num" type="number" inputmode="decimal" min="0" max="100000" step="0.5" placeholder="0.00" autocomplete="off">
+                </label>
+                <div id="cashQuick" class="cash-quick" role="group" aria-label="Montos rápidos"></div>
+                <p id="cashChange" class="cash-change" aria-live="polite" hidden></p>
               </div>
               <button id="checkoutButton" type="submit" class="btn btn-success btn-lg btn-block" disabled>Cobrar</button>
             </form>
@@ -166,6 +188,12 @@
 
     <dialog id="ticketDialog" class="modal" aria-label="Ticket de la orden">
       <div class="modal-body">
+        <div id="ticketOk" class="ticket-ok" tabindex="-1" hidden>
+          <span class="ok-check" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg></span>
+          <p class="ok-titulo">¡Orden cobrada!</p>
+          <p class="ok-codigo">Código de recogida <b id="ticketCodigo" class="num"></b></p>
+          <p id="ticketCambio" class="ok-cambio" hidden></p>
+        </div>
         <section id="ticketPaper" class="ticket-paper">
           <pre id="ticketText" class="ticket-text"></pre>
         </section>

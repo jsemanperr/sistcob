@@ -182,3 +182,106 @@ export function whatsappUrl(text, phone = "") {
   const base = digits.length >= 11 ? `https://wa.me/${digits}` : "https://wa.me/";
   return `${base}?text=${encodeURIComponent(text)}`;
 }
+
+// ---------- Íconos y colores del menú ------------------------------------
+
+const ICONOS = [
+  [/boneless|alita|wing|tender|pollo|chicken/iu, "🍗"],
+  [/wrap/iu, "🌯"],
+  [/hamburg|burger|sammy|doble carne|cheese(?!cake)/iu, "🍔"],
+  [/aros|cebolla/iu, "🧅"],
+  [/papa|fries/iu, "🍟"],
+  [/limon/iu, "🍋"],
+  [/agua/iu, "💧"],
+  [/t[eé] helado/iu, "🧋"],
+  [/malteada.*choco/iu, "🍫"],
+  [/malteada/iu, "🥤"],
+  [/refresco|soda/iu, "🥤"],
+  [/coleslaw|ensalada|c[eé]sar/iu, "🥗"],
+  [/brownie/iu, "🍫"],
+  [/cheesecake/iu, "🍰"],
+  [/pay|pie/iu, "🥧"],
+];
+
+const CATEGORIAS = {
+  hamburguesas: ["🍔", "#f97316", "#facc15"],
+  alitas: ["🍗", "#ef4444", "#f97316"],
+  pollo: ["🍗", "#f59e0b", "#fde047"],
+  papas: ["🍟", "#eab308", "#f97316"],
+  bebidas: ["🥤", "#38bdf8", "#6366f1"],
+  ensaladas: ["🥗", "#22c55e", "#a3e635"],
+  postres: ["🍰", "#ec4899", "#a855f7"],
+};
+
+const normaliza = (texto) => String(texto || "").toLocaleLowerCase("es-MX").normalize("NFD").replace(/[̀-ͯ]/gu, "");
+
+/** Ícono (emoji) de un producto según su nombre o su categoría. */
+export function iconoProducto(nombre, categoria = "") {
+  for (const [patron, icono] of ICONOS) if (patron.test(nombre)) return icono;
+  return iconoCategoria(categoria);
+}
+
+export function iconoCategoria(categoria) {
+  return (CATEGORIAS[normaliza(categoria)] || ["🍽️"])[0];
+}
+
+/** Par de colores para el degradado de una categoría. */
+export function coloresCategoria(categoria) {
+  const fila = CATEGORIAS[normaliza(categoria)];
+  if (fila) return [fila[1], fila[2]];
+  let h = 0;
+  for (const c of normaliza(categoria)) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return [`hsl(${h} 80% 55%)`, `hsl(${(h + 40) % 360} 85% 60%)`];
+}
+
+// ---------- Animaciones ---------------------------------------------------
+
+export const sinMovimiento = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const ultimos = new Map();
+
+/**
+ * Anima un número desde su valor anterior (o 0) hasta `valor`.
+ * `formato` recibe el número y devuelve el texto.
+ */
+export function contar(nodo, valor, formato = (n) => money.format(n), duracion = 900) {
+  if (!nodo) return;
+  const clave = nodo.id || nodo.dataset.clave;
+  const desde = clave && ultimos.has(clave) ? ultimos.get(clave) : 0;
+  if (clave) ultimos.set(clave, valor);
+  if (sinMovimiento() || desde === valor) {
+    nodo.textContent = formato(valor);
+    return;
+  }
+  const inicio = performance.now();
+  const paso = (ahora) => {
+    const t = Math.min(1, (ahora - inicio) / duracion);
+    const e = 1 - (1 - t) ** 3;
+    nodo.textContent = formato(desde + (valor - desde) * e);
+    if (t < 1) requestAnimationFrame(paso);
+    else nodo.textContent = formato(valor);
+  };
+  requestAnimationFrame(paso);
+}
+
+/** Reinicia una animación CSS de un nodo (por ejemplo un "rebote"). */
+export function reanimar(nodo, clase) {
+  if (!nodo) return;
+  nodo.classList.remove(clase);
+  void nodo.offsetWidth;
+  nodo.classList.add(clase);
+}
+
+export function corto(n) {
+  const v = Number(n) || 0;
+  if (Math.abs(v) >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
+  if (Math.abs(v) >= 1000) return `$${(v / 1000).toFixed(1)}k`;
+  return `$${Math.round(v)}`;
+}
+
+/** Saludo según la hora de la CDMX. */
+export function saludo() {
+  const hora = Number(new Intl.DateTimeFormat("es-MX", { timeZone: TIME_ZONE, hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  if (hora < 12) return ["☀️", "Buenos días"];
+  if (hora < 19) return ["🌤️", "Buenas tardes"];
+  return ["🌙", "Buenas noches"];
+}

@@ -1,13 +1,14 @@
 {
   "name": "pos-restaurante-cloudflare",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler pages dev public",
-    "deploy": "wrangler pages deploy public --project-name pos-restaurante",
+    "dev": "node scripts/empaquetar.mjs && wrangler pages dev public",
+    "deploy": "node scripts/empaquetar.mjs && wrangler pages deploy public --project-name pos-restaurante",
     "db:local": "wrangler d1 migrations apply pos-restaurante-db --local",
-    "db:remote": "wrangler d1 migrations apply pos-restaurante-db --remote"
+    "db:remote": "wrangler d1 migrations apply pos-restaurante-db --remote",
+    "build": "node scripts/empaquetar.mjs"
   },
   "devDependencies": {
     "@faker-js/faker": "^10.6.0",

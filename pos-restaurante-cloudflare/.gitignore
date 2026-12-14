@@ -4,3 +4,4 @@ node_modules/
 .env
 dist/
 scripts/.demo_seed.sql
+functions/_shared/assets.gen.js
