@@ -1,5 +1,13 @@
 const STORE_CART_KEY = 'pos_store_cart';
 const FALLBACK_IMAGE = '/static/productos/producto.svg';
+// Si una foto no carga, se pone la ilustración genérica (sin manejadores en línea, por la CSP).
+document.addEventListener('error', (event) => {
+  const img = event.target;
+  if (img instanceof HTMLImageElement && !img.dataset.respaldo) {
+    img.dataset.respaldo = '1';
+    img.src = FALLBACK_IMAGE;
+  }
+}, true);
 const store = { products: [], cart: [], category: '', query: '', iva: 0.16, submitting: false, quick: null };
 const $ = (selector) => document.querySelector(selector);
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -157,7 +165,7 @@ function renderProducts() {
         <button class="product-image" type="button" data-view="${product.id}" aria-label="Ver detalles de ${escapeHtml(product.nombre)}">
           ${badgeHtml(stock)}
           ${product.en_oferta ? '<span class="badge-offer">OFERTA</span>' : ''}
-          <img src="${escapeHtml(safeImageUrl(product.imagen_url))}" alt="${escapeHtml(product.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${FALLBACK_IMAGE}'">
+          <img src="${escapeHtml(safeImageUrl(product.imagen_url))}" alt="${escapeHtml(product.nombre)}" loading="lazy">
         </button>
         <div class="product-body">
           <span class="product-category">${escapeHtml(product.categoria || 'Destacado')}</span>
@@ -260,7 +268,7 @@ function renderCart() {
 
   $('#cart-lines').innerHTML = store.cart.length ? store.cart.map((item) => `
     <div class="cart-line" data-line="${item.id}">
-      <img src="${escapeHtml(item.image)}" alt="" onerror="this.onerror=null;this.src='${FALLBACK_IMAGE}'">
+      <img src="${escapeHtml(item.image)}" alt="">
       <div><b class="cart-line-name">${escapeHtml(item.name)}</b><small>${money(item.price)} c/u</small></div>
       <div class="cart-line-right">
         <span class="cart-line-total">${money(item.price * item.quantity)}</span>

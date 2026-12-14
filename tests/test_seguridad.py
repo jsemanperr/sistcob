@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 from app import main
 
 
-def peticion_falsa(ip: str):
-    return SimpleNamespace(headers={"cf-connecting-ip": ip}, client=None)
+def peticion_falsa(ip: str, headers=None):
+    return SimpleNamespace(headers=headers or {}, client=SimpleNamespace(host=ip))
 
 
 class BloqueoLoginTests(unittest.TestCase):
@@ -188,3 +188,111 @@ class GranelYPedidosTests(unittest.TestCase):
             main.limitar_pedidos_publicos(peticion_falsa("198.51.100.21"), self.session, "5512345678")
         self.assertIn("pendientes", error.exception.detail)
         main.limitar_pedidos_publicos(peticion_falsa("198.51.100.22"), self.session, "5599998888")
+
+
+class IpRealTests(unittest.TestCase):
+    """Nadie debe poder saltarse los límites inventando cabeceras."""
+
+    def setUp(self):
+        self._railway = main.os.environ.pop("RAILWAY_PROJECT_ID", None)
+
+    def tearDown(self):
+        main.os.environ.pop("RAILWAY_PROJECT_ID", None)
+        if self._railway is not None:
+            main.os.environ["RAILWAY_PROJECT_ID"] = self._railway
+
+    def test_ignora_x_forwarded_for_y_cf_falsos(self):
+        req = peticion_falsa("203.0.113.9", {"x-forwarded-for": "1.2.3.4", "cf-connecting-ip": "5.6.7.8", "x-real-ip": "9.9.9.9"})
+        self.assertEqual(main._ip_cliente(req), "203.0.113.9")
+
+    def test_en_railway_usa_x_real_ip(self):
+        main.os.environ["RAILWAY_PROJECT_ID"] = "prueba"
+        req = peticion_falsa("10.0.0.2", {"x-real-ip": "198.51.100.40", "x-forwarded-for": "1.2.3.4", "cf-connecting-ip": "5.6.7.8"})
+        self.assertEqual(main._ip_cliente(req), "198.51.100.40")
+
+    def test_cf_connecting_ip_solo_desde_cloudflare(self):
+        main.os.environ["RAILWAY_PROJECT_ID"] = "prueba"
+        req = peticion_falsa("10.0.0.2", {"x-real-ip": "172.70.10.1", "cf-connecting-ip": "198.51.100.41"})
+        self.assertEqual(main._ip_cliente(req), "198.51.100.41")
+        req = peticion_falsa("10.0.0.2", {"x-real-ip": "2606:4700::1", "cf-connecting-ip": "2001:db8::5"})
+        self.assertEqual(main._ip_cliente(req), "2001:db8::5")
+
+    def test_valores_basura_no_cuentan(self):
+        main.os.environ["RAILWAY_PROJECT_ID"] = "prueba"
+        req = peticion_falsa("203.0.113.10", {"x-real-ip": "no-es-ip"})
+        self.assertEqual(main._ip_cliente(req), "203.0.113.10")
+        req = peticion_falsa("203.0.113.11", {"x-real-ip": "172.70.10.1", "cf-connecting-ip": "<script>"})
+        self.assertEqual(main._ip_cliente(req), "172.70.10.1")
+
+    def test_cambiar_cabeceras_no_evita_el_bloqueo(self):
+        main._INTENTOS_LOGIN.clear()
+        try:
+            for n in range(main.settings.login_max_intentos * 4):
+                req = peticion_falsa("203.0.113.12", {"x-forwarded-for": f"10.1.{n}.1", "cf-connecting-ip": f"10.2.{n}.1"})
+                main.registrar_fallo_login(req, f"u{n}@tienda.mx")
+            with self.assertRaises(main.HTTPException):
+                main.verificar_bloqueo_login(peticion_falsa("203.0.113.12", {"cf-connecting-ip": "10.9.9.9"}), "otro@tienda.mx")
+        finally:
+            main._INTENTOS_LOGIN.clear()
+
+
+class CspYHstsTests(unittest.TestCase):
+    def setUp(self):
+        self.cliente = TestClient(main.app)
+
+    def test_paginas_publicas_con_csp_estricta(self):
+        r = self.cliente.get("/faker")
+        csp = r.headers["content-security-policy"]
+        self.assertIn("script-src 'self'", csp)
+        self.assertNotIn("unsafe-inline' https://unpkg", csp)
+        self.assertIn("frame-ancestors 'self'", csp)
+        self.assertIn("object-src 'none'", csp)
+        self.assertEqual(main.politica_csp("/tienda"), main.CSP_ESTRICTA)
+        self.assertEqual(main.politica_csp("/comprobante/abc"), main.CSP_ESTRICTA)
+
+    def test_panel_permite_sus_cdn(self):
+        r = self.cliente.get("/dashboard")
+        self.assertIn("https://cdn.jsdelivr.net", r.headers["content-security-policy"])
+        self.assertIsNone(main.politica_csp("/docs"))
+
+    def test_hsts_solo_en_https(self):
+        self.assertNotIn("strict-transport-security", self.cliente.get("/faker").headers)
+        r = self.cliente.get("/faker", headers={"x-forwarded-proto": "https"})
+        self.assertIn("max-age=31536000", r.headers["strict-transport-security"])
+
+    def test_plantillas_sin_scripts_en_linea(self):
+        for plantilla in ("templates/tienda.html", "templates/index.html", "templates/faker.html"):
+            contenido = Path(plantilla).read_text(encoding="utf-8")
+            self.assertNotIn("<script>", contenido, plantilla)
+        self.assertNotIn("onerror=", Path("static/tienda.js").read_text(encoding="utf-8"))
+
+    def test_cdn_con_integridad(self):
+        contenido = Path("templates/index.html").read_text(encoding="utf-8")
+        for linea in contenido.splitlines():
+            if "<script src=\"https://" in linea:
+                self.assertIn("integrity=\"sha384-", linea)
+
+
+class ClaveJwtTests(unittest.TestCase):
+    def setUp(self):
+        self._railway = main.os.environ.pop("RAILWAY_PROJECT_ID", None)
+        self._clave = main.settings.jwt_secret_key
+
+    def tearDown(self):
+        main.os.environ.pop("RAILWAY_PROJECT_ID", None)
+        if self._railway is not None:
+            main.os.environ["RAILWAY_PROJECT_ID"] = self._railway
+        main.settings.jwt_secret_key = self._clave
+
+    def test_en_railway_no_acepta_tokens_con_la_clave_de_ejemplo(self):
+        main.os.environ["RAILWAY_PROJECT_ID"] = "prueba"
+        main.settings.jwt_secret_key = main.JWT_CLAVE_DE_EJEMPLO
+        falso = main.jwt.encode({"sub": "1", "rol": "admin"}, main.JWT_CLAVE_DE_EJEMPLO, algorithm="HS256")
+        with self.assertRaises(main.HTTPException) as error:
+            main.usuario_actual(falso, session=None)
+        self.assertEqual(error.exception.status_code, 401)
+
+    def test_con_clave_propia_si_valida(self):
+        main.os.environ["RAILWAY_PROJECT_ID"] = "prueba"
+        main.settings.jwt_secret_key = "x" * 40
+        self.assertFalse(main.clave_jwt_insegura())
