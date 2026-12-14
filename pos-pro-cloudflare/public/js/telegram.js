@@ -73,9 +73,15 @@ registrarRuta('telegram', {
         </section>
         <section class="card bo-cfg"><h2>Comandos del bot</h2>
           <div class="comandos-tg">${[
-            ['/hoy', 'Ventas, utilidad, formas de pago y top de hoy'], ['/ayer /semana /mes', 'El mismo resumen por periodo'],
-            ['/cajas', 'Cajas abiertas y efectivo en cajón'], ['/ultimas', 'Últimas 10 ventas'], ['/ticket 125', 'Detalle de un ticket'],
-            ['/precio coca', 'Precio y existencia (también sirve escribir el nombre o el código)'], ['/stock', 'Productos bajo mínimo'],
+            ['/hoy', 'Ventas, utilidad, formas de pago y top de hoy (con botones para cambiar de periodo)'], ['/ayer /semana /mes', 'El mismo resumen por periodo'],
+            ['/horas', 'Ventas por hora de hoy contra ayer, y cómo vas a esta hora'], ['/meta 15000', 'Ver o poner la meta del día'],
+            ['/cajas', 'Cajas abiertas y efectivo en cajón'], ['/cortes', 'Últimos cortes con faltantes y sobrantes'],
+            ['/ultimas', 'Últimas 10 ventas (toca una para el detalle)'], ['/ticket 125', 'Detalle, ticket digital y botón para cancelar'],
+            ['/cancelar 125 motivo', 'Cancela una venta (pide confirmación, regresa el inventario)'],
+            ['/precio coca', 'Ficha del producto: precio, margen, existencia, días que alcanza; con botones de precio, entrada y merma'],
+            ['/stock', 'Productos bajo mínimo'], ['/surtir', 'Qué comprar y cuánto para 2 semanas (también en Excel)'],
+            ['/avisos', 'Pendientes: agotados, cajas olvidadas, créditos vencidos…'], ['/gastos', 'Gastos del mes por categoría y utilidad neta'],
+            ['/abono juan 200', 'Registra un abono a crédito (o toca 💵 en /deudores)'],
             ['/top', 'Lo más vendido del mes'], ['/deudores', 'Clientes con saldo pendiente'],
             ['/cambiar_precio coca 21.50', 'Cambia un precio (pide confirmación y queda en la bitácora)'],
             ['/entrada 7501055300075 24', 'Suma mercancía al inventario (kardex)'], ['/merma pan 2', 'Descuenta merma del inventario'],

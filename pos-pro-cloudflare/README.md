@@ -58,6 +58,16 @@ Punto de venta general para supermercado, minisúper o abarrotes. Corre completo
 - **Pago por transferencia con QR**: configura tu CLABE y se muestra en la caja y en la pantalla del cliente.
 - Diseño renovado: animaciones suaves, esqueletos de carga, barra lateral con buscador y campana, y una versión para celular.
 
+**Bot de Telegram 3.1**
+- Los resúmenes (`/hoy`, `/ayer`, `/semana`, `/mes`, `/horas`) traen botones para cambiar de periodo o actualizar: **editan el mismo mensaje** en lugar de llenar el chat.
+- `/horas`: ventas por hora de hoy contra ayer y cuánto llevabas ayer a esta misma hora. `/meta 15000` pone o muestra la meta del día.
+- **Ficha de producto** al buscar (nombre o código de barras): precio, margen, existencia, vendido en 30 días y para cuántos días alcanza, con botones 🏷 precio, 📥 entrada y 🗑 merma. El bot pregunta la cantidad y basta con contestarle.
+- `/surtir`: qué comprar y cuánto para dos semanas según lo que vendes (también en Excel).
+- `/cortes` (faltantes y sobrantes), `/gastos` (gastos del mes y utilidad neta), `/avisos` (lo mismo que la campana).
+- `/abono juan 200` o 💵 en `/deudores`; `/cancelar 125 motivo` o ❌ en el ticket. Ambos piden confirmación y quedan en la bitácora.
+- Horas en la zona de la tienda, botón de ticket digital y alertas con botones (Ver ticket, Qué surtir, Últimos cortes).
+- Se entiende escrito natural: *cuánto vendí*, *cómo vamos*, *por hora*, *qué surtir*…
+
 **Modo oscuro:** en Mi cuenta → Tema (claro, oscuro o automático según el sistema), por equipo.
 
 **Administración**

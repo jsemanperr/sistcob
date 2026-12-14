@@ -1,18 +1,30 @@
 // Bot de Telegram: vincular chats con usuarios del POS, alertas en tiempo real, comandos de consulta y resumen diario.
 import {
-  HttpError, json, leerJson, texto, exigir, puede, r2, r3, esGranel, leerConfig, offsetHoras, rangoUtc, auditar,
+  HttpError, json, leerJson, texto, exigir, puede, r2, r3, esGranel, leerConfig, offsetHoras, rangoUtc, auditar, validarConfig,
 } from './lib.js';
-import { datosDashboard, cargarFaker } from './api.js';
+import { datosDashboard, cargarFaker, aplicarAbono } from './api.js';
 import { generarFaker, exportarFaker, TIPOS_FAKER } from './faker.js';
-import { registrarGasto, categoriasGasto } from './gastos.js';
+import { registrarGasto, categoriasGasto, calcularAvisos } from './gastos.js';
 
 const API = (env) => env.TELEGRAM_API || 'https://api.telegram.org';
 const VIGENCIA_CODIGO = 10 * 60;
 
 // ---------- Utilidades ----------
 export const escTg = (s) => String(s ?? '').replace(/[&<>]/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-const pesos = (n) => `$${(Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const pesos = (n) => `${Number(n) < 0 ? '-' : ''}$${Math.abs(Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fechaLocal = (cfg, dias = 0) => new Date(Date.now() + offsetHoras(cfg) * 3600_000 + dias * 86400_000).toISOString().slice(0, 10);
+/** "2026-12-14 03:10:00" (UTC de la base) → "13/12 21:10" en la hora de la tienda. */
+const horaLocal = (cfg, utc, conFecha = true) => {
+  const t = Date.parse(`${String(utc || '').replace(' ', 'T')}Z`);
+  if (!Number.isFinite(t)) return '';
+  const d = new Date(t + offsetHoras(cfg) * 3600_000).toISOString();
+  return conFecha ? `${d.slice(8, 10)}/${d.slice(5, 7)} ${d.slice(11, 16)}` : d.slice(11, 16);
+};
+const ahoraLocal = (cfg) => new Date(Date.now() + offsetHoras(cfg) * 3600_000).toISOString().slice(11, 16);
+/** [['Texto', '/comando'], ['Texto', {url}]] por fila → inline_keyboard. */
+const botonera = (filas) => ({
+  inline_keyboard: filas.filter((f) => f?.length).map((f) => f.map(([t, d]) => (typeof d === 'object' ? { text: t, url: d.url } : { text: t, callback_data: String(d).slice(0, 64) }))),
+});
 
 async function configTelegram(env) {
   const { results } = await env.DB.prepare("SELECT clave, valor FROM config WHERE clave IN ('telegram_token','telegram_secreto','telegram_bot')").all();
@@ -53,7 +65,7 @@ async function enviar(env, token, chatId, textoHtml, extra = {}) {
  * Manda una alerta a los chats vinculados con alertas activas cuyo usuario tenga el permiso indicado.
  * Nunca lanza: una falla de Telegram no debe romper una venta.
  */
-export async function notificar(env, mensaje, { permiso = 'reportes', tipo = 'general' } = {}) {
+export async function notificar(env, mensaje, { permiso = 'reportes', tipo = 'general', teclado = null } = {}) {
   try {
     const tg = await configTelegram(env);
     if (!tg.token) return;
@@ -63,7 +75,8 @@ export async function notificar(env, mensaje, { permiso = 'reportes', tipo = 'ge
       `SELECT c.chat_id, u.rol FROM telegram_chats c JOIN usuarios u ON u.id = c.usuario_id WHERE c.alertas = 1 AND u.activo = 1`,
     ).all();
     const destinos = results.filter((c) => puede({ rol: c.rol }, permiso));
-    await Promise.allSettled(destinos.map((c) => enviar(env, tg.token, c.chat_id, mensaje)));
+    const extra = teclado ? { reply_markup: botonera(teclado) } : {};
+    await Promise.allSettled(destinos.map((c) => enviar(env, tg.token, c.chat_id, mensaje, extra)));
   } catch (e) {
     console.error('No se pudo notificar por Telegram', e?.message || e);
   }
@@ -206,48 +219,57 @@ export async function rutasTelegram(env, yo, request, partes, metodo, url) {
 }
 
 // ---------- Webhook (lo llama Telegram) ----------
+// [comando, descripción, grupo del menú]. Telegram solo recibe los dos primeros.
 const COMANDOS = [
-  ['menu', 'Menú principal'],
-  ['hoy', 'Ventas de hoy'],
-  ['ayer', 'Ventas de ayer'],
-  ['semana', 'Últimos 7 días'],
-  ['mes', 'Este mes'],
-  ['cajas', 'Cajas abiertas y efectivo'],
-  ['ultimas', 'Últimas ventas'],
-  ['ticket', 'Detalle de un ticket: /ticket 123'],
-  ['precio', 'Buscar producto: /precio coca'],
-  ['cambiar_precio', 'Cambiar precio: /cambiar_precio coca 600ml 21.50'],
-  ['entrada', 'Entrada de mercancía: /entrada 7501055300075 24'],
-  ['merma', 'Registrar merma: /merma pan blanco 2'],
-  ['stock', 'Productos con stock bajo'],
-  ['inventario', 'Valor del inventario'],
-  ['top', 'Más vendidos del mes'],
-  ['reporte', 'Reporte en Excel: /reporte hoy|semana|mes|productos'],
-  ['cliente', 'Buscar cliente: /cliente juan'],
-  ['gasto', 'Registrar gasto: /gasto 250 gasolina'],
-  ['deudores', 'Clientes con saldo pendiente'],
-  ['faker', 'Datos de prueba: /faker clientes 50 (o /faker todo)'],
-  ['alertas', 'Prender o apagar alertas'],
-  ['desvincular', 'Desvincular este chat'],
-  ['ayuda', 'Qué puedo hacer'],
+  ['menu', 'Menú principal', 'Más'],
+  ['hoy', 'Ventas de hoy', 'Ventas'],
+  ['ayer', 'Ventas de ayer', 'Ventas'],
+  ['semana', 'Últimos 7 días', 'Ventas'],
+  ['mes', 'Este mes', 'Ventas'],
+  ['horas', 'Ventas por hora: hoy contra ayer', 'Ventas'],
+  ['ultimas', 'Últimas ventas', 'Ventas'],
+  ['ticket', 'Detalle de un ticket: /ticket 123', 'Ventas'],
+  ['cancelar', 'Cancelar una venta: /cancelar 123 motivo', 'Ventas'],
+  ['top', 'Más vendidos del mes', 'Ventas'],
+  ['cajas', 'Cajas abiertas y efectivo', 'Caja'],
+  ['cortes', 'Últimos cortes: faltantes y sobrantes', 'Caja'],
+  ['gasto', 'Registrar gasto: /gasto 250 gasolina', 'Caja'],
+  ['gastos', 'Gastos del mes por categoría', 'Caja'],
+  ['meta', 'Meta del día: /meta o /meta 15000', 'Caja'],
+  ['precio', 'Buscar producto: /precio coca', 'Productos'],
+  ['cambiar_precio', 'Cambiar precio: /cambiar_precio coca 600ml 21.50', 'Productos'],
+  ['entrada', 'Entrada de mercancía: /entrada 7501055300075 24', 'Productos'],
+  ['merma', 'Registrar merma: /merma pan blanco 2', 'Productos'],
+  ['stock', 'Productos con stock bajo', 'Productos'],
+  ['surtir', 'Qué comprar y cuánto (lista de surtido)', 'Productos'],
+  ['inventario', 'Valor del inventario', 'Productos'],
+  ['cliente', 'Buscar cliente: /cliente juan', 'Clientes'],
+  ['deudores', 'Clientes con saldo pendiente', 'Clientes'],
+  ['abono', 'Abono a crédito: /abono juan 200', 'Clientes'],
+  ['avisos', 'Pendientes de la tienda', 'Más'],
+  ['reporte', 'Reporte en Excel: /reporte hoy|semana|mes|productos', 'Más'],
+  ['faker', 'Datos de prueba: /faker clientes 50 (o /faker todo)', 'Más'],
+  ['alertas', 'Prender o apagar alertas', 'Más'],
+  ['desvincular', 'Desvincular este chat', 'Más'],
+  ['ayuda', 'Qué puedo hacer', 'Más'],
 ];
+const ICONOS_GRUPO = { Ventas: '📊', Caja: '💰', Productos: '📦', Clientes: '👥', 'Más': '⚙️' };
 
-const TECLADO = {
-  inline_keyboard: [
-    [{ text: '📊 Hoy', callback_data: '/hoy' }, { text: '📅 Ayer', callback_data: '/ayer' }, { text: '🗓 Semana', callback_data: '/semana' }],
-    [{ text: '💰 Cajas', callback_data: '/cajas' }, { text: '🧾 Últimas', callback_data: '/ultimas' }, { text: '🏆 Top', callback_data: '/top' }],
-    [{ text: '📦 Stock bajo', callback_data: '/stock' }, { text: '🏷 Inventario', callback_data: '/inventario' }, { text: '📒 Deudores', callback_data: '/deudores' }],
-    [{ text: '📈 Reporte del mes', callback_data: '/reporte mes' }, { text: '🧪 Datos de prueba', callback_data: '/faker' }],
-    [{ text: '🔔 Alertas', callback_data: '/alertas' }],
-  ],
-};
+const TECLADO = botonera([
+  [['📊 Hoy', '/hoy'], ['⏱ Por hora', '/horas'], ['🗓 Semana', '/semana']],
+  [['💰 Cajas', '/cajas'], ['🧾 Últimas', '/ultimas'], ['🔒 Cortes', '/cortes']],
+  [['📦 Stock bajo', '/stock'], ['🛒 Qué surtir', '/surtir'], ['🏷 Inventario', '/inventario']],
+  [['📒 Deudores', '/deudores'], ['🧾 Gastos', '/gastos'], ['🔔 Avisos', '/avisos']],
+  [['📈 Reporte del mes', '/reporte mes'], ['🏆 Top', '/top'], ['🧪 Datos de prueba', '/faker']],
+  [['🔕 Alertas on/off', '/alertas']],
+]);
 
 // Botones fijos abajo del chat (solo en chats privados). Mandan texto normal que se traduce a comando.
 const TECLADO_FIJO = {
   keyboard: [
     [{ text: '📊 Hoy' }, { text: '💰 Cajas' }, { text: '🧾 Últimas' }],
-    [{ text: '📦 Stock' }, { text: '🏆 Top' }, { text: '📈 Reporte' }],
-    [{ text: '🧪 Datos de prueba' }, { text: '☰ Menú' }],
+    [{ text: '📦 Stock' }, { text: '🛒 Surtir' }, { text: '🔔 Avisos' }],
+    [{ text: '📈 Reporte' }, { text: '🧪 Datos de prueba' }, { text: '☰ Menú' }],
   ],
   resize_keyboard: true, is_persistent: true, input_field_placeholder: 'Busca un producto o escribe un comando',
 };
@@ -258,8 +280,13 @@ const PALABRAS = {
   stock: '/stock', top: '/top', deudores: '/deudores', menu: '/menu', ayuda: '/ayuda', reporte: '/reporte', inventario: '/inventario',
   'datos de prueba': '/faker', faker: '/faker', fake: '/faker', datos: '/faker', alertas: '/alertas', ticket: '/ticket', cliente: '/cliente',
   precio: '/precio', entrada: '/entrada', merma: '/merma', gasto: '/gasto', gaste: '/gasto', 'gasté': '/gasto', 'cambiar precio': '/cambiar_precio', ocultar: '/ocultar',
+  horas: '/horas', 'por hora': '/horas', 'cuanto vendi': '/hoy', 'cuanto llevo': '/hoy', 'como vamos': '/hoy', 'como va': '/hoy', 'como vamos hoy': '/hoy',
+  avisos: '/avisos', pendientes: '/avisos', cortes: '/cortes', corte: '/cortes', gastos: '/gastos', meta: '/meta',
+  surtir: '/surtir', 'que surtir': '/surtir', 'que compro': '/surtir', pedido: '/surtir', 'lista de compras': '/surtir',
+  abono: '/abono', abonar: '/abono', cancelar: '/cancelar', 'cancelar venta': '/cancelar',
 };
-const CON_ARGUMENTOS = new Set(['/precio', '/ticket', '/cliente', '/entrada', '/merma', '/reporte', '/cambiar_precio', '/faker', '/alertas', '/gasto']);
+const CON_ARGUMENTOS = new Set(['/precio', '/ticket', '/cliente', '/entrada', '/merma', '/reporte', '/cambiar_precio', '/faker', '/alertas', '/gasto',
+  '/gastos', '/meta', '/surtir', '/abono', '/cancelar']);
 const normalizar = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').replace(/^[^\p{L}\p{N}/]+/u, '').trim().toLowerCase();
 
 /** Convierte "📊 Hoy", "hoy", "cambiar precio coca 20" en ['/hoy', args]. */
@@ -285,15 +312,37 @@ export async function webhookTelegram(env, request, ctx) {
   }
   const upd = await request.json().catch(() => null);
   if (!upd) return new Response('ok');
-  const trabajo = procesarUpdate(env, tg, upd).catch((e) => console.error('Error del bot', e?.stack || e));
+  const origen = new URL(request.url).origin;
+  const trabajo = procesarUpdate(env, tg, upd, origen).catch((e) => console.error('Error del bot', e?.stack || e));
   if (ctx?.waitUntil) ctx.waitUntil(trabajo); else await trabajo;
   return new Response('ok');
 }
 
-async function procesarUpdate(env, tg, upd) {
-  let chatId; let textoMsg; let nombre;
+// Cuando el bot pregunta algo ("¿cuántas piezas entran?") y le contestan, la respuesta se convierte en comando.
+// El mensaje del bot lleva el id entre paréntesis: "(#12)" producto/venta, "(#C5)" cliente.
+const RESPUESTAS = [
+  [/^📥/u, (id, t) => `/entrada #${id} ${t}`],
+  [/^🗑/u, (id, t) => `/merma #${id} ${t}`],
+  [/^🏷/u, (id, t) => `/cambiar_precio #${id} ${t}`],
+  [/^💵/u, (id, t) => `/abono #C${id} ${t}`],
+  [/^❌/u, (id, t) => `/cancelar ${id} ${t}`],
+];
+const preguntar = (responder, textoHtml, placeholder) => responder(textoHtml, {
+  reply_markup: { force_reply: true, selective: true, input_field_placeholder: placeholder },
+});
+
+function textoMenu(usuario, cfg) {
+  const grupos = {};
+  for (const [c, d, g] of COMANDOS) (grupos[g] ||= []).push(`/${c} — ${escTg(d)}`);
+  return `Hola <b>${escTg(usuario.nombre)}</b> (${escTg(usuario.rol)}) 👋\n¿Qué quieres ver de <b>${escTg(cfg.tienda_nombre)}</b>?\n\n`
+    + Object.entries(grupos).map(([g, l]) => `${ICONOS_GRUPO[g] || '•'} <b>${escTg(g)}</b>\n${l.join('\n')}`).join('\n\n')
+    + '\n\n💡 También puedes escribir sin diagonal: <i>hoy</i>, <i>cuánto vendí</i>, <i>surtir</i>, <i>coca</i>… o pegar un código de barras.';
+}
+
+async function procesarUpdate(env, tg, upd, origen = '') {
+  let chatId; let textoMsg; let nombre; let q = null;
   if (upd.callback_query) {
-    const q = upd.callback_query;
+    q = upd.callback_query;
     chatId = String(q.message?.chat?.id || q.from.id);
     textoMsg = String(q.data || '');
     nombre = q.from.first_name;
@@ -302,11 +351,21 @@ async function procesarUpdate(env, tg, upd) {
     chatId = String(upd.message.chat.id);
     textoMsg = upd.message.text.trim();
     nombre = upd.message.chat.title || [upd.message.from?.first_name, upd.message.from?.last_name].filter(Boolean).join(' ');
+    const previo = upd.message.reply_to_message;
+    if (previo?.from?.is_bot && previo.text && !textoMsg.startsWith('/')) {
+      const id = /\(#C?(\d+)\)/u.exec(previo.text)?.[1];
+      const r = id && RESPUESTAS.find(([re]) => re.test(previo.text));
+      if (r) textoMsg = r[1](id, textoMsg.slice(0, 300));
+    }
     if (upd.message.chat.type !== 'private') {
-      // En grupos solo se responde a comandos explícitos.
+      // En grupos solo se responde a comandos explícitos (o a las preguntas del bot).
       if (!textoMsg.startsWith('/')) return;
     }
   } else return;
+
+  // Botones que empiezan con "~" cambian el mismo mensaje en vez de mandar uno nuevo (no llenan el chat).
+  let editar = false;
+  if (textoMsg.startsWith('~')) { textoMsg = textoMsg.slice(1); editar = !!q?.message; }
 
   let [cmdBruto, ...args] = textoMsg.split(/\s+/u);
   let cmd = cmdBruto.toLowerCase().replace(/@.*$/u, '');
@@ -315,7 +374,20 @@ async function procesarUpdate(env, tg, upd) {
     const t = traducirPalabras(textoMsg);
     if (t) [cmd, args] = t;
   }
-  const responder = (t, extra) => enviar(env, tg.token, chatId, t, extra);
+  const responder = async (t, extra = {}) => {
+    if (editar) {
+      editar = false;
+      try {
+        return await llamarTelegram(env, tg.token, 'editMessageText', {
+          chat_id: chatId, message_id: q.message.message_id, text: t.slice(0, 4000), parse_mode: 'HTML', disable_web_page_preview: true,
+          ...(extra.reply_markup?.inline_keyboard ? { reply_markup: extra.reply_markup } : {}),
+        });
+      } catch (e) {
+        if (/not modified/iu.test(e.message)) return null;
+      }
+    }
+    return enviar(env, tg.token, chatId, t, extra);
+  };
 
   const vinculo = await env.DB.prepare(
     `SELECT c.*, u.id AS uid, u.nombre AS unombre, u.rol, u.activo FROM telegram_chats c JOIN usuarios u ON u.id = c.usuario_id WHERE c.chat_id = ?`,
@@ -327,26 +399,36 @@ async function procesarUpdate(env, tg, upd) {
   }
   const usuario = { id: vinculo.uid, nombre: vinculo.unombre, rol: vinculo.rol };
   const cfg = await leerConfig(env);
+  const hoy = fechaLocal(cfg);
 
   switch (cmd) {
     case '/start': case '/menu': case '/ayuda': case '/help':
       if (privado) {
-        await responder(`Hola <b>${escTg(usuario.nombre)}</b> (${escTg(usuario.rol)}) 👋\n¿Qué quieres ver de <b>${escTg(cfg.tienda_nombre)}</b>?\n\n`
-          + `${COMANDOS.map(([c, d]) => `/${c} — ${escTg(d)}`).join('\n')}\n\n💡 También puedes escribir sin diagonal: <i>hoy</i>, <i>cajas</i>, <i>coca</i>…`, { reply_markup: TECLADO_FIJO });
+        await responder(textoMenu(usuario, cfg), { reply_markup: TECLADO_FIJO });
         return responder('Accesos rápidos:', { reply_markup: TECLADO });
       }
-      return responder(`Hola <b>${escTg(usuario.nombre)}</b> 👋\n${COMANDOS.map(([c, d]) => `/${c} — ${escTg(d)}`).join('\n')}`, { reply_markup: TECLADO });
+      return responder(textoMenu(usuario, cfg), { reply_markup: TECLADO });
     case '/ocultar':
       return responder('Listo, escondí los botones. Mándame /menu para volver a verlos.', { reply_markup: { remove_keyboard: true } });
-    case '/hoy': return resumenPeriodo(env, cfg, usuario, responder, fechaLocal(cfg), fechaLocal(cfg), 'Hoy');
-    case '/ayer': return resumenPeriodo(env, cfg, usuario, responder, fechaLocal(cfg, -1), fechaLocal(cfg, -1), 'Ayer');
-    case '/semana': return resumenPeriodo(env, cfg, usuario, responder, fechaLocal(cfg, -6), fechaLocal(cfg), 'Últimos 7 días');
-    case '/mes': return resumenPeriodo(env, cfg, usuario, responder, `${fechaLocal(cfg).slice(0, 8)}01`, fechaLocal(cfg), 'Este mes');
+    case '/hoy': return resumenPeriodo(env, cfg, usuario, responder, hoy, hoy, 'Hoy', '/hoy');
+    case '/ayer': return resumenPeriodo(env, cfg, usuario, responder, fechaLocal(cfg, -1), fechaLocal(cfg, -1), 'Ayer', '/ayer');
+    case '/semana': return resumenPeriodo(env, cfg, usuario, responder, fechaLocal(cfg, -6), hoy, 'Últimos 7 días', '/semana');
+    case '/mes': return resumenPeriodo(env, cfg, usuario, responder, `${hoy.slice(0, 8)}01`, hoy, 'Este mes', '/mes');
+    case '/horas': case '/hora': return horas(env, cfg, usuario, responder);
     case '/cajas': return cajas(env, usuario, responder);
-    case '/ultimas': return ultimas(env, usuario, responder);
-    case '/ticket': return ticket(env, usuario, responder, args[0]);
-    case '/precio': case '/buscar': return precio(env, responder, args.join(' '));
+    case '/cortes': return cortes(env, cfg, usuario, responder);
+    case '/ultimas': return ultimas(env, cfg, usuario, responder);
+    case '/ticket': return ticket(env, cfg, usuario, responder, args[0], origen);
+    case '/cancelar': return cancelar(env, usuario, responder, args);
+    case '/pc': return puede(usuario, 'cancelar')
+      ? preguntar(responder, `❌ <b>Cancelar venta</b> (#${Number(args[0]) || 0})\n¿Por qué se cancela? Contesta a este mensaje con el motivo.`, 'Motivo de la cancelación')
+      : sinPermiso(responder);
+    case '/cv_ok': return confirmarCancelacion(env, usuario, responder, args[0], q?.message?.text);
+    case '/precio': case '/buscar': return precio(env, cfg, usuario, responder, args.join(' '));
+    case '/p': return fichaProducto(env, cfg, usuario, responder, args[0]);
+    case '/pf': return preguntarProducto(env, usuario, responder, args[0], args[1]);
     case '/stock': return stock(env, usuario, responder);
+    case '/surtir': case '/pedido': return surtir(env, tg, chatId, cfg, usuario, responder, args);
     case '/inventario': return inventario(env, usuario, responder);
     case '/cambiar_precio': case '/cambiarprecio': case '/nuevo_precio': return cambiarPrecio(env, usuario, responder, args);
     case '/cp_ok': return confirmarPrecio(env, usuario, responder, args);
@@ -354,7 +436,13 @@ async function procesarUpdate(env, tg, upd) {
     case '/merma': return movimientoStock(env, usuario, responder, args, 'merma');
     case '/reporte': return reporte(env, tg, chatId, cfg, usuario, responder, args);
     case '/cliente': case '/clientes': return cliente(env, usuario, responder, args.join(' '));
-    case '/gasto': case '/gastos': return gasto(env, cfg, usuario, responder, args);
+    case '/abono': case '/abonar': return abono(env, usuario, responder, args);
+    case '/pa': return preguntarAbono(env, usuario, responder, args[0]);
+    case '/ab_ok': return confirmarAbono(env, usuario, responder, args);
+    case '/gasto': return gasto(env, cfg, usuario, responder, args);
+    case '/gastos': return args.length ? gasto(env, cfg, usuario, responder, args) : resumenGastos(env, cfg, usuario, responder);
+    case '/meta': return meta(env, cfg, usuario, responder, args);
+    case '/avisos': return avisos(env, usuario, responder);
     case '/cancelar_accion': return responder('👌 Cancelado, no cambié nada.');
     case '/top': return top(env, cfg, usuario, responder);
     case '/deudores': return deudores(env, usuario, responder);
@@ -368,7 +456,7 @@ async function procesarUpdate(env, tg, upd) {
       await env.DB.prepare('DELETE FROM telegram_chats WHERE chat_id = ?').bind(chatId).run();
       return responder('🔌 Listo, este chat ya no está vinculado al POS.');
     default:
-      if (!textoMsg.startsWith('/')) return precio(env, responder, textoMsg); // texto libre = buscar producto
+      if (!textoMsg.startsWith('/')) return precio(env, cfg, usuario, responder, textoMsg); // texto libre = buscar producto
       return responder('No conozco ese comando. Manda /menu para ver las opciones.');
   }
 }
@@ -392,11 +480,12 @@ async function vincular(env, tg, chatId, nombre, codigo, responder) {
 
 const sinPermiso = (responder) => responder('🔒 Tu usuario del POS no tiene permiso para ver esto.');
 
-async function resumenPeriodo(env, cfg, usuario, responder, desde, hasta, titulo) {
+async function resumenPeriodo(env, cfg, usuario, responder, desde, hasta, titulo, cmd = '/hoy') {
   if (!puede(usuario, 'reportes')) {
     // Cajeros: solo sus propias ventas del día.
     const hoy = await datosPropios(env, cfg, usuario);
-    return responder(`🧾 <b>Tus ventas de hoy</b>\n${hoy.n} tickets · <b>${pesos(hoy.total)}</b>`);
+    return responder(`🧾 <b>Tus ventas de hoy</b>\n${hoy.n} tickets · <b>${pesos(hoy.total)}</b>\n🕒 ${ahoraLocal(cfg)}`,
+      { reply_markup: botonera([[['🔄 Actualizar', '~/hoy'], ['🧾 Mis últimas', '/ultimas']]]) });
   }
   const d = await datosDashboard(env, desde, hasta);
   const k = d.kpis;
@@ -409,7 +498,8 @@ async function resumenPeriodo(env, cfg, usuario, responder, desde, hasta, titulo
     + `${k.devoluciones ? `Devoluciones: ${pesos(k.devoluciones)} (${k.devoluciones_n})\n` : ''}${k.canceladas ? `Canceladas: ${k.canceladas} (${pesos(k.canceladas_total)})\n` : ''}`
     + `${d.por_metodo.length ? `\n<b>Formas de pago</b>\n${d.por_metodo.map((m) => `• ${escTg(m.metodo)}: ${pesos(m.total)}`).join('\n')}\n` : ''}`
     + `${d.top_productos.length ? `\n<b>Lo más vendido</b>\n${d.top_productos.slice(0, 5).map((p, i) => `${i + 1}. ${escTg(p.nombre)} — ${pesos(p.ventas)}`).join('\n')}\n` : ''}`
-    + `${d.por_cajero.length > 1 ? `\n<b>Por cajero</b>\n${d.por_cajero.map((c) => `• ${escTg(c.cajero)}: ${pesos(c.ventas)} (${c.tickets})`).join('\n')}` : ''}`);
+    + `${d.por_cajero.length > 1 ? `\n<b>Por cajero</b>\n${d.por_cajero.map((c) => `• ${escTg(c.cajero)}: ${pesos(c.ventas)} (${c.tickets})`).join('\n')}\n` : ''}`
+    + `\n🕒 Actualizado ${ahoraLocal(cfg)}`, { reply_markup: navResumen(cmd) });
 }
 
 async function datosPropios(env, cfg, usuario) {
@@ -428,39 +518,49 @@ async function cajas(env, usuario, responder) {
   return responder(`💰 <b>Cajas abiertas</b>\n\n${res.map((c) => `<b>${escTg(c.turno.caja)}</b> · ${escTg(c.turno.usuario)}\nVentas ${pesos(c.ventas.total)} (${c.ventas.tickets})\nEfectivo en cajón: <b>${pesos(c.efectivo_esperado)}</b>`).join('\n\n')}`);
 }
 
-async function ultimas(env, usuario, responder) {
+async function ultimas(env, cfg, usuario, responder) {
   const propias = !puede(usuario, 'ventas_ver');
   const { results } = await env.DB.prepare(
     `SELECT v.id, v.fecha, v.total, v.estado, u.nombre AS cajero FROM ventas v JOIN usuarios u ON u.id = v.usuario_id
       ${propias ? 'WHERE v.usuario_id = ?' : ''} ORDER BY v.id DESC LIMIT 10`,
   ).bind(...(propias ? [usuario.id] : [])).all();
   if (!results.length) return responder('Aún no hay ventas.');
-  return responder(`🧾 <b>Últimas ventas</b>\n${results.map((v) => `#${String(v.id).padStart(6, '0')} ${v.fecha.slice(11, 16)} UTC · <b>${pesos(v.total)}</b> · ${escTg(v.cajero)}${v.estado !== 'pagada' ? ` · ${escTg(v.estado)}` : ''}`).join('\n')}\n\nDetalle: /ticket FOLIO`);
+  const botones = results.map((v) => [`${v.estado === 'cancelada' ? '❌' : '🧾'} ${String(v.id).padStart(6, '0')} · ${pesos(v.total)}`, `/ticket ${v.id}`]);
+  return responder(`🧾 <b>Últimas ventas</b>\n${results.map((v) => `#${String(v.id).padStart(6, '0')} ${horaLocal(cfg, v.fecha)} · <b>${pesos(v.total)}</b> · ${escTg(v.cajero)}${v.estado !== 'pagada' ? ` · ${escTg(v.estado)}` : ''}`).join('\n')}\n\nToca uno para ver el detalle.`, {
+    reply_markup: botonera([...[0, 2, 4, 6, 8].map((i) => botones.slice(i, i + 2)), [['🔄 Actualizar', '~/ultimas']]]),
+  });
 }
 
-async function ticket(env, usuario, responder, folio) {
+async function ticket(env, cfg, usuario, responder, folio, origen = '') {
   const id = Number(String(folio || '').replace(/\D/gu, ''));
   if (!id) return responder('Escribe el folio, por ejemplo: <code>/ticket 125</code>');
   const { detalleVenta } = await import('./ventas.js');
   let v;
   try { v = await detalleVenta(env, id); } catch { return responder('No encontré ese ticket.'); }
   if (!puede(usuario, 'ventas_ver') && v.usuario_id !== usuario.id) return sinPermiso(responder);
-  return responder(`🧾 <b>Ticket ${v.folio}</b> · ${escTg(v.estado)}\n${escTg(v.fecha)} UTC · ${escTg(v.caja || '')} · ${escTg(v.cajero)}${v.cliente ? `\n👤 ${escTg(v.cliente)}` : ''}\n\n`
+  const filas = [[]];
+  if (v.uid && /^https:\/\//u.test(origen)) filas[0].push(['🌐 Ticket digital', { url: `${origen}/t/${v.uid}` }]);
+  if (v.estado === 'pagada' && puede(usuario, 'cancelar')) filas[0].push(['❌ Cancelar', `/pc ${v.id}`]);
+  return responder(`🧾 <b>Ticket ${v.folio}</b> · ${escTg(v.estado)}\n${horaLocal(cfg, v.fecha)} · ${escTg(v.caja || '')} · ${escTg(v.cajero)}${v.cliente ? `\n👤 ${escTg(v.cliente)}` : ''}\n\n`
     + `${v.items.map((i) => `• ${escTg(i.nombre)} × ${i.cantidad} = ${pesos(i.total)}`).join('\n')}\n\n`
-    + `${v.descuento > 0 ? `Descuento: ${pesos(v.descuento)}\n` : ''}<b>Total: ${pesos(v.total)}</b>\n${v.pagos.map((p) => `${escTg(p.metodo)}: ${pesos(p.monto)}`).join(' · ')}${v.cambio > 0 ? `\nCambio: ${pesos(v.cambio)}` : ''}`);
+    + `${v.descuento > 0 ? `Descuento: ${pesos(v.descuento)}\n` : ''}<b>Total: ${pesos(v.total)}</b>\n${v.pagos.map((p) => `${escTg(p.metodo)}: ${pesos(p.monto)}`).join(' · ')}${v.cambio > 0 ? `\nCambio: ${pesos(v.cambio)}` : ''}`
+    + `${v.estado === 'cancelada' && v.motivo_cancelacion ? `\n❌ Motivo: ${escTg(v.motivo_cancelacion)}` : ''}`, { reply_markup: botonera(filas) });
 }
 
-async function precio(env, responder, q) {
+async function precio(env, cfg, usuario, responder, q) {
   q = String(q || '').trim().slice(0, 60);
   if (!q) return responder('Escribe qué buscas, por ejemplo: <code>/precio coca</code> o un código de barras.');
   const like = `%${q.replace(/[%_]/gu, '')}%`;
   const { results } = await env.DB.prepare(
-    `SELECT nombre, precio, precio_mayoreo, cantidad_mayoreo, stock, unidad, inventariable FROM productos
+    `SELECT id, nombre, precio, precio_mayoreo, cantidad_mayoreo, stock, unidad, inventariable FROM productos
       WHERE activo = 1 AND (codigo = ? OR sku = ? OR plu = ? OR nombre LIKE ?) ORDER BY (codigo = ?) DESC, nombre LIMIT 8`,
   ).bind(q, q, q, like, q).all();
   if (!results.length) return responder(`No encontré «${escTg(q)}».`);
-  return responder(`🔎 <b>${escTg(q)}</b>\n${results.map((p) => `• <b>${escTg(p.nombre)}</b>: ${pesos(p.precio)}/${escTg(p.unidad)}`
-    + `${p.precio_mayoreo ? ` (mayoreo ${pesos(p.precio_mayoreo)} desde ${p.cantidad_mayoreo})` : ''}${p.inventariable ? ` · stock ${r2(p.stock)}` : ''}`).join('\n')}`);
+  if (results.length === 1) return fichaProducto(env, cfg, usuario, responder, results[0].id);
+  return responder(`🔎 <b>${escTg(q)}</b> · toca uno para ver su ficha\n${results.map((p) => `• <b>${escTg(p.nombre)}</b>: ${pesos(p.precio)}/${escTg(p.unidad)}`
+    + `${p.precio_mayoreo ? ` (mayoreo ${pesos(p.precio_mayoreo)} desde ${p.cantidad_mayoreo})` : ''}${p.inventariable ? ` · stock ${r2(p.stock)}` : ''}`).join('\n')}`, {
+    reply_markup: botonera(results.map((p) => [[`${p.nombre.slice(0, 40)} · ${pesos(p.precio)}`, `/p ${p.id}`]])),
+  });
 }
 
 async function stock(env, usuario, responder) {
@@ -481,10 +581,12 @@ async function top(env, cfg, usuario, responder) {
 
 async function deudores(env, usuario, responder) {
   if (!puede(usuario, 'clientes_editar')) return sinPermiso(responder);
-  const { results } = await env.DB.prepare('SELECT nombre, telefono, saldo, limite_credito FROM clientes WHERE saldo > 0 AND activo = 1 ORDER BY saldo DESC LIMIT 25').all();
+  const { results } = await env.DB.prepare('SELECT id, nombre, telefono, saldo, limite_credito FROM clientes WHERE saldo > 0 AND activo = 1 ORDER BY saldo DESC LIMIT 25').all();
   if (!results.length) return responder('✅ Nadie te debe.');
   const total = results.reduce((s, c) => s + c.saldo, 0);
-  return responder(`📒 <b>Clientes con saldo</b> · total ${pesos(total)}\n${results.map((c) => `• ${escTg(c.nombre)}: <b>${pesos(c.saldo)}</b> de ${pesos(c.limite_credito)}`).join('\n')}`);
+  const filas = puede(usuario, 'abonos') ? results.slice(0, 8).map((c) => [[`💵 Abono de ${c.nombre.slice(0, 30)}`, `/pa ${c.id}`]]) : [];
+  return responder(`📒 <b>Clientes con saldo</b> · total ${pesos(total)}\n${results.map((c) => `• ${escTg(c.nombre)}: <b>${pesos(c.saldo)}</b> de ${pesos(c.limite_credito)}${c.saldo > c.limite_credito && c.limite_credito > 0 ? ' ⚠️' : ''}`).join('\n')}`,
+    { reply_markup: botonera(filas) });
 }
 
 const LIMITE_PRECIO = 10_000_000;
@@ -611,7 +713,8 @@ async function movimientoStock(env, usuario, responder, args, tipo) {
   ]);
   const final = res[3].results[0]?.stock ?? p.stock + delta;
   const bajo = p.stock_min > 0 && final <= p.stock_min ? `\n⚠️ Está en o debajo del mínimo (${r2(p.stock_min)}).` : '';
-  return responder(`${tipo === 'entrada' ? '📥' : '🗑'} <b>${escTg(p.nombre)}</b>: ${delta > 0 ? '+' : ''}${r2(delta)} ${escTg(p.unidad)}\nExistencia: ${r2(p.stock)} → <b>${r2(final)}</b>${bajo}`);
+  return responder(`${tipo === 'entrada' ? '📥' : '🗑'} <b>${escTg(p.nombre)}</b>: ${delta > 0 ? '+' : ''}${r2(delta)} ${escTg(p.unidad)}\nExistencia: ${r2(p.stock)} → <b>${r2(final)}</b>${bajo}`,
+    { reply_markup: botonera([[['📦 Ver ficha', `/p ${p.id}`]]]) });
 }
 
 async function inventario(env, usuario, responder) {
@@ -764,6 +867,299 @@ async function faker(env, tg, chatId, usuario, responder, args) {
   }
 }
 
+// ---------- Herramientas 3.1 ----------
+const NAV = [['📅 Ayer', '/ayer'], ['📊 Hoy', '/hoy'], ['🗓 Semana', '/semana'], ['📆 Mes', '/mes']];
+function navResumen(actual) {
+  return botonera([
+    NAV.map(([t, d]) => [d === actual ? `· ${t} ·` : t, `~${d}`]),
+    [[actual === '/horas' ? '· ⏱ Por hora ·' : '⏱ Por hora', '~/horas'], ['🔄 Actualizar', `~${actual}`]],
+  ]);
+}
+const corto = (n) => (Math.abs(n) >= 1000 ? `$${r2(n / 1000).toLocaleString('es-MX', { maximumFractionDigits: 1 })}k` : `$${Math.round(n)}`);
+const tsUtc = (s) => Date.parse(`${s.replace(' ', 'T')}Z`);
+const aSqlUtc = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 19);
+
+async function horas(env, cfg, usuario, responder) {
+  if (!puede(usuario, 'reportes')) return sinPermiso(responder);
+  const off = `${offsetHoras(cfg)} hours`;
+  const rh = rangoUtc(fechaLocal(cfg), fechaLocal(cfg), cfg);
+  const ra = rangoUtc(fechaLocal(cfg, -1), fechaLocal(cfg, -1), cfg);
+  const porHora = (r) => env.DB.prepare(`SELECT CAST(strftime('%H', datetime(fecha, ?)) AS INTEGER) AS h, SUM(total) AS t, COUNT(*) AS n
+    FROM ventas WHERE estado != 'cancelada' AND fecha >= ? AND fecha < ? GROUP BY h`).bind(off, r.ini, r.fin);
+  const corte = aSqlUtc(tsUtc(ra.ini) + (Date.now() - tsUtc(rh.ini)));
+  const [h, a, ac] = await env.DB.batch([
+    porHora(rh), porHora(ra),
+    env.DB.prepare("SELECT COALESCE(SUM(total),0) AS t, COUNT(*) AS n FROM ventas WHERE estado != 'cancelada' AND fecha >= ? AND fecha < ?").bind(ra.ini, corte),
+  ]);
+  const mh = Object.fromEntries(h.results.map((x) => [x.h, x]));
+  const ma = Object.fromEntries(a.results.map((x) => [x.h, x]));
+  const horasCon = [...new Set([...Object.keys(mh), ...Object.keys(ma)].map(Number))].sort((x, y) => x - y);
+  const totalHoy = h.results.reduce((s, x) => s + x.t, 0);
+  const ticketsHoy = h.results.reduce((s, x) => s + x.n, 0);
+  const pie = `\n🕒 ${ahoraLocal(cfg)}`;
+  if (!horasCon.length) return responder(`⏱ <b>Ventas por hora</b>\nNi hoy ni ayer hay ventas todavía.${pie}`, { reply_markup: navResumen('/horas') });
+  const max = Math.max(...horasCon.map((x) => Math.max(mh[x]?.t || 0, ma[x]?.t || 0)), 1);
+  const barra = (v) => { const n = Math.round(v / max * 10); return '█'.repeat(n) + '░'.repeat(10 - n); };
+  const lineas = horasCon.map((x) => `<code>${String(x).padStart(2, '0')}h ${barra(mh[x]?.t || 0)} ${corto(mh[x]?.t || 0).padStart(6)}</code> <i>ayer ${corto(ma[x]?.t || 0)}</i>`);
+  const pico = horasCon.reduce((b, x) => ((mh[x]?.t || 0) > (mh[b]?.t || 0) ? x : b), horasCon[0]);
+  const ayerHastaAhora = ac.results[0].t;
+  const dif = ayerHastaAhora > 0 ? r2((totalHoy - ayerHastaAhora) / ayerHastaAhora * 100) : null;
+  return responder(`⏱ <b>Ventas por hora</b> · hoy contra ayer\n\n${lineas.join('\n')}\n\n`
+    + `Hoy llevas <b>${pesos(totalHoy)}</b> (${ticketsHoy} tickets)\nAyer a esta hora: ${pesos(ayerHastaAhora)}${dif === null ? '' : ` → ${dif >= 0 ? '📈 +' : '📉 '}${dif}%`}`
+    + `${mh[pico] ? `\nHora más fuerte hoy: <b>${String(pico).padStart(2, '0')}:00</b> (${pesos(mh[pico].t)})` : ''}`
+    + `${Number(cfg.meta_diaria) > 0 ? `\n${barraMeta(totalHoy, Number(cfg.meta_diaria))}` : ''}${pie}`, { reply_markup: navResumen('/horas') });
+}
+
+async function fichaProducto(env, cfg, usuario, responder, idTxt) {
+  const id = Number(String(idTxt || '').replace(/\D/gu, ''));
+  const p = id ? await env.DB.prepare(`SELECT p.*, c.nombre AS categoria FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id
+    WHERE p.id = ? AND p.activo = 1`).bind(id).first() : null;
+  if (!p) return responder('Ese producto ya no existe.');
+  const v = await env.DB.prepare(`SELECT COALESCE(SUM(i.cantidad),0) AS cant, COALESCE(SUM(i.total),0) AS ventas, MAX(v.fecha) AS ultima
+    FROM venta_items i JOIN ventas v ON v.id = i.venta_id WHERE i.producto_id = ? AND v.estado != 'cancelada' AND v.fecha >= datetime('now', '-30 days')`).bind(id).first();
+  const verCosto = puede(usuario, 'productos') || puede(usuario, 'reportes');
+  const diario = v.cant / 30;
+  const dias = p.inventariable && diario > 0 ? Math.floor(Math.max(p.stock, 0) / diario) : null;
+  const l = [`${escTg(p.emoji || '📦')} <b>${escTg(p.nombre)}</b>${p.categoria ? ` · ${escTg(p.categoria)}` : ''}`,
+    `${p.codigo ? `<code>${escTg(p.codigo)}</code>` : ''}${p.sku ? ` · SKU ${escTg(p.sku)}` : ''}`.trim(), '',
+    `💲 Precio: <b>${pesos(p.precio)}</b>/${escTg(p.unidad)}${p.precio_mayoreo ? ` · mayoreo ${pesos(p.precio_mayoreo)} desde ${r2(p.cantidad_mayoreo)}` : ''}`];
+  if (verCosto && p.costo > 0) l.push(`Costo ${pesos(p.costo)} · margen <b>${p.precio ? r2((p.precio - p.costo) / p.precio * 100) : 0}%</b>`);
+  if (p.inventariable) {
+    l.push(`${p.stock <= 0 ? '❌' : p.stock <= p.stock_min ? '⚠️' : '✅'} Existencia: <b>${r2(p.stock)}</b> ${escTg(p.unidad)}${p.stock_min > 0 ? ` (mín. ${r2(p.stock_min)})` : ''}`);
+  } else l.push('Sin control de inventario');
+  l.push(`\n📈 Últimos 30 días: ${r2(v.cant)} ${escTg(p.unidad)}${verCosto ? ` · ${pesos(v.ventas)}` : ''}`);
+  if (dias !== null) l.push(`${dias <= 3 ? '🔴' : dias <= 7 ? '🟡' : '🟢'} Alcanza para ~<b>${dias} día${dias === 1 ? '' : 's'}</b> al ritmo actual`);
+  if (v.ultima) l.push(`Última venta: ${horaLocal(cfg, v.ultima)}`);
+  const filas = [];
+  const fila1 = [];
+  if (puede(usuario, 'cambiar_precio') && puede(usuario, 'productos')) fila1.push(['🏷 Cambiar precio', `/pf precio ${p.id}`]);
+  if (puede(usuario, 'inventario') && p.inventariable) fila1.push(['📥 Entrada', `/pf entrada ${p.id}`], ['🗑 Merma', `/pf merma ${p.id}`]);
+  filas.push(fila1, [['🔄 Actualizar', `~/p ${p.id}`]]);
+  return responder(l.filter((x) => x !== undefined).join('\n'), { reply_markup: botonera(filas) });
+}
+
+async function preguntarProducto(env, usuario, responder, accion, idTxt) {
+  const p = await env.DB.prepare('SELECT id, nombre, precio, stock, unidad FROM productos WHERE id = ? AND activo = 1').bind(Number(idTxt) || 0).first();
+  if (!p) return responder('Ese producto ya no existe.');
+  const nombre = `${escTg(p.nombre)} (#${p.id})`;
+  if (accion === 'precio') {
+    if (!puede(usuario, 'cambiar_precio') || !puede(usuario, 'productos')) return sinPermiso(responder);
+    return preguntar(responder, `🏷 <b>Precio nuevo</b> para ${nombre}\nHoy cuesta ${pesos(p.precio)}. Contesta a este mensaje con el precio nuevo.`, 'Ej. 21.50');
+  }
+  if (!puede(usuario, 'inventario')) return sinPermiso(responder);
+  if (accion === 'entrada') return preguntar(responder, `📥 <b>Entrada de mercancía</b> · ${nombre}\nHay ${r2(p.stock)} ${escTg(p.unidad)}. ¿Cuántas entran? Contesta a este mensaje.`, 'Cantidad que llegó');
+  if (accion === 'merma') return preguntar(responder, `🗑 <b>Merma</b> · ${nombre}\nHay ${r2(p.stock)} ${escTg(p.unidad)}. ¿Cuántas se echaron a perder? Contesta a este mensaje.`, 'Cantidad perdida');
+  return responder('No entendí qué quieres hacer con ese producto.');
+}
+
+async function cortes(env, cfg, usuario, responder) {
+  if (!puede(usuario, 'turnos_todos')) return sinPermiso(responder);
+  const [lista, mes] = await env.DB.batch([
+    env.DB.prepare(`SELECT t.id, t.caja, t.abierto, t.cerrado, t.esperado, t.contado, t.diferencia, u.nombre AS usuario
+      FROM turnos t JOIN usuarios u ON u.id = t.usuario_id WHERE t.cerrado IS NOT NULL ORDER BY t.cerrado DESC LIMIT 8`),
+    env.DB.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN diferencia < -0.009 THEN -diferencia END),0) AS faltante,
+      COALESCE(SUM(CASE WHEN diferencia > 0.009 THEN diferencia END),0) AS sobrante FROM turnos WHERE cerrado >= datetime('now', 'start of month')`),
+  ]);
+  if (!lista.results.length) return responder('Todavía no hay cortes de caja.');
+  const m = mes.results[0];
+  const fila = (t) => {
+    const d = Number(t.diferencia) || 0;
+    const estado = Math.abs(d) < 0.01 ? '✅ cuadró' : `${d > 0 ? '🔵 sobró' : '🔴 faltó'} <b>${pesos(Math.abs(d))}</b>`;
+    return `<b>${escTg(t.caja)}</b> · ${escTg(t.usuario)} · ${horaLocal(cfg, t.cerrado)}\nContado ${pesos(t.contado)} de ${pesos(t.esperado)} · ${estado}`;
+  };
+  return responder(`🔒 <b>Últimos cortes</b>\n\n${lista.results.map(fila).join('\n\n')}\n\n<b>Este mes</b> (${m.n} cortes): `
+    + `faltantes ${pesos(m.faltante)} · sobrantes ${pesos(m.sobrante)}`, { reply_markup: botonera([[['🔄 Actualizar', '~/cortes'], ['💰 Cajas abiertas', '/cajas']]]) });
+}
+
+async function resumenGastos(env, cfg, usuario, responder) {
+  if (!puede(usuario, 'gastos')) return sinPermiso(responder);
+  const hoy = fechaLocal(cfg);
+  const r = rangoUtc(`${hoy.slice(0, 8)}01`, hoy, cfg);
+  const [cats, ult] = await env.DB.batch([
+    env.DB.prepare('SELECT categoria, SUM(monto) AS t, COUNT(*) AS n FROM gastos WHERE cancelado = 0 AND fecha >= ? AND fecha < ? GROUP BY categoria ORDER BY t DESC').bind(r.ini, r.fin),
+    env.DB.prepare('SELECT fecha, categoria, concepto, monto, metodo FROM gastos WHERE cancelado = 0 ORDER BY id DESC LIMIT 5'),
+  ]);
+  const total = cats.results.reduce((s, x) => s + x.t, 0);
+  let neta = '';
+  if (puede(usuario, 'reportes')) {
+    const k = (await datosDashboard(env, `${hoy.slice(0, 8)}01`, hoy)).kpis;
+    neta = `\nVentas ${pesos(k.ventas)} · utilidad bruta ${pesos(k.utilidad)}\n<b>Utilidad neta del mes: ${pesos(k.utilidad_neta)}</b>`;
+  }
+  if (!cats.results.length) return responder(`🧾 <b>Gastos del mes</b>\nNo hay gastos registrados este mes.${neta}\n\nRegistra uno: <code>/gasto 250 gasolina</code>`);
+  return responder(`🧾 <b>Gastos del mes</b> · ${pesos(total)}\n${cats.results.map((c) => `• ${escTg(c.categoria)}: <b>${pesos(c.t)}</b>${c.n > 1 ? ` (${c.n})` : ''} · ${r2(c.t / total * 100)}%`).join('\n')}${neta}`
+    + `\n\n<b>Últimos</b>\n${ult.results.map((g) => `${horaLocal(cfg, g.fecha)} · ${pesos(g.monto)} · ${escTg(g.concepto)} (${escTg(g.metodo)})`).join('\n')}`
+    + '\n\nRegistra otro: <code>/gasto 250 gasolina</code>', { reply_markup: botonera([[['🔄 Actualizar', '~/gastos']]]) });
+}
+
+async function meta(env, cfg, usuario, responder, args) {
+  if (args[0] !== undefined) {
+    if (!puede(usuario, 'config')) return sinPermiso(responder);
+    let valor;
+    try { valor = validarConfig('meta_diaria', String(args[0]).replace(/[$,]/gu, '')); } catch (e) { return responder(`❌ ${escTg(e.message)}`); }
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO config (clave, valor) VALUES ('meta_diaria', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor").bind(String(valor)),
+      auditarTg(env, usuario, 'config', `meta_diaria = ${valor} (Telegram)`),
+    ]);
+    cfg = { ...cfg, meta_diaria: String(valor) };
+    if (!(Number(valor) > 0)) return responder('🎯 Meta diaria <b>quitada</b>. Ponla otra vez con <code>/meta 15000</code>.');
+  }
+  const m = Number(cfg.meta_diaria) || 0;
+  if (!(m > 0)) return responder('🎯 Aún no tienes meta diaria.\nPonla con <code>/meta 15000</code> y te digo cómo vas en /hoy, /horas y el cierre del día.');
+  if (!puede(usuario, 'reportes')) return responder(`🎯 La meta de hoy es <b>${pesos(m)}</b>.`);
+  const k = (await datosDashboard(env, fechaLocal(cfg), fechaLocal(cfg))).kpis;
+  const falta = m - k.ventas;
+  return responder(`🎯 <b>Meta del día</b>${args[0] !== undefined ? ' actualizada' : ''}\n${barraMeta(k.ventas, m)}\nLlevas ${pesos(k.ventas)} de ${pesos(m)}`
+    + `${falta > 0 ? `\nFaltan <b>${pesos(falta)}</b>${k.promedio > 0 ? ` (~${Math.ceil(falta / k.promedio)} tickets de ${pesos(k.promedio)})` : ''}` : '\n¡Ya la lograste! 🎉'}`,
+  { reply_markup: botonera([[['🔄 Actualizar', '~/meta'], ['⏱ Por hora', '/horas']]]) });
+}
+
+async function avisos(env, usuario, responder) {
+  const lista = await calcularAvisos(env, usuario);
+  if (!lista.length) return responder('✅ <b>Todo en orden</b>: no hay pendientes en la tienda.', { reply_markup: botonera([[['🔄 Revisar otra vez', '~/avisos']]]) });
+  const accion = { agotados: ['🛒 Qué surtir', '/surtir'], bajo: ['📦 Stock bajo', '/stock'], credito: ['📒 Deudores', '/deudores'] };
+  const marca = { alto: '🔴', medio: '🟡', info: '🔵' };
+  const botones = [];
+  for (const a of lista) {
+    const b = accion[a.id] || (a.id.startsWith('caja-') ? ['💰 Ver cajas', '/cajas'] : null);
+    if (b && !botones.some((x) => x[1] === b[1])) botones.push(b);
+  }
+  return responder(`🔔 <b>Avisos</b> (${lista.length})\n\n${lista.map((a) => `${marca[a.nivel] || '•'} ${a.icono} <b>${escTg(a.titulo)}</b>\n${escTg(a.detalle)}`).join('\n\n')}`, {
+    reply_markup: botonera([...[0, 2].map((i) => botones.slice(i, i + 2)), [['🔄 Actualizar', '~/avisos']]]),
+  });
+}
+
+async function surtir(env, tg, chatId, cfg, usuario, responder, args) {
+  if (!puede(usuario, 'inventario') && !puede(usuario, 'productos')) return sinPermiso(responder);
+  const { results } = await env.DB.prepare(`SELECT p.id, p.nombre, p.codigo, p.unidad, p.stock, p.stock_min, p.stock_max, p.costo, pr.nombre AS proveedor,
+      COALESCE(s.cant, 0) AS vendido
+    FROM productos p LEFT JOIN proveedores pr ON pr.id = p.proveedor_id
+    LEFT JOIN (SELECT i.producto_id, SUM(i.cantidad) AS cant FROM venta_items i JOIN ventas v ON v.id = i.venta_id
+      WHERE v.estado != 'cancelada' AND v.fecha >= datetime('now', '-30 days') GROUP BY i.producto_id) s ON s.producto_id = p.id
+    WHERE p.activo = 1 AND p.inventariable = 1 AND (p.stock <= p.stock_min OR (s.cant > 0 AND p.stock < s.cant / 30.0 * 7))
+    ORDER BY p.stock <= 0 DESC, (p.stock - p.stock_min) LIMIT 300`).all();
+  if (!results.length) return responder('✅ No hace falta surtir nada: todo está arriba del mínimo y alcanza para más de una semana.');
+  const lista = results.map((p) => {
+    const diario = p.vendido / 30;
+    const objetivo = Math.max(p.stock_max || 0, p.stock_min * 2, diario * 14, 1);
+    let pedir = Math.max(objetivo - Math.max(p.stock, 0), 0);
+    pedir = esGranel(p.unidad) ? r2(pedir) : Math.ceil(pedir);
+    return { ...p, pedir, dias: diario > 0 ? Math.floor(Math.max(p.stock, 0) / diario) : null, costo_total: r2(pedir * p.costo) };
+  }).filter((p) => p.pedir > 0);
+  const total = lista.reduce((s, p) => s + p.costo_total, 0);
+  if (args.some((a) => /^(csv|excel|archivo)$/iu.test(a))) {
+    const csv = aCsv(lista, [['nombre', 'Producto'], ['codigo', 'Código'], ['proveedor', 'Proveedor'], ['unidad', 'Unidad'], ['stock', 'Existencia'],
+      ['stock_min', 'Mínimo'], ['vendido', 'Vendido 30 días'], ['pedir', 'Pedir'], ['costo', 'Costo unitario'], ['costo_total', 'Costo total']]);
+    const form = new FormData();
+    form.append('chat_id', chatId);
+    form.append('caption', `🛒 Lista de surtido · ${lista.length} productos · ${pesos(total)} aprox.`);
+    form.append('document', new Blob([csv], { type: 'text/csv' }), `surtido_${fechaLocal(cfg)}.csv`);
+    await llamarTelegram(env, tg.token, 'sendDocument', form, { multipart: true });
+    return;
+  }
+  const verCosto = puede(usuario, 'productos') || puede(usuario, 'reportes');
+  const icono = (p) => (p.stock <= 0 ? '❌' : p.dias !== null && p.dias <= 3 ? '🔴' : '🟡');
+  return responder(`🛒 <b>Qué surtir</b> · ${lista.length} producto${lista.length === 1 ? '' : 's'}${verCosto ? ` · ~${pesos(total)}` : ''}\n`
+    + '<i>Para 2 semanas según lo que vendiste los últimos 30 días.</i>\n\n'
+    + `${lista.slice(0, 25).map((p) => `${icono(p)} ${escTg(p.nombre)}: pide <b>${r2(p.pedir)}</b> ${escTg(p.unidad)} · hay ${r2(p.stock)}${p.dias !== null && p.stock > 0 ? ` (~${p.dias} d)` : ''}`).join('\n')}`
+    + `${lista.length > 25 ? `\n… y ${lista.length - 25} más en el archivo` : ''}`, {
+    reply_markup: botonera([[['📄 Lista en Excel', '/surtir csv'], ['🔄 Actualizar', '~/surtir']]]),
+  });
+}
+
+async function resolverCliente(env, ref) {
+  ref = String(ref || '').trim().slice(0, 60);
+  const id = /^#c?\d+$/iu.test(ref) ? Number(ref.replace(/\D/gu, '')) : null;
+  if (id) return { c: await env.DB.prepare('SELECT * FROM clientes WHERE id = ? AND activo = 1').bind(id).first() };
+  const tel = ref.replace(/\D/gu, '');
+  const { results } = await env.DB.prepare(`SELECT * FROM clientes WHERE activo = 1 AND (nombre LIKE ? ${tel.length >= 4 ? 'OR telefono LIKE ?' : ''})
+    ORDER BY saldo > 0 DESC, length(nombre) LIMIT 6`).bind(`%${ref.replace(/[%_]/gu, '')}%`, ...(tel.length >= 4 ? [`%${tel}%`] : [])).all();
+  if (results.length === 1) return { c: results[0] };
+  const conSaldo = results.filter((x) => x.saldo > 0);
+  if (conSaldo.length === 1) return { c: conSaldo[0] };
+  return { varios: results };
+}
+
+async function abono(env, usuario, responder, args) {
+  if (!puede(usuario, 'abonos')) return sinPermiso(responder);
+  let metodo = 'efectivo';
+  const resto = args.filter((a) => {
+    const n = normTxt(a);
+    if (['tarjeta', 'transferencia', 'efectivo'].includes(n)) { metodo = n; return false; }
+    return true;
+  });
+  const r = refYNumero(resto);
+  if (!r || !r.ref) return responder('Escribe el cliente y el monto, por ejemplo:\n<code>/abono juan 200</code>\n<code>/abono 5512345678 150 transferencia</code>\n\nO toca 💵 en /deudores.');
+  const monto = r2(r.numero);
+  if (!(monto > 0)) return responder('El monto debe ser mayor a 0.');
+  const { c, varios } = await resolverCliente(env, r.ref);
+  if (!c) {
+    if (!varios?.length) return responder(`No encontré clientes con «${escTg(r.ref)}».`);
+    return responder(`Encontré varios con «${escTg(r.ref)}». ¿A quién le abono ${pesos(monto)}?`, {
+      reply_markup: botonera(varios.map((x) => [[`${x.nombre.slice(0, 36)} · debe ${pesos(x.saldo)}`, `/abono #C${x.id} ${monto} ${metodo}`]])),
+    });
+  }
+  if (!(c.saldo > 0)) return responder(`✅ ${escTg(c.nombre)} no debe nada.`);
+  if (monto > c.saldo + 0.009) return responder(`${escTg(c.nombre)} solo debe <b>${pesos(c.saldo)}</b>. ¿Abono todo?`, {
+    reply_markup: botonera([[[`✅ Abonar ${pesos(c.saldo)}`, `/abono #C${c.id} ${r2(c.saldo)} ${metodo}`], ['✖️ No', '/cancelar_accion']]]),
+  });
+  return responder(`💵 <b>Abono de ${escTg(c.nombre)}</b>\nDebe ${pesos(c.saldo)} · abona <b>${pesos(monto)}</b> en ${escTg(metodo)}\nQueda debiendo ${pesos(c.saldo - monto)}\n\n¿Lo registro?`, {
+    reply_markup: botonera([[['✅ Sí, registrar', `/ab_ok ${c.id} ${monto} ${metodo} ${r2(c.saldo)}`], ['✖️ No', '/cancelar_accion']]]),
+  });
+}
+
+async function preguntarAbono(env, usuario, responder, idTxt) {
+  if (!puede(usuario, 'abonos')) return sinPermiso(responder);
+  const c = await env.DB.prepare('SELECT id, nombre, saldo FROM clientes WHERE id = ? AND activo = 1').bind(Number(String(idTxt).replace(/\D/gu, '')) || 0).first();
+  if (!c) return responder('Ese cliente ya no existe.');
+  return preguntar(responder, `💵 <b>Abono</b> de ${escTg(c.nombre)} (#C${c.id})\nDebe ${pesos(c.saldo)}. ¿Cuánto abona? Contesta a este mensaje (puedes agregar <i>tarjeta</i> o <i>transferencia</i>).`, 'Monto del abono');
+}
+
+async function confirmarAbono(env, usuario, responder, args) {
+  if (!puede(usuario, 'abonos')) return sinPermiso(responder);
+  const [id, monto] = args.map(Number);
+  const metodo = ['efectivo', 'tarjeta', 'transferencia'].includes(args[2]) ? args[2] : 'efectivo';
+  const anterior = Number(args[3]);
+  if (!(id > 0 && monto > 0)) return responder('Ese botón ya no es válido. Vuelve a pedir el abono.');
+  const c = await env.DB.prepare('SELECT nombre, saldo FROM clientes WHERE id = ?').bind(id).first();
+  if (!c) return responder('Ese cliente ya no existe.');
+  if (Number.isFinite(anterior) && r2(c.saldo) !== r2(anterior)) {
+    return responder(`⚠️ El saldo de ${escTg(c.nombre)} cambió mientras tanto (ahora debe ${pesos(c.saldo)}). No registré nada; vuelve a pedirlo.`);
+  }
+  let r;
+  try { r = await aplicarAbono(env, usuario, id, { monto, metodo }, null); } catch (e) { return responder(`❌ ${escTg(e.message)}`); }
+  return responder(`✅ Abono registrado: <b>${pesos(monto)}</b> de ${escTg(r.nombre)} (${escTg(metodo)}${r.caja_abono && metodo === 'efectivo' ? ` · entró a ${escTg(r.caja_abono)}` : ''})\n`
+    + `${r.saldo > 0 ? `Ahora debe <b>${pesos(r.saldo)}</b>` : '🎉 Ya no debe nada'}`);
+}
+
+async function cancelar(env, usuario, responder, args) {
+  if (!puede(usuario, 'cancelar')) return sinPermiso(responder);
+  const id = Number(String(args[0] || '').replace(/\D/gu, ''));
+  const motivo = args.slice(1).join(' ').trim().slice(0, 200);
+  if (!id) return responder('Escribe el folio y el motivo, por ejemplo:\n<code>/cancelar 125 el cliente se arrepintió</code>');
+  const { detalleVenta } = await import('./ventas.js');
+  let v;
+  try { v = await detalleVenta(env, id); } catch { return responder('No encontré ese ticket.'); }
+  if (v.estado !== 'pagada') return responder(`El ticket ${v.folio} está <b>${escTg(v.estado)}</b>: solo se cancelan ventas pagadas sin devoluciones.`);
+  if (!motivo) return preguntar(responder, `❌ <b>Cancelar venta</b> (#${v.id})\nTicket ${v.folio} por ${pesos(v.total)}. ¿Por qué se cancela? Contesta a este mensaje con el motivo.`, 'Motivo de la cancelación');
+  return responder(`❌ <b>¿Cancelo el ticket ${v.folio}?</b>\n${pesos(v.total)} · ${escTg(v.cajero)}${v.cliente ? ` · ${escTg(v.cliente)}` : ''}\n`
+    + `${v.items.slice(0, 6).map((i) => `• ${escTg(i.nombre)} × ${i.cantidad}`).join('\n')}${v.items.length > 6 ? `\n… y ${v.items.length - 6} más` : ''}\n`
+    + `Motivo: ${escTg(motivo)}\n\nRegresa los productos al inventario.`, {
+    reply_markup: botonera([[['✅ Sí, cancelar', `/cv_ok ${v.id}`], ['✖️ No', '/cancelar_accion']]]),
+  });
+}
+
+async function confirmarCancelacion(env, usuario, responder, idTxt, textoConfirmacion) {
+  if (!puede(usuario, 'cancelar')) return sinPermiso(responder);
+  const id = Number(idTxt) || 0;
+  const motivo = /\nMotivo: (.+)/u.exec(String(textoConfirmacion || ''))?.[1]?.trim();
+  if (!id || !motivo) return responder('Ese botón ya no es válido. Vuelve a pedirlo con <code>/cancelar FOLIO motivo</code>.');
+  const { cancelarVenta } = await import('./ventas.js');
+  let v;
+  try { v = await cancelarVenta(env, usuario, id, { motivo: `${motivo} (Telegram)` }, null); } catch (e) { return responder(`❌ ${escTg(e.message)}`); }
+  await notificar(env, `❌ <b>Venta cancelada ${escTg(v.folio)}</b>\n${escTg(`$${v.total}`)} · por ${escTg(usuario.nombre)} desde Telegram\nMotivo: ${escTg(motivo)}`, { tipo: 'cancelacion' });
+  return responder(`✅ Ticket <b>${v.folio}</b> cancelado (${pesos(v.total)}). Los productos regresaron al inventario.`);
+}
+
 // ---------- Resumen diario (cron) ----------
 export async function cronTelegram(env) {
   const tg = await configTelegram(env);
@@ -780,11 +1176,16 @@ export async function cronTelegram(env) {
   const d = await datosDashboard(env, hoy, hoy);
   const k = d.kpis;
   const abiertas = await env.DB.prepare('SELECT caja FROM turnos WHERE cerrado IS NULL').all();
+  const metaDia = Number(cfg.meta_diaria) || 0;
   await notificar(env, `🌙 <b>Cierre del día · ${escTg(cfg.tienda_nombre)}</b>\n${escTg(hoy)}\n\n`
     + `Ventas: <b>${pesos(k.ventas)}</b> · ${k.tickets} tickets\nUtilidad: <b>${pesos(k.utilidad)}</b> (${k.margen}%)\n`
+    + `${k.gastos ? `Gastos: ${pesos(k.gastos)} · Utilidad neta: <b>${pesos(k.utilidad_neta)}</b>\n` : ''}`
+    + `${metaDia > 0 ? `${barraMeta(k.ventas, metaDia)}\n` : ''}`
     + `${k.variacion === null ? '' : `${k.variacion >= 0 ? '📈 +' : '📉 '}${k.variacion}% vs ayer\n`}`
     + `${d.top_productos[0] ? `Estrella: ${escTg(d.top_productos[0].nombre)}\n` : ''}`
     + `${d.bajo_stock.length ? `📦 ${d.bajo_stock.length} productos con stock bajo (/stock)\n` : ''}`
-    + `${abiertas.results.length ? `⚠️ Siguen abiertas: ${abiertas.results.map((t) => escTg(t.caja)).join(', ')}` : '✅ Todas las cajas cerradas'}`, { tipo: 'resumen' });
+    + `${abiertas.results.length ? `⚠️ Siguen abiertas: ${abiertas.results.map((t) => escTg(t.caja)).join(', ')}` : '✅ Todas las cajas cerradas'}`, {
+    tipo: 'resumen', teclado: [[['📊 Ver detalle', '/hoy'], ['⏱ Por hora', '/horas']], [['🛒 Qué surtir', '/surtir'], ['🔔 Avisos', '/avisos']]],
+  });
 }
 

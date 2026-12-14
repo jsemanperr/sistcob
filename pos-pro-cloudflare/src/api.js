@@ -347,9 +347,9 @@ export async function manejarApi(request, env, url, ctx) {
       enFondo(ctx, (async () => {
         const cfg = await leerConfig(env);
         const m = alertaVenta(cfg, r.venta);
-        if (m) await notificar(env, m, { tipo: 'venta' });
+        if (m) await notificar(env, m, { tipo: 'venta', teclado: [[['🧾 Ver ticket', '/ticket ' + r.venta.id]]] });
         const st = await alertaStock(env, r.venta);
-        if (st) await notificar(env, st, { permiso: 'inventario', tipo: 'stock' });
+        if (st) await notificar(env, st, { permiso: 'inventario', tipo: 'stock', teclado: [[['🛒 Qué surtir', '/surtir'], ['📦 Stock bajo', '/stock']]] });
       })());
     }
     return json(r, r.duplicada ? 200 : 201);
@@ -420,7 +420,7 @@ export async function manejarApi(request, env, url, ctx) {
   }
   if (ruta === '/turno/cerrar' && metodo === 'POST') {
     const r = await cerrarTurno(env, yo, await leerJson(request), request);
-    enFondo(ctx, notificar(env, alertaCorte(r), { tipo: 'caja' }));
+    enFondo(ctx, notificar(env, alertaCorte(r), { tipo: 'caja', teclado: [[['🔒 Últimos cortes', '/cortes'], ['💰 Cajas', '/cajas']]] }));
     return json(r);
   }
 
@@ -1088,8 +1088,12 @@ async function registrarCompra(env, yo, request) {
 }
 
 async function abonar(env, yo, id, request) {
+  return json(await aplicarAbono(env, yo, id, await leerJson(request), request));
+}
+
+/** Registra un abono a la cuenta de crédito de un cliente (lo usan el POS y el bot de Telegram). */
+export async function aplicarAbono(env, yo, id, b, request) {
   exigir(yo, 'abonos');
-  const b = await leerJson(request);
   const cfg = await leerConfig(env);
   const c = await env.DB.prepare('SELECT * FROM clientes WHERE id = ?').bind(id).first();
   if (!c) throw new HttpError(404, 'Cliente no encontrado');
@@ -1097,14 +1101,17 @@ async function abonar(env, yo, id, request) {
   if (monto > c.saldo + 0.009) throw new HttpError(400, `El cliente solo debe $${r2(c.saldo).toFixed(2)}`);
   const metodo = ['efectivo', 'tarjeta', 'transferencia'].includes(b.metodo) ? b.metodo : 'efectivo';
   const caja = String(b.caja || String(cfg.cajas).split(',')[0]).trim();
-  const turno = await turnoAbierto(env, caja);
+  // Sin caja indicada (p. ej. desde Telegram) el efectivo entra a cualquier caja abierta.
+  const turno = await turnoAbierto(env, caja)
+    || (b.caja ? null : await env.DB.prepare('SELECT * FROM turnos WHERE cerrado IS NULL ORDER BY id LIMIT 1').first());
   if (metodo === 'efectivo' && !turno) throw new HttpError(409, `Abre la ${caja} para recibir efectivo`, { requiere_turno: true });
   await env.DB.batch([
     env.DB.prepare('INSERT INTO abonos (cliente_id, monto, metodo, turno_id, usuario_id) VALUES (?, ?, ?, ?, ?)').bind(id, monto, metodo, turno?.id ?? null, yo.id),
     env.DB.prepare('UPDATE clientes SET saldo = MAX(saldo - ?, 0) WHERE id = ?').bind(monto, id),
-    sqlAuditar(env, yo, 'abono', `${c.nombre}: $${monto} (${metodo})`, request),
+    sqlAuditar(env, yo, 'abono', `${c.nombre}: $${monto} (${metodo})${request ? '' : ' desde Telegram'}`, request),
   ]);
-  return json(await env.DB.prepare('SELECT * FROM clientes WHERE id = ?').bind(id).first());
+  const cliente = await env.DB.prepare('SELECT * FROM clientes WHERE id = ?').bind(id).first();
+  return { ...cliente, caja_abono: turno?.caja || null };
 }
 
 async function listarVentas(env, yo, url) {
