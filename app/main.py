@@ -3,6 +3,7 @@ import csv
 import base64
 import html
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -957,8 +958,19 @@ def token(usuario: Usuario) -> str:
     return jwt.encode({"sub": str(usuario.id), "rol": usuario.rol, "exp": expira}, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 
+JWT_CLAVE_DE_EJEMPLO = "cambia-esta-clave"
+
+
+def clave_jwt_insegura() -> bool:
+    """La clave de ejemplo es pública (está en el código): en Railway no sirve para firmar sesiones."""
+    return bool(os.getenv("RAILWAY_PROJECT_ID")) and settings.jwt_secret_key == JWT_CLAVE_DE_EJEMPLO
+
+
 def usuario_actual(token_value: str = Depends(oauth2_scheme), session: Session = Depends(db)) -> Usuario:
     credenciales = HTTPException(status_code=401, detail="Sesión inválida o expirada", headers={"WWW-Authenticate": "Bearer"})
+    if clave_jwt_insegura():
+        # Con la clave pública cualquiera podría fabricar un token de administrador.
+        raise credenciales
     try:
         payload = jwt.decode(token_value, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
         usuario_id = int(payload.get("sub", "0"))
@@ -1031,13 +1043,56 @@ CABECERAS_SEGURIDAD = {
 }
 
 
+_CSP_COMUN = (
+    "default-src 'self'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "img-src 'self' data: blob: https:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "worker-src 'self'; "
+    "manifest-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'self'"
+)
+# Tienda, comprobantes y demás páginas públicas: solo scripts propios, nada en línea.
+CSP_ESTRICTA = f"{_CSP_COMUN}; script-src 'self'"
+# El panel todavía usa manejadores en línea (onclick) y dos librerías de CDN fijadas con SRI.
+CSP_PANEL = f"{_CSP_COMUN}; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net"
+# Swagger/ReDoc cargan sus propios scripts desde jsDelivr.
+_RUTAS_SIN_CSP = ("/docs", "/redoc", "/openapi.json")
+_RUTAS_PANEL = ("/", "/dashboard")
+# Páginas con datos de clientes o ventas: que no se guarden en caché ni las indexen buscadores.
+_RUTAS_PRIVADAS = ("/comprobante/", "/verificar/")
+HSTS = "max-age=31536000; includeSubDomains"
+
+
+def politica_csp(path: str) -> Optional[str]:
+    if path.startswith(_RUTAS_SIN_CSP):
+        return None
+    return CSP_PANEL if path in _RUTAS_PANEL else CSP_ESTRICTA
+
+
 @app.middleware("http")
 async def cabeceras_seguridad(request, call_next):
     respuesta = await call_next(request)
+    path = request.url.path
     for nombre, valor in CABECERAS_SEGURIDAD.items():
         respuesta.headers.setdefault(nombre, valor)
-    if request.url.path.startswith("/api/"):
+    if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
+        respuesta.headers.setdefault("Strict-Transport-Security", HSTS)
+    if respuesta.headers.get("content-type", "").startswith("text/html"):
+        csp = politica_csp(path)
+        if csp:
+            respuesta.headers.setdefault("Content-Security-Policy", csp)
+    if path.startswith("/api/"):
         respuesta.headers.setdefault("Cache-Control", "no-store")
+    if path.startswith(_RUTAS_PRIVADAS):
+        respuesta.headers["Cache-Control"] = "no-store"
+        respuesta.headers["X-Robots-Tag"] = "noindex, nofollow"
+        respuesta.headers["Referrer-Policy"] = "no-referrer"
     return respuesta
 
 
@@ -1211,6 +1266,11 @@ async def iniciar():
     migrar_token_comprobante()
     asegurar_claves_push()
     en_railway = bool(os.getenv("RAILWAY_PROJECT_ID"))
+    if en_railway and settings.jwt_secret_key != JWT_CLAVE_DE_EJEMPLO and len(settings.jwt_secret_key) < 32:
+        logger.warning(
+            "JWT_SECRET_KEY es corta (%s caracteres); usa al menos 32 caracteres aleatorios.",
+            len(settings.jwt_secret_key),
+        )
     if en_railway:
         from scripts.configurar_demo import preparar_demo
 
@@ -1218,7 +1278,7 @@ async def iniciar():
     if en_railway and (
         not os.getenv("ADMIN_EMAIL")
         or not os.getenv("ADMIN_PASSWORD")
-        or settings.jwt_secret_key == "cambia-esta-clave"
+        or settings.jwt_secret_key == JWT_CLAVE_DE_EJEMPLO
     ):
         logger.error(
             "Faltan ADMIN_EMAIL, ADMIN_PASSWORD o JWT_SECRET_KEY seguros en Railway; "
@@ -1626,9 +1686,10 @@ Fecha: {fecha_mexico(pedido.fecha)} · Estado: {escape(pedido.estado)}</p>
 Total: ${pedido.total:.2f} MXN</p>
 <p>Pago: {escape(pedido.metodo_pago)} · {escape(pedido.entrega_tipo)}</p>
 <div class="acciones">
-<button onclick="window.print()">Imprimir / Guardar PDF</button>
+<button type="button" id="imprimir">Imprimir / Guardar PDF</button>
 <a class="whatsapp" href="{enlace_whatsapp}" target="_blank" rel="noopener noreferrer">Compartir por WhatsApp</a>
 </div>
+<script src="/static/comprobante.js" defer></script>
 </body></html>""")
 
 
@@ -1988,17 +2049,49 @@ _INTENTOS_LOGIN: dict[str, list[float]] = {}
 _INTENTOS_LOCK = threading.Lock()
 
 
+# Rangos publicados por Cloudflare (https://www.cloudflare.com/ips/). Solo si la conexión viene
+# de uno de ellos tiene sentido creerle a CF-Connecting-IP.
+_REDES_CLOUDFLARE = tuple(ipaddress.ip_network(red) for red in (
+    "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+    "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+    "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+    "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+    "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32",
+    "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+))
+
+
+def _ip_valida(valor: Optional[str]) -> Optional[str]:
+    try:
+        return str(ipaddress.ip_address((valor or "").strip()))
+    except ValueError:
+        return None
+
+
+def _es_cloudflare(ip: str) -> bool:
+    direccion = ipaddress.ip_address(ip)
+    return any(direccion in red for red in _REDES_CLOUDFLARE if red.version == direccion.version)
+
+
 def _ip_cliente(request: Optional[Request]) -> str:
+    """IP real del cliente para los límites de intentos.
+
+    X-Forwarded-For lo puede escribir cualquiera, así que no se usa. En Railway la orilla
+    pone X-Real-IP con la IP que se conectó; fuera de Railway se usa la conexión directa.
+    CF-Connecting-IP solo se acepta si quien se conectó es de verdad Cloudflare.
+    """
     if request is None:
         return "local"
-    for cabecera in ("cf-connecting-ip", "x-real-ip"):
-        valor = request.headers.get(cabecera)
-        if valor:
-            return valor.strip()
-    reenviada = request.headers.get("x-forwarded-for")
-    if reenviada:
-        return reenviada.split(",")[0].strip()
-    return request.client.host if request.client else "desconocida"
+    directa = None
+    if os.getenv("RAILWAY_PROJECT_ID"):
+        directa = _ip_valida(request.headers.get("x-real-ip"))
+    if directa is None and request.client:
+        directa = _ip_valida(request.client.host)
+    if directa and _es_cloudflare(directa):
+        detras_de_cloudflare = _ip_valida(request.headers.get("cf-connecting-ip"))
+        if detras_de_cloudflare:
+            return detras_de_cloudflare
+    return directa or "desconocida"
 
 
 def _claves_login(request: Request, correo: str) -> tuple[str, str]:
@@ -2050,7 +2143,7 @@ def login(form: OAuth2PasswordRequestForm = Depends(), session: Session = Depend
     if os.getenv("RAILWAY_PROJECT_ID") and (
         not os.getenv("ADMIN_EMAIL")
         or not os.getenv("ADMIN_PASSWORD")
-        or settings.jwt_secret_key == "cambia-esta-clave"
+        or settings.jwt_secret_key == JWT_CLAVE_DE_EJEMPLO
     ):
         raise HTTPException(
             503,
