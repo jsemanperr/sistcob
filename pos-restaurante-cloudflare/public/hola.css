@@ -1,67 +1,13 @@
-:root {
-  --luz: #ffc98a;
-  color-scheme: dark;
-}
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {
   margin: 0;
   display: grid;
   grid-template-rows: 1fr auto;
-  overflow: hidden;
-  background-color: #0b0a0c;
-  color: #6f6669;
-  font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace;
-  -webkit-tap-highlight-color: transparent;
+  background: #000;
+  color: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
-/* Pared con textura y el brillo del letrero encima */
-body::before {
-  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(ellipse 55% 38% at 50% var(--centro, 40%), rgba(255, 196, 130, 0.13), transparent 70%),
-    linear-gradient(180deg, transparent var(--piso, 62%), rgba(0, 0, 0, 0.55) calc(var(--piso, 62%) + 1px), #050405),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='r'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23r)'/%3E%3C/svg%3E");
-  transition: opacity 0.3s;
-}
-body.apagado::before {
-  background:
-    linear-gradient(180deg, transparent var(--piso, 62%), rgba(0, 0, 0, 0.55) calc(var(--piso, 62%) + 1px), #050405),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='r'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23r)'/%3E%3C/svg%3E");
-}
-
-#lluvia { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
-
 main { display: grid; place-items: center; padding: 24px; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-
-.escena { position: relative; width: min(600px, 88vw); transform: translateY(-5vh); }
-.letrero { display: block; width: 100%; height: auto; overflow: visible; cursor: pointer; }
-.vidrio, .tubo { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-
-.vidrio { stroke: #2b2125; stroke-width: 11; }
-.vidrio rect { stroke-width: 8; }
-.soportes { fill: #3b3437; }
-
-.tubo { transition: opacity 0.05s; }
-.letra {
-  stroke: #fff7ec; stroke-width: 7;
-  filter: drop-shadow(0 0 1.5px var(--luz)) drop-shadow(0 0 5px var(--luz)) drop-shadow(0 0 14px rgba(255, 190, 120, 0.8)) drop-shadow(0 0 34px rgba(255, 180, 110, 0.4));
-}
-.marco {
-  stroke: #fff7ec; stroke-width: 4.5;
-  filter: drop-shadow(0 0 1.5px var(--luz)) drop-shadow(0 0 5px var(--luz)) drop-shadow(0 0 16px rgba(255, 190, 120, 0.6));
-}
-.tubo.off, .apagado .tubo { opacity: 0.05; filter: none; }
-
-/* Reflejo en el piso mojado */
-.reflejo {
-  position: absolute; left: 0; top: 99%; display: block; width: 100%; height: auto;
-  transform: scaleY(-1);
-  opacity: 0.32;
-  filter: blur(3px);
-  -webkit-mask-image: linear-gradient(0deg, rgba(0, 0, 0, 0.9), transparent 70%);
-  mask-image: linear-gradient(0deg, rgba(0, 0, 0, 0.9), transparent 70%);
-  pointer-events: none;
-}
-
-footer { position: relative; z-index: 3; padding: 0 0 calc(22px + env(safe-area-inset-bottom)); text-align: center; letter-spacing: 0.04em; }
+h1 { margin: 0; font-size: clamp(64px, 18vw, 200px); font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+footer { padding: 0 0 calc(20px + env(safe-area-inset-bottom)); text-align: center; font-size: 13px; color: #777; }
