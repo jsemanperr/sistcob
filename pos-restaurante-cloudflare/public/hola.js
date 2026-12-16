@@ -87,9 +87,9 @@ function cuadro() {
   const r = letrero.getBoundingClientRect();
   ctx.lineCap = "round";
   for (const g of gotas) {
-    // Cerca del letrero las gotas agarran el color rosa
+    // Cerca del letrero las gotas agarran su luz
     const cerca = prendido && g.x > r.left - 40 && g.x < r.right + 40 && g.y > r.top - 60 && g.y < r.bottom + 40;
-    ctx.strokeStyle = cerca ? `rgba(255, 140, 200, ${0.25 + g.z * 0.35})` : `rgba(200, 210, 230, ${0.06 + g.z * 0.12})`;
+    ctx.strokeStyle = cerca ? `rgba(255, 225, 185, ${0.22 + g.z * 0.3})` : `rgba(200, 210, 230, ${0.06 + g.z * 0.12})`;
     ctx.lineWidth = 0.6 + g.z * 0.8;
     ctx.beginPath();
     ctx.moveTo(g.x, g.y);
@@ -107,7 +107,7 @@ function cuadro() {
     s.t += 1;
     const a = 1 - s.t / 18;
     if (a <= 0) { salpicas.splice(i, 1); continue; }
-    ctx.strokeStyle = prendido ? `rgba(255, 120, 190, ${a * 0.35})` : `rgba(200, 210, 230, ${a * 0.2})`;
+    ctx.strokeStyle = prendido ? `rgba(255, 215, 170, ${a * 0.3})` : `rgba(200, 210, 230, ${a * 0.2})`;
     ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.ellipse(s.x, s.y, s.t * 0.9 * (0.5 + s.z), s.t * 0.22 * (0.5 + s.z), 0, 0, Math.PI * 2);
