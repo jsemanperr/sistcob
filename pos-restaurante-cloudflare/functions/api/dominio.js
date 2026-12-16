@@ -1,5 +1,5 @@
 // Datos públicos de un dominio para el detector de links estafa:
-// si existe en DNS y cuándo se registró (RDAP). Nunca visita el link.
+// si existe en DNS y cuándo se registró (RDAP del registro oficial). Nunca visita el link.
 import { json } from "../_shared/http.js";
 import { normalizarDominio } from "./escaneo.js";
 
@@ -31,10 +31,29 @@ async function existe(dominio) {
   }
 }
 
-async function registrado(dominio) {
+// Servidor RDAP oficial de cada terminación, según la lista de IANA.
+async function servidorRdap(tld) {
   try {
-    const r = await fetch(`https://rdap.org/domain/${encodeURIComponent(dominio)}`, {
-      headers: { Accept: "application/rdap+json" },
+    const r = await fetch("https://data.iana.org/rdap/dns.json", {
+      cf: { cacheTtl: 86400, cacheEverything: true },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) return null;
+    const { services = [] } = await r.json();
+    const servicio = services.find(([tlds]) => tlds.includes(tld));
+    const base = servicio?.[1]?.find((u) => u.startsWith("https://")) || servicio?.[1]?.[0];
+    return base ? (base.endsWith("/") ? base : `${base}/`) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function registrado(dominio) {
+  const tld = dominio.split(".").pop();
+  const base = (await servidorRdap(tld)) || "https://rdap.org/";
+  try {
+    const r = await fetch(`${base}domain/${encodeURIComponent(dominio)}`, {
+      headers: { Accept: "application/rdap+json, application/json" },
       redirect: "follow",
       cf: { cacheTtl: 86400, cacheEverything: true },
       signal: AbortSignal.timeout(7000),
