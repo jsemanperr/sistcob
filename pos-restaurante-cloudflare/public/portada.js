@@ -417,29 +417,19 @@ async function pedidos() {
   }
 }
 
-// ---------- Redes ----------
-const ICONOS = {
-  instagram: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>',
-  tiktok: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.6 2h-3.3v13.2a2.9 2.9 0 1 1-2.1-2.8V9a6.3 6.3 0 1 0 5.4 6.2V8.6a7.8 7.8 0 0 0 4.4 1.4V6.7a4.5 4.5 0 0 1-4.4-4.7z"/></svg>',
-  github: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg>',
-};
-const REDES = {
-  instagram: { nombre: "Instagram", url: (u) => `https://instagram.com/${u}` },
-  tiktok: { nombre: "TikTok", url: (u) => `https://www.tiktok.com/@${u}` },
-  github: { nombre: "GitHub", url: (u) => `https://github.com/${u}` },
-};
-const redesActivas = [];
-function redes() {
-  const caja = $("#redes");
-  for (const [clave, red] of Object.entries(REDES)) {
-    const usuario = (caja.dataset[clave] || "").replace(/^@/, "").trim();
-    if (!/^[\w.-]{1,40}$/.test(usuario)) continue;
-    redesActivas.push(`${red.nombre}: @${usuario}  ${red.url(usuario)}`);
-    const a = el("a", { class: `red-btn ${clave}`, href: red.url(usuario), target: "_blank", rel: "noopener" });
-    const plantilla = document.createElement("template");
-    plantilla.innerHTML = ICONOS[clave];
-    a.append(plantilla.content, el("span", { text: `${red.nombre} · @${usuario}` }));
-    caja.append(a);
+// ---------- Compartir el sitio ----------
+async function compartirSitio(copiar = false) {
+  const url = "https://jsemanper.win/";
+  const texto = "¿Qué tan segura es tu página? Revísala gratis aquí 🛡️";
+  try {
+    if (!copiar && navigator.share) {
+      await navigator.share({ title: "jsemanper", text: texto, url });
+      return;
+    }
+    await navigator.clipboard.writeText(`${texto} ${url}`);
+    avisar("Link copiado 📋");
+  } catch (e) {
+    if (e?.name !== "AbortError") avisar("No se pudo compartir");
   }
 }
 
@@ -468,9 +458,9 @@ const consola = (() => {
       "  limpiar          borra la pantalla",
       "  salir            cierra la terminal",
     ].join("\n")),
-    quien: () => escribir("José · México 🇲🇽\nprogramador: puntos de venta, bots de Telegram con IA y seguridad web.\nesta página corre en Cloudflare y saca A+ 😎"),
+    quien: () => escribir("jsemanper: puntos de venta, bots de Telegram con IA y seguridad web.\nesta página corre en Cloudflare y saca A+ 😎"),
     proyectos: () => escribir("• Punto de venta de restaurante  →  /pantalla\n• HYDRA: bot de Telegram con 101 módulos e IA (Kaori)\n• POS Pro: caja registradora con cajón animado\n• J.O.S.: mi sistema personal con escudo anti-hackers"),
-    redes: () => escribir(redesActivas.length ? redesActivas.join("\n") : "pronto 👀"),
+    redes: () => escribir("pronto 👀"),
     matrix: () => escribir(fondo.alternarMatrix() ? "despierta, Neo… 🐇 (escribe matrix otra vez para salir)" : "de vuelta a la realidad.", "ok"),
     glitch: () => { glitch(); escribir("⚡", "ok"); },
     limpiar: () => salida.replaceChildren(),
@@ -478,7 +468,7 @@ const consola = (() => {
     salir: () => cerrar(),
     exit: () => cerrar(),
     fecha: () => escribir(new Date().toLocaleString("es-MX", { dateStyle: "full", timeStyle: "short" })),
-    hydra: () => escribir("Kaori: ¿Qué onda? Yo solo platico con José 😏 pero mira lo que hago en la sección de proyectos.", "ok"),
+    hydra: () => escribir("Kaori: ¿Qué onda? Yo solo platico con mi creador 😏 pero mira lo que hago en la sección de proyectos.", "ok"),
     kaori: () => COMANDOS.hydra(),
     escanear: (args) => {
       if (!args) { escribir("uso: escanear mitienda.com", "mal"); return; }
@@ -589,7 +579,8 @@ function iniciar() {
   });
   obsDemo.observe($("#tarjetaRestaurante"));
 
-  redes();
+  $("#btnCompartirSitio").addEventListener("click", () => compartirSitio());
+  $("#btnCopiarSitio").addEventListener("click", () => compartirSitio(true));
 
   const sitio = new URLSearchParams(location.search).get("sitio");
   if (sitio) setTimeout(() => revisar(sitio), 700);

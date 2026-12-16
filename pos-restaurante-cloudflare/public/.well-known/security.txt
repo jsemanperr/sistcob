@@ -1,4 +1,4 @@
-Contact: https://jsemanper.win/#contacto
+Contact: https://jsemanper.win/
 Expires: 2027-12-16T00:00:00.000Z
 Preferred-Languages: es, en
 Canonical: https://jsemanper.win/.well-known/security.txt
