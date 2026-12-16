@@ -216,7 +216,7 @@ async function analizar(dominio) {
 
   const [principal, plano, spfR, dmarcR, caaR, aR, sec] = await Promise.all([
     seguir(`https://${dominio}/`).catch(() => null),
-    pedir(`http://${dominio}/`).catch(() => null),
+    seguir(`http://${dominio}/`).catch(() => null),
     dns(dominio, "TXT"),
     dns(`_dmarc.${dominio}`, "TXT"),
     dns(dominio, "CAA"),
@@ -231,8 +231,12 @@ async function analizar(dominio) {
     estado = principal.respuesta.status;
   }
   if (plano) {
-    const destino = plano.headers.get("location") || "";
-    redirigeHttps = plano.status >= 300 && plano.status < 400 && /^https:\/\//iu.test(new URL(destino || "/", `http://${dominio}/`).href);
+    // Sigue toda la cadena: hay sitios que primero mandan a http://www. y luego a https.
+    const destino = plano.respuesta.headers.get("location") || "";
+    const ultimo = plano.respuesta.status >= 300 && plano.respuesta.status < 400 && destino
+      ? new URL(destino, plano.url).href
+      : plano.url;
+    redirigeHttps = /^https:\/\//iu.test(ultimo);
   } else if (https) {
     redirigeHttps = true; // El puerto 80 ni contesta: no hay versión insegura.
   }
@@ -240,6 +244,8 @@ async function analizar(dominio) {
   if (!principal && !plano) {
     return (aR?.Answer || []).length ? { sinRespuesta: true } : null;
   }
+  // Páginas de "no eres humano", límites o errores: no se califica lo que no es su página.
+  if (estado === 429 || estado === 403 || estado >= 500) return { bloqueado: estado };
 
   const revisiones = [
     ...revisarCabeceras(cabeceras, { https, redirigeHttps }),
@@ -258,6 +264,7 @@ async function analizar(dominio) {
 
   const puntos = Math.max(0, 100 - revisiones.reduce((s, r) => s + r.castigo, 0));
   return {
+    v: 2,
     dominio,
     url: final,
     estado,
@@ -269,7 +276,7 @@ async function analizar(dominio) {
 
 async function estadisticas(db) {
   const { results } = await db.prepare(
-    "SELECT calificacion, COUNT(*) AS n FROM escaneos GROUP BY calificacion",
+    "SELECT calificacion, COUNT(*) AS n FROM escaneos WHERE resultado LIKE '%\"v\":2%' GROUP BY calificacion",
   ).all();
   const distribucion = Object.fromEntries(CALIFICACIONES.map((c) => [c, 0]));
   let total = 0;
@@ -293,7 +300,7 @@ export async function onRequestGet({ request, env }) {
 
     const guardado = await env.DB.prepare(
       `SELECT resultado, fecha FROM escaneos
-       WHERE dominio = ? AND fecha >= datetime('now', ?)
+       WHERE dominio = ? AND fecha >= datetime('now', ?) AND resultado LIKE '%"v":2%'
        ORDER BY id DESC LIMIT 1`,
     ).bind(dominio, `-${CACHE_MIN} minutes`).first();
     if (guardado) {
@@ -313,6 +320,9 @@ export async function onRequestGet({ request, env }) {
     const resultado = await analizar(dominio);
     if (!resultado) return json({ error: `No encontré ${dominio}. ¿Lo escribiste bien?` }, 404);
     if (resultado.sinRespuesta) return json({ error: `${dominio} existe pero no contestó. ¿Está en línea?` }, 502);
+    if (resultado.bloqueado) {
+      return json({ error: `${dominio} no se dejó revisar ahorita (respondió ${resultado.bloqueado}). Intenta en un rato.` }, 502);
+    }
 
     await env.DB.batch([
       env.DB.prepare(

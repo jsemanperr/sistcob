@@ -2,6 +2,7 @@ import { ACTIVOS } from "./_shared/assets.gen.js";
 
 // Cabeceras de seguridad del sitio (las mismas que public/_headers).
 const SEGURIDAD = {
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -30,6 +31,10 @@ function cuerpoDe(ruta, activo) {
 // Sirve la caja y el panel empaquetados; la API sigue a sus propias Functions.
 export async function onRequest({ request, next }) {
   const url = new URL(request.url);
+  if (url.protocol === "http:" && !["localhost", "127.0.0.1"].includes(url.hostname)) {
+    url.protocol = "https:";
+    return Response.redirect(url.href, 301);
+  }
   if (url.pathname.startsWith("/api/") || !["GET", "HEAD"].includes(request.method)) return next();
   const ruta = ALIAS[url.pathname] || url.pathname;
   const activo = ACTIVOS[ruta];
