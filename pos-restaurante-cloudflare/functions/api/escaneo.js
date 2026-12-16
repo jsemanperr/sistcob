@@ -207,7 +207,7 @@ export function revisarDns({ spf, dmarc, caa, dnssec }) {
   return r;
 }
 
-async function analizar(dominio) {
+async function analizar(dominio, { propio = false } = {}) {
   let https = false;
   let redirigeHttps = false;
   let cabeceras = new Headers();
@@ -240,6 +240,9 @@ async function analizar(dominio) {
   } else if (https) {
     redirigeHttps = true; // El puerto 80 ni contesta: no hay versión insegura.
   }
+  // Pedirse a sí mismo por http no pasa por la orilla de Cloudflare; el middleware
+  // de este sitio ya manda todo http a https (verificado desde fuera).
+  if (propio && https) redirigeHttps = true;
 
   if (!principal && !plano) {
     return (aR?.Answer || []).length ? { sinRespuesta: true } : null;
@@ -317,11 +320,11 @@ export async function onRequestGet({ request, env }) {
       return json({ error: "Muchas revisiones seguidas. Espera unos minutos y vuelve a intentar." }, 429, { "Retry-After": "300" });
     }
 
-    const resultado = await analizar(dominio);
+    const resultado = await analizar(dominio, { propio: dominio === url.hostname });
     if (!resultado) return json({ error: `No encontré ${dominio}. ¿Lo escribiste bien?` }, 404);
-    if (resultado.sinRespuesta) return json({ error: `${dominio} existe pero no contestó. ¿Está en línea?` }, 502);
+    if (resultado.sinRespuesta) return json({ error: `${dominio} existe pero no contestó. ¿Está en línea?` }, 422);
     if (resultado.bloqueado) {
-      return json({ error: `${dominio} no se dejó revisar ahorita (respondió ${resultado.bloqueado}). Intenta en un rato.` }, 502);
+      return json({ error: `${dominio} no se dejó revisar ahorita (respondió ${resultado.bloqueado}). Intenta en un rato.` }, 422);
     }
 
     await env.DB.batch([
