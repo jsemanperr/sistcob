@@ -5,13 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#05060a">
     <meta name="color-scheme" content="dark">
-    <title>jsemanper — tiendas, bots y páginas blindadas</title>
-    <meta name="description" content="Puntos de venta, bots de Telegram con IA y páginas que se defienden solas. Revisa gratis qué tan segura es tu página.">
+    <title>jsemanper — herramientas gratis de ciberseguridad</title>
+    <meta name="description" content="Revisa si tu página es segura, si un link es estafa, qué tan fuerte es tu contraseña y lo que una página sabe de ti. Gratis y sin registro.">
     <link rel="canonical" href="https://jsemanper.win/">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://jsemanper.win/">
-    <meta property="og:title" content="¿Qué tan segura es tu página? 🛡️">
-    <meta property="og:description" content="Pégala y en segundos te doy su calificación de la A+ a la F. Gratis. Hecho por jsemanper.">
+    <meta property="og:title" content="¿Te pueden hackear? Averígualo en segundos 🛡️">
+    <meta property="og:description" content="Revisa tu página, detecta links estafa, prueba tu contraseña y mira lo que saben de ti. Gratis, sin registro.">
     <meta property="og:image" content="https://jsemanper.win/og.jpg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
@@ -30,10 +30,11 @@
         <span class="marca-logo" aria-hidden="true">JS</span>
         <span class="marca-texto">jsemanper</span>
       </button>
-      <nav class="menu" aria-label="Secciones">
-        <a href="#checador">Checador</a>
-        <a href="#proyectos">Proyectos</a>
-        <a href="#comparte">Comparte</a>
+      <nav class="menu" aria-label="Herramientas">
+        <a href="#checador">Página</a>
+        <a href="#links">Links</a>
+        <a href="#claves">Contraseñas</a>
+        <a href="#huella">Tu huella</a>
       </nav>
       <span class="en-linea"><i aria-hidden="true"></i>en línea</span>
     </header>
@@ -42,25 +43,44 @@
       <section class="hero" aria-labelledby="nombre">
         <p class="saludo aparece">hola, bienvenido a <span class="mano" aria-hidden="true">👋</span></p>
         <h1 class="nombre" id="nombre" data-text="JSEMANPER">JSEMANPER</h1>
-        <p class="rol aparece">Hago <span class="rol-texto" id="rol">puntos de venta</span><span class="cursor" aria-hidden="true">▍</span></p>
-        <p class="intro aparece">Programo cosas que sí se usan: tiendas, bots de Telegram con inteligencia artificial y sistemas que se defienden solos de los hackers.</p>
-        <div class="acciones aparece">
-          <a class="btn btn-brillo" href="#checador">🛡️ Revisa tu página gratis</a>
-          <a class="btn btn-vidrio" href="#proyectos">Ver lo que hago</a>
+        <p class="rol aparece">Aquí puedes <span class="rol-texto" id="rol">revisar tu página</span><span class="cursor" aria-hidden="true">▍</span></p>
+        <p class="intro aparece">Herramientas gratis de ciberseguridad. Sin registro, sin anuncios y sin guardar lo que escribes.</p>
+
+        <div class="herramientas aparece">
+          <a class="herramienta" href="#checador">
+            <span class="h-ico" aria-hidden="true">🛡️</span>
+            <b>¿Tu página es segura?</b>
+            <span>Calificación de la A+ a la F</span>
+          </a>
+          <a class="herramienta" href="#links">
+            <span class="h-ico" aria-hidden="true">🎣</span>
+            <b>¿Este link es estafa?</b>
+            <span>Pega el link o el mensaje</span>
+          </a>
+          <a class="herramienta" href="#claves">
+            <span class="h-ico" aria-hidden="true">🔑</span>
+            <b>Contraseñas</b>
+            <span>Crea, prueba y revisa filtraciones</span>
+          </a>
+          <a class="herramienta" href="#huella">
+            <span class="h-ico" aria-hidden="true">👁️</span>
+            <b>Lo que saben de ti</b>
+            <span>Tu IP, ciudad y celular</span>
+          </a>
         </div>
-        <ul class="cifras aparece" aria-label="En números">
-          <li><b data-contar="101">0</b><span>módulos en mi bot HYDRA</span></li>
-          <li><b data-contar="4">0</b><span>proyectos en vivo</span></li>
-          <li><b class="degradado">A+</b><span>de seguridad este sitio</span></li>
-          <li><b id="totalRevisadas" data-contar="0">0</b><span>páginas revisadas aquí</span></li>
+
+        <ul class="franja aparece" aria-label="En números">
+          <li><b id="totalRevisadas">0</b> páginas revisadas</li>
+          <li><b>0</b> datos tuyos guardados</li>
+          <li><b class="degradado">A+</b> este sitio</li>
         </ul>
-        <a class="desliza" href="#checador" aria-label="Bajar al checador"><span></span></a>
       </section>
 
+      <!-- 1. Checador de páginas -->
       <section class="seccion checador" id="checador" aria-labelledby="titChecador">
-        <p class="etiqueta">herramienta gratis</p>
+        <p class="etiqueta">herramienta 01</p>
         <h2 id="titChecador">¿Qué tan segura es <span class="degradado">tu página</span>?</h2>
-        <p class="sub">Pégala aquí y en segundos te doy su calificación de la <b>A+</b> a la <b>F</b>, con lo que le falta y cómo arreglarlo. Sin registro.</p>
+        <p class="sub">Pégala aquí y en segundos te doy su calificación de la <b>A+</b> a la <b>F</b>, con lo que le falta y cómo arreglarlo.</p>
 
         <form class="buscador" id="formChecador" autocomplete="off" novalidate>
           <span class="buscador-pre" aria-hidden="true">https://</span>
@@ -111,56 +131,111 @@
         </div>
       </section>
 
-      <section class="seccion" id="proyectos" aria-labelledby="titProyectos">
-        <p class="etiqueta">proyectos</p>
-        <h2 id="titProyectos">Lo que he <span class="degradado">construido</span></h2>
-        <div class="tarjetas">
-          <article class="tarjeta tarjeta-grande revela" id="tarjetaRestaurante">
-            <div class="tarjeta-tope">
-              <span class="chip chip-vivo"><i aria-hidden="true"></i>en vivo</span>
-              <span class="chip">Cloudflare · D1</span>
+      <!-- 2. Detector de links estafa -->
+      <section class="seccion" id="links" aria-labelledby="titLinks">
+        <p class="etiqueta">herramienta 02</p>
+        <h2 id="titLinks">¿Este link es <span class="degradado">estafa</span>? 🎣</h2>
+        <p class="sub">¿Te llegó un SMS de "tu paquete está retenido" o "tu cuenta fue bloqueada"? Pega el link o el mensaje completo. <b>Nunca abrimos el link</b>: solo lo analizamos.</p>
+
+        <form class="caja-texto" id="formLink" autocomplete="off" novalidate>
+          <label class="sr" for="textoLink">Link o mensaje sospechoso</label>
+          <textarea id="textoLink" rows="3" maxlength="2000" spellcheck="false" autocapitalize="off" placeholder="Ej: BBVA: Tu cuenta fue suspendida, verifica aquí https://bbva-mx-seguridad.xyz/login"></textarea>
+          <div class="caja-pie">
+            <span class="pista">Se revisa: a quién imita, dominio, edad, acortadores y trucos de letras.</span>
+            <button class="btn btn-brillo" type="submit" id="btnLink">Revisar link</button>
+          </div>
+        </form>
+        <p class="ejemplos">Ejemplos:
+          <button type="button" data-link="https://bbva-mx-seguridad.xyz/login">bbva-mx-seguridad.xyz</button>
+          <button type="button" data-link="https://www.mercadolibre.com.mx/">mercadolibre.com.mx</button>
+          <button type="button" data-link="http://dhl-paquete-retenido.top/pago?id=8812">dhl-paquete-retenido.top</button>
+        </p>
+        <div id="resLinks" class="res-links" aria-live="polite"></div>
+      </section>
+
+      <!-- 3. Contraseñas -->
+      <section class="seccion" id="claves" aria-labelledby="titClaves">
+        <p class="etiqueta">herramienta 03</p>
+        <h2 id="titClaves">Contraseñas <span class="degradado">imposibles</span> 🔑</h2>
+        <p class="sub">Todo pasa en tu celular. Tu contraseña <b>nunca</b> se manda a ningún lado.</p>
+
+        <div class="dos">
+          <div class="panel">
+            <div class="panel-tope">
+              <h3>Generador</h3>
+              <div class="segmento" role="tablist" aria-label="Tipo">
+                <button type="button" role="tab" aria-selected="true" data-modo="clave">Contraseña</button>
+                <button type="button" role="tab" aria-selected="false" data-modo="frase">Frase</button>
+              </div>
             </div>
-            <h3>Punto de venta para restaurante</h3>
-            <p>Caja, cocina, pantalla de "tu pedido está listo", reportes y clientes. Ahorita mismo le están entrando pedidos de prueba.</p>
-            <div class="comida" aria-hidden="true"><div class="comida-tira" id="comida"></div></div>
-            <p class="pedidos" id="pedidos">Cargando pedidos…</p>
+            <output class="pass-salida" id="passSalida" aria-live="polite">…</output>
+            <div class="fuerza"><i id="genBarra"></i></div>
+            <p class="pass-info" id="genInfo"></p>
             <div class="acciones">
-              <a class="btn btn-brillo" href="/pantalla">🍔 Ver pedidos en vivo</a>
-              <a class="btn btn-vidrio" href="/restaurante">Abrir la caja</a>
+              <button class="btn btn-brillo" type="button" id="btnCopiarPass">📋 Copiar</button>
+              <button class="btn btn-vidrio" type="button" id="btnOtraPass">🎲 Otra</button>
             </div>
-          </article>
-
-          <article class="tarjeta revela">
-            <div class="tarjeta-tope"><span class="chip">Telegram · IA</span></div>
-            <h3>HYDRA · bot con 101 módulos</h3>
-            <p>Mi bot de Telegram con Kaori, una IA que usa las herramientas del bot sola: investiga dominios, lleva mis gastos y revisa seguridad.</p>
-            <div class="mini-terminal" aria-hidden="true">
-              <p><b>tú:</b> revisa la seguridad de mitienda.mx</p>
-              <p class="t2">🧰 Kaori usó: /dns ✅ /ssl ✅ /headers ✅</p>
-              <p class="t3"><b>Kaori:</b> Saca B. Te falta DMARC y HSTS…</p>
+            <div class="ajustes" id="ajustesClave">
+              <label class="deslizador">Largo <b id="largoTxt">20</b>
+                <input type="range" id="largo" min="8" max="64" value="20">
+              </label>
+              <div class="chips">
+                <label><input type="checkbox" id="optMay" checked><span>ABC</span></label>
+                <label><input type="checkbox" id="optMin" checked><span>abc</span></label>
+                <label><input type="checkbox" id="optNum" checked><span>123</span></label>
+                <label><input type="checkbox" id="optSim" checked><span>#$%</span></label>
+              </div>
             </div>
-          </article>
+            <div class="ajustes" id="ajustesFrase" hidden>
+              <label class="deslizador">Palabras <b id="palabrasTxt">7</b>
+                <input type="range" id="palabras" min="4" max="10" value="7">
+              </label>
+              <p class="pista">Fáciles de recordar, difíciles de adivinar. Ej: Nube-Taco-Volcan-Lento-Rio-47</p>
+            </div>
+          </div>
 
-          <article class="tarjeta revela">
-            <div class="tarjeta-tope"><span class="chip">Cloudflare Workers</span></div>
-            <h3>POS Pro · caja registradora</h3>
-            <p>Punto de venta con cajón de dinero animado, conteo por billetes y monedas, y avisos de cada venta a Telegram.</p>
-            <div class="billetes" aria-hidden="true"><i class="b500"></i><i class="b200"></i><i class="b100"></i><i class="b50"></i></div>
-          </article>
+          <div class="panel">
+            <div class="panel-tope"><h3>¿Qué tan fuerte es la tuya?</h3></div>
+            <div class="campo-pass">
+              <label class="sr" for="miPass">Tu contraseña</label>
+              <input id="miPass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Escribe una contraseña" maxlength="128">
+              <button type="button" id="verPass" aria-label="Mostrar u ocultar">👁️</button>
+            </div>
+            <div class="fuerza"><i id="miBarra"></i></div>
+            <p class="tiempo" id="miTiempo">Escribe para ver cuánto tardarían en adivinarla.</p>
+            <ul class="mini-lista" id="miLista"></ul>
+            <button class="btn btn-vidrio btn-ancho" type="button" id="btnFiltrada" disabled>🕵️ ¿Ya se filtró en algún hackeo?</button>
+            <p class="filtrada" id="filtrada" aria-live="polite"></p>
+            <p class="pista">La revisión de filtraciones usa Have I Been Pwned con k-anonimato: solo viajan los primeros 5 caracteres de una huella SHA-1, nunca tu contraseña.</p>
+          </div>
+        </div>
+      </section>
 
-          <article class="tarjeta revela">
-            <div class="tarjeta-tope"><span class="chip">privado</span></div>
-            <h3>J.O.S. · mi sistema personal</h3>
-            <p>Mi propio "sistema operativo": finanzas, pendientes y un escudo que detecta y banea solo a quien intenta atacar mis páginas.</p>
-            <div class="radar" aria-hidden="true"><i></i><b class="p1"></b><b class="p2"></b><b class="p3"></b></div>
-          </article>
+      <!-- 4. Tu huella -->
+      <section class="seccion" id="huella" aria-labelledby="titHuella">
+        <p class="etiqueta">herramienta 04</p>
+        <h2 id="titHuella">Lo que una página <span class="degradado">sabe de ti</span> 👁️</h2>
+        <p class="sub">Cualquier página que abres puede ver todo esto sin que le des permiso. Aquí solo te lo enseñamos: <b>no se guarda nada</b>.</p>
+        <button class="btn btn-brillo btn-grande" type="button" id="btnHuella">👀 Ver lo que saben de mí</button>
+        <div class="huella" id="huellaRes" hidden aria-live="polite">
+          <div class="alerta" id="huellaAlerta" hidden></div>
+          <div class="h-grid" id="huellaGrid"></div>
+          <div class="consejos">
+            <h3>Cómo dejar menos rastro</h3>
+            <ul>
+              <li>🛡️ Usa una VPN confiable para esconder tu IP y tu ciudad.</li>
+              <li>🧭 Abre los links en Safari o Chrome, no dentro de Instagram o TikTok.</li>
+              <li>🍪 Rechaza cookies que no necesitas y borra los datos de navegación seguido.</li>
+              <li>🔄 Mantén tu celular y tu navegador actualizados.</li>
+            </ul>
+          </div>
         </div>
       </section>
 
       <section class="seccion contacto revela" id="comparte" aria-labelledby="titComparte">
         <p class="etiqueta">comparte</p>
         <h2 id="titComparte">¿Te sirvió? <span class="degradado">Pásalo</span></h2>
-        <p class="sub">Mándaselo a quien tenga página o negocio en línea: en segundos sabe si está protegida o si le urge arreglarla.</p>
+        <p class="sub">Mándaselo a quien siempre cae en links raros o tiene la misma contraseña para todo. Puede salvarle la cuenta.</p>
         <div class="redes">
           <button class="btn btn-brillo" type="button" id="btnCompartirSitio">📲 Compartir jsemanper.win</button>
           <button class="btn btn-vidrio" type="button" id="btnCopiarSitio">🔗 Copiar link</button>

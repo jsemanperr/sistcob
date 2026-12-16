@@ -42,7 +42,11 @@ El Worker de POS Pro puede crear órdenes de prueba en este restaurante (columna
 
 ## Portada de jsemanper.win
 
-- `/` es la portada personal (`public/index.html`, `portada.css`, `portada.js`): fondo animado, checador "¿Qué tan segura es tu página?", proyectos con la demo del restaurante en vivo y una terminal secreta (toca el logo 5 veces o presiona `` ` ``).
+- `/` es una caja de herramientas gratis de ciberseguridad (`public/index.html`, `portada.css`, `portada.js`), con fondo animado y una terminal secreta (toca el logo 5 veces o presiona `` ` ``). La caja del restaurante sigue en `/restaurante`.
+  1. **¿Qué tan segura es tu página?**: calificación de la A+ a la F (ver abajo).
+  2. **¿Este link es estafa?**: se pega un link o un SMS completo y se analiza sin abrirlo: imitación de marcas mexicanas (bancos, paqueterías, SAT, tiendas) aun con letras cambiadas, IP en vez de dominio, punycode, `@`, acortadores, terminaciones baratas, palabras gancho y, con `GET /api/dominio?d=host`, si el dominio existe y qué edad tiene (DNS público + RDAP).
+  3. **Contraseñas**: generador con `crypto.getRandomValues` (contraseña o frase), medidor de fuerza local y "¿ya se filtró?" con Have I Been Pwned por k-anonimato: el navegador saca el SHA-1 y solo manda los 5 primeros caracteres a `GET /api/filtrada?p=XXXXX`, que reenvía a `api.pwnedpasswords.com` con relleno.
+  4. **Lo que una página sabe de ti**: `GET /api/yo` devuelve lo que Cloudflare ya sabe de la conexión (IP, ciudad aproximada, compañía, TLS) y el navegador agrega dispositivo, pantalla, idioma, zona horaria y batería. Avisa si se abrió dentro de Instagram/TikTok o si la zona horaria no cuadra con la IP (VPN). No se guarda nada.
 - La caja del restaurante vive ahora en `/restaurante` (también `/caja` y `/pollos`); `/cocina`, `/pantalla` y `/admin` no cambian.
 - El checador es `GET /api/escaneo?sitio=dominio` (y `?stats=1` para el contador). Solo hace lo que haría un navegador: pide la página principal y `/.well-known/security.txt`, lee las cabeceras y consulta DNS públicos (SPF, DMARC, DNSSEC, CAA). No busca archivos expuestos ni prueba vulnerabilidades. Guarda el resultado 10 minutos por dominio, limita a 8 revisiones nuevas por IP cada 10 minutos (la IP se guarda como huella y se borra al día) y 600 por hora en total. La tabla `escaneos` se crea sola.
 - Por ahora la portada no lleva datos personales ni redes; la sección final invita a compartir el sitio.
