@@ -267,7 +267,7 @@ async function analizar(dominio, { propio = false } = {}) {
 
   const puntos = Math.max(0, 100 - revisiones.reduce((s, r) => s + r.castigo, 0));
   return {
-    v: 2,
+    v: 3,
     dominio,
     url: final,
     estado,
@@ -279,7 +279,7 @@ async function analizar(dominio, { propio = false } = {}) {
 
 async function estadisticas(db) {
   const { results } = await db.prepare(
-    "SELECT calificacion, COUNT(*) AS n FROM escaneos WHERE resultado LIKE '%\"v\":2%' GROUP BY calificacion",
+    "SELECT calificacion, COUNT(*) AS n FROM escaneos WHERE resultado LIKE '%\"v\":3%' GROUP BY calificacion",
   ).all();
   const distribucion = Object.fromEntries(CALIFICACIONES.map((c) => [c, 0]));
   let total = 0;
@@ -303,7 +303,7 @@ export async function onRequestGet({ request, env }) {
 
     const guardado = await env.DB.prepare(
       `SELECT resultado, fecha FROM escaneos
-       WHERE dominio = ? AND fecha >= datetime('now', ?) AND resultado LIKE '%"v":2%'
+       WHERE dominio = ? AND fecha >= datetime('now', ?) AND resultado LIKE '%"v":3%'
        ORDER BY id DESC LIMIT 1`,
     ).bind(dominio, `-${CACHE_MIN} minutes`).first();
     if (guardado) {
