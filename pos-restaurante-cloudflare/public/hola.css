@@ -7,7 +7,11 @@ body {
   background: #000;
   color: #fff;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overflow: hidden;
 }
-main { display: grid; place-items: center; padding: 24px; }
-h1 { margin: 0; font-size: clamp(64px, 18vw, 200px); font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
-footer { padding: 0 0 calc(20px + env(safe-area-inset-bottom)); text-align: center; font-size: 13px; color: #777; }
+#lienzo { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .6s ease; }
+#lienzo.listo { opacity: 1; }
+#lienzo.cambio { opacity: 0; transition-duration: .35s; }
+main { position: relative; display: flex; align-items: flex-end; padding: 24px 24px 8px; pointer-events: none; }
+h1 { margin: 0; font-size: clamp(40px, 9vw, 96px); font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+footer { position: relative; padding: 0 24px calc(20px + env(safe-area-inset-bottom)); font-size: 13px; color: #777; }

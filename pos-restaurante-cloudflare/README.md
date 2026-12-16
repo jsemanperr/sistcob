@@ -42,7 +42,7 @@ El Worker de POS Pro puede crear órdenes de prueba en este restaurante (columna
 
 ## Portada de jsemanper.win
 
-- `/` es solo la palabra "hola" en blanco sobre negro (`public/index.html`, `hola.css`), sin JavaScript.
+- `/` es la palabra "hola" sobre seis escenas 3D generativas en blanco y negro que cambian cada 12 s (`public/index.html`, `hola.css`, `escenas.js`, `hola.js`). No muestran datos ni textos; un clic pasa a la siguiente. Con "reducir movimiento" se queda un cuadro fijo.
 - `/herramientas` es la caja de herramientas gratis de ciberseguridad (`public/herramientas.html`, `portada.css`, `portada.js`), sin enlace desde la portada. La caja del restaurante sigue en `/restaurante`.
   1. **¿Qué tan segura es tu página?**: calificación de la A+ a la F (ver abajo).
   2. **¿Este link es estafa?**: se pega un link o un SMS completo y se analiza sin abrirlo: imitación de marcas mexicanas (bancos, paqueterías, SAT, tiendas) aun con letras cambiadas, IP en vez de dominio, punycode, `@`, acortadores, terminaciones baratas, palabras gancho y, con `GET /api/dominio?d=host`, si el dominio existe y qué edad tiene (DNS público + RDAP).
