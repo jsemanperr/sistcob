@@ -40,6 +40,14 @@ El Worker de POS Pro puede crear órdenes de prueba en este restaurante (columna
 - `/api/reportes` agrega `por_hora`, `por_origen`, `total_ayer` y `hora_actual`.
 - El sitio se sirve desde la propia Function (`functions/_middleware.js`): `scripts/empaquetar.mjs` mete `public/` en `functions/_shared/assets.gen.js`. Ejecuta `npm run build` antes de `wrangler pages dev` o de publicar (los scripts `dev` y `deploy` ya lo hacen).
 
+## Portada de jsemanper.win
+
+- `/` es la portada personal (`public/index.html`, `portada.css`, `portada.js`): fondo animado, checador "¿Qué tan segura es tu página?", proyectos con la demo del restaurante en vivo y una terminal secreta (toca el logo 5 veces o presiona `` ` ``).
+- La caja del restaurante vive ahora en `/restaurante` (también `/caja` y `/pollos`); `/cocina`, `/pantalla` y `/admin` no cambian.
+- El checador es `GET /api/escaneo?sitio=dominio` (y `?stats=1` para el contador). Solo hace lo que haría un navegador: pide la página principal y `/.well-known/security.txt`, lee las cabeceras y consulta DNS públicos (SPF, DMARC, DNSSEC, CAA). No busca archivos expuestos ni prueba vulnerabilidades. Guarda el resultado 10 minutos por dominio, limita a 8 revisiones nuevas por IP cada 10 minutos (la IP se guarda como huella y se borra al día) y 600 por hora en total. La tabla `escaneos` se crea sola.
+- Tus redes salen en Contacto: edita `data-instagram`, `data-tiktok` y `data-github` en `public/index.html`.
+- Pruebas del checador: `npm test`.
+
 ## Estructura
 
 ```text
@@ -64,7 +72,8 @@ pos-restaurante-cloudflare/
 │   └── 0002_dashboard.sql
 ├── public/
 │   ├── app.js
-│   ├── index.html
+│   ├── index.html          (portada)
+│   ├── restaurante.html    (caja)
 │   ├── admin.js
 │   ├── admin.html
 │   └── styles.css

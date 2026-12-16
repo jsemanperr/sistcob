@@ -2,269 +2,187 @@
 <html lang="es">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0e1014">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#05060a">
     <meta name="color-scheme" content="dark">
-    <meta name="description" content="Punto de venta de Hamburguesas y Alitas">
-    <title>Caja · Hamburguesas y Alitas</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f97316'/%3E%3Ctext x='32' y='44' font-family='Arial' font-weight='900' font-size='34' text-anchor='middle' fill='%231a0d02'%3EH%3C/text%3E%3C/svg%3E">
-    <link rel="stylesheet" href="/styles.css">
+    <title>jsemanper · José — tiendas, bots y páginas blindadas</title>
+    <meta name="description" content="Soy José: hago puntos de venta, bots de Telegram con IA y páginas que se defienden solas. Revisa gratis qué tan segura es tu página.">
+    <link rel="canonical" href="https://jsemanper.win/">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://jsemanper.win/">
+    <meta property="og:title" content="¿Qué tan segura es tu página? 🛡️">
+    <meta property="og:description" content="Pégala y en segundos te doy su calificación de la A+ a la F. Gratis. Hecho por jsemanper.">
+    <meta property="og:image" content="https://jsemanper.win/og.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:locale" content="es_MX">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2322d3ee'/%3E%3Cstop offset='.55' stop-color='%23a855f7'/%3E%3Cstop offset='1' stop-color='%23f472b6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%2305060a'/%3E%3Crect x='3' y='3' width='58' height='58' rx='13' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ctext x='32' y='43' font-family='Arial' font-weight='900' font-size='28' text-anchor='middle' fill='url(%23g)'%3EJS%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/portada.css">
+    <script type="module" src="/portada.js"></script>
   </head>
   <body>
-    <a href="#main" class="sr-only">Saltar al contenido</a>
-    <header class="topbar">
-      <div class="container topbar-inner">
-        <a class="brand" href="/" aria-label="Inicio de la caja">
-          <span class="brand-mark" aria-hidden="true">H</span>
-          <span class="brand-text">
-            <span class="brand-kicker">Caja</span>
-            <span class="brand-name" id="storeName">Hamburguesas y Alitas</span>
-          </span>
-        </a>
-        <nav class="topbar-actions" aria-label="Navegación principal">
-          <a href="/cocina" class="btn btn-ghost btn-sm" aria-label="Cocina">👨‍🍳<span class="hide-sm">&nbsp;Cocina</span></a>
-          <a href="/pantalla" class="btn btn-ghost btn-sm hide-sm" target="_blank" rel="noopener">📺&nbsp;Pantalla</a>
-          <a href="/admin.html" class="btn btn-ghost btn-sm" aria-label="Panel de administración">⚙️<span class="hide-sm">&nbsp;Panel</span></a>
-          <span id="sessionStatus" class="user-pill" hidden></span>
-          <button id="logoutButton" type="button" class="btn btn-sm" hidden>Salir</button>
-        </nav>
-      </div>
+    <canvas id="red" class="red" aria-hidden="true"></canvas>
+    <div class="grano" aria-hidden="true"></div>
+
+    <header class="barra">
+      <button class="marca" id="marca" type="button" aria-label="jsemanper (toca 5 veces 👀)">
+        <span class="marca-logo" aria-hidden="true">JS</span>
+        <span class="marca-texto">jsemanper</span>
+      </button>
+      <nav class="menu" aria-label="Secciones">
+        <a href="#checador">Checador</a>
+        <a href="#proyectos">Proyectos</a>
+        <a href="#contacto">Contacto</a>
+      </nav>
+      <span class="en-linea"><i aria-hidden="true"></i>en línea</span>
     </header>
 
-    <main id="main" class="container page">
-      <div id="bootPanel" class="boot" role="status">
-        <span class="spinner" aria-hidden="true"></span>
-        <span class="sr-only">Cargando…</span>
-      </div>
-
-      <section id="loginPanel" class="login-wrap login-hero" hidden>
-        <div class="login-arte" aria-hidden="true">
-          <img src="/img/hamburger.webp" alt="" class="la la-1">
-          <img src="/img/french-fries.webp" alt="" class="la la-2">
-          <img src="/img/poultry-leg.webp" alt="" class="la la-3">
-          <img src="/img/cup-with-straw.webp" alt="" class="la la-4">
-          <img src="/img/soft-ice-cream.webp" alt="" class="la la-5">
-          <img src="/img/hot-pepper.webp" alt="" class="la la-6">
-          <div class="login-lema">
-            <p class="login-kicker">Punto de venta</p>
-            <p class="login-titulo">Hamburguesas <span>&amp;</span> Alitas</p>
-            <p class="login-sub">Caja, cocina y pantalla de pedidos en un solo lugar.</p>
-          </div>
+    <main id="main">
+      <section class="hero" aria-labelledby="nombre">
+        <p class="saludo aparece">hola, soy José <span class="mano" aria-hidden="true">👋</span></p>
+        <h1 class="nombre" id="nombre" data-text="JSEMANPER">JSEMANPER</h1>
+        <p class="rol aparece">Hago <span class="rol-texto" id="rol">puntos de venta</span><span class="cursor" aria-hidden="true">▍</span></p>
+        <p class="intro aparece">Programo cosas que sí se usan: tiendas, bots de Telegram con inteligencia artificial y sistemas que se defienden solos de los hackers.</p>
+        <div class="acciones aparece">
+          <a class="btn btn-brillo" href="#checador">🛡️ Revisa tu página gratis</a>
+          <a class="btn btn-vidrio" href="#proyectos">Ver lo que hago</a>
         </div>
-        <div class="card login-card">
-          <h2>Acceso de cajero</h2>
-          <p class="section-sub">Inicia sesión para cobrar y consultar órdenes.</p>
-          <form id="loginForm" class="form-grid" novalidate>
-            <p id="loginError" class="form-error" role="alert" hidden></p>
-            <label class="field">
-              <span class="field-label">Usuario</span>
-              <input id="username" name="username" class="input" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="128">
-            </label>
-            <label class="field">
-              <span class="field-label">Contraseña</span>
-              <input id="password" name="password" class="input" type="password" autocomplete="current-password" required maxlength="256">
-            </label>
-            <button id="loginButton" type="submit" class="btn btn-primary btn-lg btn-block">Iniciar sesión</button>
-          </form>
+        <ul class="cifras aparece" aria-label="En números">
+          <li><b data-contar="101">0</b><span>módulos en mi bot HYDRA</span></li>
+          <li><b data-contar="4">0</b><span>proyectos en vivo</span></li>
+          <li><b class="degradado">A+</b><span>de seguridad este sitio</span></li>
+          <li><b id="totalRevisadas" data-contar="0">0</b><span>páginas revisadas aquí</span></li>
+        </ul>
+        <a class="desliza" href="#checador" aria-label="Bajar al checador"><span></span></a>
+      </section>
+
+      <section class="seccion checador" id="checador" aria-labelledby="titChecador">
+        <p class="etiqueta">herramienta gratis</p>
+        <h2 id="titChecador">¿Qué tan segura es <span class="degradado">tu página</span>?</h2>
+        <p class="sub">Pégala aquí y en segundos te doy su calificación de la <b>A+</b> a la <b>F</b>, con lo que le falta y cómo arreglarlo. Sin registro.</p>
+
+        <form class="buscador" id="formChecador" autocomplete="off" novalidate>
+          <span class="buscador-pre" aria-hidden="true">https://</span>
+          <label class="sr" for="sitio">Dominio de tu página</label>
+          <input id="sitio" name="sitio" type="text" inputmode="url" enterkeyhint="go" autocapitalize="off" spellcheck="false" placeholder="tupagina.com" maxlength="253" required>
+          <button class="btn btn-brillo" type="submit" id="btnRevisar">Revisar</button>
+        </form>
+        <p class="ejemplos">Prueba con:
+          <button type="button" data-ejemplo="jsemanper.win">jsemanper.win</button>
+          <button type="button" data-ejemplo="google.com">google.com</button>
+          <button type="button" data-ejemplo="github.com">github.com</button>
+        </p>
+
+        <div class="terminal" id="terminal" hidden>
+          <div class="terminal-barra" aria-hidden="true"><i></i><i></i><i></i><span>checador — jsemanper</span></div>
+          <ol class="terminal-lineas" id="lineas" aria-live="polite"></ol>
+        </div>
+
+        <div class="resultado" id="resultado" hidden aria-live="polite">
+          <div class="medidor">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <defs>
+                <linearGradient id="gradMedidor" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="var(--c1)"/>
+                  <stop offset="1" stop-color="var(--c2)"/>
+                </linearGradient>
+              </defs>
+              <circle class="medidor-fondo" cx="60" cy="60" r="52"/>
+              <circle class="medidor-arco" id="arco" cx="60" cy="60" r="52"/>
+            </svg>
+            <div class="medidor-centro">
+              <b class="letra" id="letra">–</b>
+              <span><span id="puntos">0</span>/100</span>
+            </div>
+          </div>
+          <div class="resumen">
+            <p class="etiqueta" id="resRevisado">resultado</p>
+            <h3 id="resDominio">—</h3>
+            <p class="frase" id="resFrase"></p>
+            <div class="conteo" id="resConteo"></div>
+            <div class="acciones">
+              <button class="btn btn-brillo" type="button" id="btnCompartir">📲 Compartir resultado</button>
+              <button class="btn btn-vidrio" type="button" id="btnOtra">Revisar otra</button>
+            </div>
+            <a class="ayuda-cta" id="ctaAyuda" href="#contacto" hidden>¿Quieres que te la deje en A+? Escríbeme →</a>
+          </div>
+          <ul class="lista" id="lista"></ul>
         </div>
       </section>
 
-      <section id="posPanel" hidden>
-        <div class="hoy-strip" aria-label="Resumen de hoy">
-          <div class="hoy-saludo">
-            <span id="saludoIcono" class="hoy-icono" aria-hidden="true">☀️</span>
-            <div>
-              <p id="saludoTexto" class="hoy-hola">Hola</p>
-              <p class="hoy-sub"><span id="reloj" class="num"></span> · <span class="vivo">En vivo</span></p>
+      <section class="seccion" id="proyectos" aria-labelledby="titProyectos">
+        <p class="etiqueta">proyectos</p>
+        <h2 id="titProyectos">Lo que he <span class="degradado">construido</span></h2>
+        <div class="tarjetas">
+          <article class="tarjeta tarjeta-grande revela" id="tarjetaRestaurante">
+            <div class="tarjeta-tope">
+              <span class="chip chip-vivo"><i aria-hidden="true"></i>en vivo</span>
+              <span class="chip">Cloudflare · D1</span>
             </div>
-          </div>
-          <div class="hoy-dato"><span>Vendido hoy</span><b id="hoyTotal" class="num">$0.00</b><small id="hoyVsAyer" class="faint"></small></div>
-          <div class="hoy-dato"><span>Órdenes</span><b id="hoyPedidos" class="num">0</b></div>
-          <div class="hoy-dato"><span>Ticket promedio</span><b id="hoyPromedio" class="num">$0.00</b></div>
+            <h3>Punto de venta para restaurante</h3>
+            <p>Caja, cocina, pantalla de "tu pedido está listo", reportes y clientes. Ahorita mismo le están entrando pedidos de prueba.</p>
+            <div class="comida" aria-hidden="true"><div class="comida-tira" id="comida"></div></div>
+            <p class="pedidos" id="pedidos">Cargando pedidos…</p>
+            <div class="acciones">
+              <a class="btn btn-brillo" href="/pantalla">🍔 Ver pedidos en vivo</a>
+              <a class="btn btn-vidrio" href="/restaurante">Abrir la caja</a>
+            </div>
+          </article>
+
+          <article class="tarjeta revela">
+            <div class="tarjeta-tope"><span class="chip">Telegram · IA</span></div>
+            <h3>HYDRA · bot con 101 módulos</h3>
+            <p>Mi bot de Telegram con Kaori, una IA que usa las herramientas del bot sola: investiga dominios, lleva mis gastos y revisa seguridad.</p>
+            <div class="mini-terminal" aria-hidden="true">
+              <p><b>tú:</b> revisa la seguridad de mitienda.mx</p>
+              <p class="t2">🧰 Kaori usó: /dns ✅ /ssl ✅ /headers ✅</p>
+              <p class="t3"><b>Kaori:</b> Saca B. Te falta DMARC y HSTS…</p>
+            </div>
+          </article>
+
+          <article class="tarjeta revela">
+            <div class="tarjeta-tope"><span class="chip">Cloudflare Workers</span></div>
+            <h3>POS Pro · caja registradora</h3>
+            <p>Punto de venta con cajón de dinero animado, conteo por billetes y monedas, y avisos de cada venta a Telegram.</p>
+            <div class="billetes" aria-hidden="true"><i class="b500"></i><i class="b200"></i><i class="b100"></i><i class="b50"></i></div>
+          </article>
+
+          <article class="tarjeta revela">
+            <div class="tarjeta-tope"><span class="chip">privado</span></div>
+            <h3>J.O.S. · mi sistema personal</h3>
+            <p>Mi propio "sistema operativo": finanzas, pendientes y un escudo que detecta y banea solo a quien intenta atacar mis páginas.</p>
+            <div class="radar" aria-hidden="true"><i></i><b class="p1"></b><b class="p2"></b><b class="p3"></b></div>
+          </article>
         </div>
-        <div class="pos-layout">
-          <section aria-labelledby="menuTitle">
-            <div class="section-head">
-              <div>
-                <h2 id="menuTitle" class="section-title">Menú</h2>
-                <p class="section-sub">Toca un producto para agregarlo a la orden.</p>
-              </div>
-            </div>
-            <div class="toolbar">
-              <label class="sr-only" for="search">Buscar en el menú</label>
-              <input id="search" type="search" class="input input-search" placeholder="Buscar hamburguesas, alitas, papas…  (tecla /)" autocomplete="off">
-              <div id="categories" class="chips" role="group" aria-label="Filtrar por categoría"></div>
-            </div>
-            <div id="menu" class="menu-grid" aria-live="polite"></div>
-            <div id="menuState"></div>
-          </section>
+      </section>
 
-          <aside id="cartPanel" class="card cart-panel" aria-labelledby="cartTitle">
-            <div class="cart-head">
-              <h2 id="cartTitle" class="section-title">Orden actual <span id="cartCount" class="cart-count">0</span></h2>
-              <button id="clearCart" type="button" class="btn btn-ghost btn-sm" disabled>Vaciar</button>
-            </div>
-            <ul id="cart" class="cart-list" aria-label="Productos en la orden"></ul>
-            <p id="emptyCart" class="cart-empty">Aún no hay productos. Agrega algo del menú.</p>
-
-            <div class="totals" aria-live="polite">
-              <div class="totals-row"><span>Subtotal</span><span id="subtotal" class="num">$0.00</span></div>
-              <div class="totals-row descuento" id="discountRow" hidden><span id="discountLabel">Descuento</span><span id="discount" class="num">-$0.00</span></div>
-              <div class="totals-row"><span id="taxLabel">IVA (16 %)</span><span id="tax" class="num">$0.00</span></div>
-              <div class="totals-row" id="tipRow" hidden><span id="tipLabel">Propina</span><span id="tip" class="num">$0.00</span></div>
-              <div class="totals-row grand"><span>Total</span><span id="total" class="num">$0.00</span></div>
-            </div>
-
-            <form id="orderForm" class="form-grid" novalidate>
-              <p id="orderError" class="form-error" role="alert" hidden></p>
-              <div class="segmento" role="radiogroup" aria-label="Tipo de servicio" id="serviceType">
-                <label><input type="radio" name="tipo" value="Comer aquí"><span>🍽️ Comer aquí</span></label>
-                <label><input type="radio" name="tipo" value="Para llevar" checked><span>🛍️ Para llevar</span></label>
-                <label><input type="radio" name="tipo" value="Domicilio"><span>🛵 Domicilio</span></label>
-              </div>
-              <label class="field" id="tableField" hidden>
-                <span class="field-label">Mesa <span class="req" aria-hidden="true">*</span></span>
-                <input id="tableNumber" class="input" maxlength="10" placeholder="Ej. 4 o Terraza 2" autocomplete="off">
-              </label>
-              <p class="form-divider">Cliente</p>
-              <div class="form-grid-2">
-                <label class="field">
-                  <span class="field-label">Nombre <span class="req" id="nameReq" aria-hidden="true">*</span></span>
-                  <input id="customerName" class="input" maxlength="100" autocomplete="off">
-                </label>
-                <label class="field">
-                  <span class="field-label">Teléfono <span class="faint" id="phoneHint">(opcional)</span></span>
-                  <input id="customerPhone" class="input" type="tel" inputmode="tel" maxlength="20" placeholder="55 1234 5678" pattern="\+?[0-9 \(\)\-]{7,20}" autocomplete="off">
-                </label>
-              </div>
-              <p id="clienteHint" class="cliente-hint" role="status" hidden></p>
-              <div class="form-grid-2" id="extraFields">
-                <label class="field">
-                  <span class="field-label">Correo <span class="faint">(opcional)</span></span>
-                  <input id="customerEmail" class="input" type="email" maxlength="150" placeholder="cliente@correo.com" autocomplete="off">
-                </label>
-                <label class="field">
-                  <span class="field-label">Dirección <span class="faint" id="addressHint">(opcional)</span></span>
-                  <input id="customerAddress" class="input" maxlength="200" placeholder="Calle, número, colonia" autocomplete="off">
-                </label>
-              </div>
-              <label class="field">
-                <span class="field-label">Notas para cocina <span class="faint">(opcional)</span></span>
-                <textarea id="orderNotes" class="input textarea" maxlength="200" rows="2" placeholder="Ej. sin cebolla en todo, salsas aparte"></textarea>
-              </label>
-              <div class="form-grid-2">
-                <label class="field">
-                  <span class="field-label">Origen</span>
-                  <select id="origin" class="select">
-                    <option>Mostrador</option>
-                    <option>Teléfono</option>
-                    <option>DoorDash</option>
-                    <option>Uber Eats</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span class="field-label">Método de pago</span>
-                  <select id="paymentMethod" class="select">
-                    <option>Efectivo</option>
-                    <option>Tarjeta</option>
-                    <option>Transferencia</option>
-                    <option>Plataforma</option>
-                  </select>
-                </label>
-              </div>
-              <div class="ajustes">
-                <div class="field">
-                  <span class="field-label">Descuento</span>
-                  <div class="chips-mini" id="discountChips" role="group" aria-label="Descuento">
-                    <button type="button" class="chip" data-desc="0" aria-pressed="true">Sin</button>
-                    <button type="button" class="chip" data-desc="10" aria-pressed="false">10 %</button>
-                    <button type="button" class="chip" data-desc="15" aria-pressed="false">15 %</button>
-                    <button type="button" class="chip" data-desc="20" aria-pressed="false">20 %</button>
-                    <button type="button" class="chip" data-desc="monto" aria-pressed="false">$</button>
-                  </div>
-                  <div class="form-grid-2 desc-extra" id="discountExtra" hidden>
-                    <input id="discountAmount" class="input num" type="number" min="0" step="1" placeholder="Monto $" aria-label="Monto del descuento" hidden>
-                    <input id="discountReason" class="input" maxlength="60" placeholder="Motivo (cumpleaños, cortesía…)" aria-label="Motivo del descuento">
-                  </div>
-                </div>
-                <div class="field">
-                  <span class="field-label">Propina</span>
-                  <div class="chips-mini" id="tipChips" role="group" aria-label="Propina">
-                    <button type="button" class="chip" data-tip="0" aria-pressed="true">Sin</button>
-                    <button type="button" class="chip" data-tip="10" aria-pressed="false">10 %</button>
-                    <button type="button" class="chip" data-tip="15" aria-pressed="false">15 %</button>
-                    <button type="button" class="chip" data-tip="20" aria-pressed="false">20 %</button>
-                  </div>
-                </div>
-              </div>
-              <div id="cashBox" class="cash-box">
-                <label class="field">
-                  <span class="field-label">Efectivo recibido <span class="faint">(para calcular el cambio)</span></span>
-                  <input id="cashReceived" class="input num" type="number" inputmode="decimal" min="0" max="100000" step="0.5" placeholder="0.00" autocomplete="off">
-                </label>
-                <div id="cashQuick" class="cash-quick" role="group" aria-label="Montos rápidos"></div>
-                <p id="cashChange" class="cash-change" aria-live="polite" hidden></p>
-              </div>
-              <button id="checkoutButton" type="submit" class="btn btn-success btn-lg btn-block" disabled>Cobrar</button>
-            </form>
-          </aside>
-        </div>
-
-        <section class="card card-pad" style="margin-top: 28px" aria-labelledby="recentTitle">
-          <div class="section-head">
-            <div>
-              <h2 id="recentTitle" class="section-title">Órdenes recientes</h2>
-              <p class="section-sub">Últimas 15 órdenes. Reimprime o comparte el ticket.</p>
-            </div>
-            <button id="refreshOrders" type="button" class="btn btn-sm">Actualizar</button>
-          </div>
-          <div id="recentOrders"></div>
-        </section>
-
-        <button id="mobileCartBar" type="button" class="mobile-cart-bar" hidden>
-          <span id="mobileCartCount">0 productos</span>
-          <span><span id="mobileCartTotal" class="num">$0.00</span> · Ver orden</span>
-        </button>
+      <section class="seccion contacto revela" id="contacto" aria-labelledby="titContacto">
+        <p class="etiqueta">contacto</p>
+        <h2 id="titContacto">¿Quieres algo así <span class="degradado">para tu negocio</span>?</h2>
+        <p class="sub">Puntos de venta, bots, páginas o dejar tu sitio en A+. Mándame mensaje.</p>
+        <div class="redes" id="redes"
+             data-instagram=""
+             data-tiktok=""
+             data-github="jsemanperr"></div>
       </section>
     </main>
 
-    <dialog id="modifierDialog" class="modal" aria-labelledby="modifierTitle">
-      <form method="dialog" id="modifierForm" class="modal-body">
-        <div id="modifierImage" class="modal-foto" aria-hidden="true"></div>
-        <h2 id="modifierTitle" class="modal-title">Personaliza el producto</h2>
-        <p id="modifierPrice" class="modal-sub"></p>
-        <fieldset style="border: 0; padding: 0; margin: 0">
-          <legend class="sr-only">Modificadores</legend>
-          <div id="modifierOptions" class="option-list"></div>
-        </fieldset>
-        <div class="modal-actions">
-          <button value="cancel" formnovalidate class="btn">Cancelar</button>
-          <button id="addWithModifiers" value="add" class="btn btn-primary">Agregar a la orden</button>
-        </div>
-      </form>
-    </dialog>
+    <footer class="pie">
+      <p>Hecho por José · corre en Cloudflare · <button type="button" class="enlace" id="abrirConsola">terminal_</button></p>
+    </footer>
 
-    <dialog id="ticketDialog" class="modal" aria-label="Ticket de la orden">
-      <div class="modal-body">
-        <div id="ticketOk" class="ticket-ok" tabindex="-1" hidden>
-          <span class="ok-check" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg></span>
-          <p class="ok-titulo">¡Orden cobrada!</p>
-          <p class="ok-codigo">Código de recogida <b id="ticketCodigo" class="num"></b></p>
-          <p id="ticketCambio" class="ok-cambio" hidden></p>
-          <p class="ok-cocina">👨‍🍳 Ya va para la cocina</p>
-        </div>
-        <section id="ticketPaper" class="ticket-paper">
-          <pre id="ticketText" class="ticket-text"></pre>
-        </section>
-        <div class="ticket-actions">
-          <button id="printTicket" type="button" class="btn btn-primary">Imprimir</button>
-          <a id="whatsappLink" target="_blank" rel="noopener noreferrer" class="btn btn-success">WhatsApp</a>
-          <button id="closeTicket" type="button" class="btn btn-full">Cerrar</button>
-        </div>
+    <div class="consola" id="consola" hidden role="dialog" aria-modal="true" aria-label="Terminal secreta">
+      <div class="consola-caja">
+        <div class="terminal-barra"><i></i><i></i><i></i><span>jsemanper@cloudflare:~</span><button type="button" id="cerrarConsola" aria-label="Cerrar">✕</button></div>
+        <div class="consola-salida" id="consolaSalida" aria-live="polite"></div>
+        <form class="consola-entrada" id="consolaForm">
+          <label for="consolaInput">$</label>
+          <input id="consolaInput" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">
+        </form>
       </div>
-    </dialog>
+    </div>
 
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script type="module" src="/app.js"></script>
+    <div class="aviso" id="aviso" role="status" hidden></div>
   </body>
 </html>

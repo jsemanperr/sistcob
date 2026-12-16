@@ -13,7 +13,7 @@ let porImagen = new Map();
 
 setUnauthorizedHandler(() => {
   $("#aviso").hidden = false;
-  $("#aviso").replaceChildren("Inicia sesión en la ", el("a", { href: "/", text: "caja" }), " para ver las comandas.");
+  $("#aviso").replaceChildren("Inicia sesión en la ", el("a", { href: "/restaurante", text: "caja" }), " para ver las comandas.");
 });
 
 function pintarSonido() {

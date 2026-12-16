@@ -10,7 +10,14 @@ const SEGURIDAD = {
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
 };
 
-const ALIAS = { "/admin": "/admin.html", "/cocina": "/cocina.html", "/pantalla": "/pantalla.html" };
+const ALIAS = {
+  "/admin": "/admin.html",
+  "/cocina": "/cocina.html",
+  "/pantalla": "/pantalla.html",
+  "/restaurante": "/restaurante.html",
+  "/pollos": "/restaurante.html",
+  "/caja": "/restaurante.html",
+};
 const binarios = new Map();
 
 /** Los binarios (imágenes) se decodifican una sola vez por instancia. */

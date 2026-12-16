@@ -8,7 +8,8 @@
     "deploy": "node scripts/empaquetar.mjs && wrangler pages deploy public --project-name pos-restaurante",
     "db:local": "wrangler d1 migrations apply pos-restaurante-db --local",
     "db:remote": "wrangler d1 migrations apply pos-restaurante-db --remote",
-    "build": "node scripts/empaquetar.mjs"
+    "build": "node scripts/empaquetar.mjs",
+    "test": "node pruebas/escaneo.mjs"
   },
   "devDependencies": {
     "@faker-js/faker": "^10.6.0",
