@@ -42,7 +42,8 @@ El Worker de POS Pro puede crear órdenes de prueba en este restaurante (columna
 
 ## Portada de jsemanper.win
 
-- `/` es una caja de herramientas gratis de ciberseguridad (`public/index.html`, `portada.css`, `portada.js`), con fondo animado y una terminal secreta (toca el logo 5 veces o presiona `` ` ``). La caja del restaurante sigue en `/restaurante`.
+- `/` es solo un "HOLA" en neón estilo cyberpunk (`public/index.html`, `hola.css`, `hola.js`): ciudad con lluvia y piso de rejilla dibujados en canvas, HUD con reloj y glitch; al tocar la pantalla cambia el saludo de idioma. Respeta "reducir movimiento".
+- `/herramientas` es la caja de herramientas gratis de ciberseguridad (`public/herramientas.html`, `portada.css`, `portada.js`), sin enlace desde la portada. La caja del restaurante sigue en `/restaurante`.
   1. **¿Qué tan segura es tu página?**: calificación de la A+ a la F (ver abajo).
   2. **¿Este link es estafa?**: se pega un link o un SMS completo y se analiza sin abrirlo: imitación de marcas mexicanas (bancos, paqueterías, SAT, tiendas) aun con letras cambiadas, IP en vez de dominio, punycode, `@`, acortadores, terminaciones baratas, palabras gancho y, con `GET /api/dominio?d=host`, si el dominio existe y qué edad tiene (DNS público + RDAP).
   3. **Contraseñas**: generador con `crypto.getRandomValues` (contraseña o frase), medidor de fuerza local y "¿ya se filtró?" con Have I Been Pwned por k-anonimato: el navegador saca el SHA-1 y solo manda los 5 primeros caracteres a `GET /api/filtrada?p=XXXXX`, que reenvía a `api.pwnedpasswords.com` con relleno.
@@ -76,7 +77,8 @@ pos-restaurante-cloudflare/
 │   └── 0002_dashboard.sql
 ├── public/
 │   ├── app.js
-│   ├── index.html          (portada)
+│   ├── index.html          (portada: hola)
+│   ├── herramientas.html   (herramientas de seguridad)
 │   ├── restaurante.html    (caja)
 │   ├── admin.js
 │   ├── admin.html

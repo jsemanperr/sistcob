@@ -18,6 +18,7 @@ const ALIAS = {
   "/restaurante": "/restaurante.html",
   "/pollos": "/restaurante.html",
   "/caja": "/restaurante.html",
+  "/herramientas": "/herramientas.html",
 };
 const binarios = new Map();
 

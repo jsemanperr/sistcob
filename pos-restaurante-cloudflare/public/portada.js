@@ -306,7 +306,7 @@ async function revisar(sitio) {
     linea(`listo: ${datos.calificacion} (${datos.puntos}/100)${datos.guardado ? " · revisada hace poco" : ""}`, "ok");
     await esperar(350);
     mostrar(datos);
-    history.replaceState(null, "", `/?sitio=${encodeURIComponent(dominio)}#checador`);
+    history.replaceState(null, "", `/herramientas?sitio=${encodeURIComponent(dominio)}#checador`);
     if (!datos.guardado) actualizarTotal(1);
   }
   $("#btnRevisar").disabled = false;
@@ -356,7 +356,7 @@ function mostrar(d) {
 
 async function compartir() {
   if (!ultimo) return;
-  const url = `https://jsemanper.win/?sitio=${encodeURIComponent(ultimo.dominio)}`;
+  const url = `https://jsemanper.win/herramientas?sitio=${encodeURIComponent(ultimo.dominio)}`;
   const texto = ["A+", "A"].includes(ultimo.calificacion)
     ? `${ultimo.dominio} sacó ${ultimo.calificacion} en seguridad 🔒😎 ¿Y tu página?`
     : `${ultimo.dominio} sacó ${ultimo.calificacion} en seguridad 😬 ¿La tuya sale mejor?`;
@@ -819,7 +819,7 @@ async function verHuella() {
 
 // ---------- Compartir el sitio ----------
 async function compartirSitio(soloCopiar = false) {
-  const url = "https://jsemanper.win/";
+  const url = "https://jsemanper.win/herramientas";
   const texto = "¿Te pueden hackear? Revisa tu página, tus links y tu contraseña gratis aquí 🛡️";
   try {
     if (!soloCopiar && navigator.share) { await navigator.share({ title: "jsemanper", text: texto, url }); return; }
