@@ -42,7 +42,7 @@ El Worker de POS Pro puede crear órdenes de prueba en este restaurante (columna
 
 ## Portada de jsemanper.win
 
-- `/` es solo un "HOLA" en neón estilo cyberpunk (`public/index.html`, `hola.css`, `hola.js`): ciudad con lluvia y piso de rejilla dibujados en canvas, HUD con reloj y glitch; al tocar la pantalla cambia el saludo de idioma. Respeta "reducir movimiento".
+- `/` es solo un letrero de neón que dice "hola" (`public/index.html`, `hola.css`, `hola.js`), dibujado en SVG como tubos con sus soportes. La "a" falla de vez en cuando y al tocarlo se apaga y se vuelve a prender.
 - `/herramientas` es la caja de herramientas gratis de ciberseguridad (`public/herramientas.html`, `portada.css`, `portada.js`), sin enlace desde la portada. La caja del restaurante sigue en `/restaurante`.
   1. **¿Qué tan segura es tu página?**: calificación de la A+ a la F (ver abajo).
   2. **¿Este link es estafa?**: se pega un link o un SMS completo y se analiza sin abrirlo: imitación de marcas mexicanas (bancos, paqueterías, SAT, tiendas) aun con letras cambiadas, IP en vez de dominio, punycode, `@`, acortadores, terminaciones baratas, palabras gancho y, con `GET /api/dominio?d=host`, si el dominio existe y qué edad tiene (DNS público + RDAP).
