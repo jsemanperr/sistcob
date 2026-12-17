@@ -10,6 +10,12 @@ database_name = "pos-restaurante-db"
 database_id = "d61153cf-c5fa-4592-8f15-f0e44cbeae85"
 migrations_dir = "migrations"
 
+# Base de J.O.S.: aquí se apunta cada visita a la portada (tabla visitas) para verla en J.O.S.
+[[d1_databases]]
+binding = "JOS"
+database_name = "jos-db"
+database_id = "2cb71b49-3d17-4afe-85ef-2850a32b95cf"
+
 [vars]
 STORE_NAME = "Hamburguesas y Alitas"
 IVA_RATE = "0.16"

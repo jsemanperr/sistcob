@@ -1,54 +1,280 @@
-/* Portada: las seis escenas 3D en blanco y negro, sin datos ni textos. Cambian cada 12 s. */
+/* Portada: miles de partículas que forman "hola", una galaxia, una esfera, un toro, una hélice,
+   un remolino y una ola. Blanco y negro. Toca para cambiar y soltar una onda, mantén para un agujero
+   negro, arrastra para girar, rueda o pellizco para acercar. */
 (() => {
   "use strict";
-  const E = window.ESCENAS3D;
   const cv = document.getElementById("lienzo");
-  if (!E || !cv || !cv.getContext) return;
-  const ctx = cv.getContext("2d");
-  const PAL = { bg: [0, 0, 0], ink: [236, 236, 236], dim: [110, 110, 110], acc: [255, 255, 255], acc2: [168, 168, 168] };
-  const F = E.fabricas;
-  const escenas = [F.orbital, F.graph, F.flow, F.city, F.radar, F.swarm].map((f) => f({ texto: false }));
+  if (!cv || !cv.getContext) return;
+  const x = cv.getContext("2d", { alpha: false });
   const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const DUR = 12;
-  let cur = 0, t = 0, enEscena = 0, W = 0, H = 0, ultimo = performance.now();
+  const movil = matchMedia("(pointer: coarse)").matches;
+  const N = movil ? 3400 : 7000;
+  const TAU = Math.PI * 2;
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+  /* generador determinista */
+  let semilla = 20261217;
+  const rnd = () => { semilla = (semilla * 1664525 + 1013904223) >>> 0; return semilla / 4294967296; };
+  const gauss = () => { let u = 0; for (let k = 0; k < 4; k++) u += rnd(); return (u - 2) / 2; };
+
+  const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N);
+  const vx = new Float32Array(N), vy = new Float32Array(N), vz = new Float32Array(N);
+  const tx = new Float32Array(N), ty = new Float32Array(N), tz = new Float32Array(N);
+  const sx = new Float32Array(N), sy = new Float32Array(N), sd = new Float32Array(N);
+  const r1 = new Float32Array(N), r2 = new Float32Array(N), r3 = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    r1[i] = rnd(); r2[i] = rnd(); r3[i] = rnd();
+    px[i] = (rnd() - .5) * 4; py[i] = (rnd() - .5) * 4; pz[i] = (rnd() - .5) * 4;
+  }
+
+  /* ---------- "hola" muestreado de un lienzo oculto ---------- */
+  let texto = null;
+  function muestrearTexto() {
+    const c = document.createElement("canvas"), w = 900, h = 340;
+    c.width = w; c.height = h;
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = '800 300px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    g.fillText("hola", w / 2, h / 2 + 10);
+    const d = g.getImageData(0, 0, w, h).data, pts = [];
+    for (let j = 0; j < h; j += 2) for (let i = 0; i < w; i += 2) if (d[(j * w + i) * 4 + 3] > 140) pts.push(i, j);
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (let k = 0; k < pts.length; k += 2) { minX = Math.min(minX, pts[k]); maxX = Math.max(maxX, pts[k]); minY = Math.min(minY, pts[k + 1]); maxY = Math.max(maxY, pts[k + 1]); }
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, esc = 2.3 / Math.max(1, maxX - minX);
+    const n = pts.length / 2, out = new Float32Array(N * 2);
+    const orden = Array.from({ length: n }, (_, k) => k);
+    for (let k = n - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [orden[k], orden[j]] = [orden[j], orden[k]]; }
+    const usa = Math.min(n, Math.round(N * .86));
+    for (let i = 0; i < N; i++) {
+      if (i < usa) { const k = orden[i % n]; out[i * 2] = (pts[k * 2] - cx) * esc; out[i * 2 + 1] = -(pts[k * 2 + 1] - cy) * esc; }
+      else { out[i * 2] = NaN; out[i * 2 + 1] = NaN; }
+    }
+    texto = out;
+  }
+
+  /* ---------- formas: escriben el destino de cada partícula ---------- */
+  const FORMAS = {
+    galaxia(t) {
+      for (let i = 0; i < N; i++) {
+        const tipo = i % 10, giro = t * (.3 / (Math.pow(r1[i], .7) + .3));
+        if (tipo < 2) { /* núcleo brillante */
+          const r = .02 + .22 * Math.pow(r1[i], 1.6), a = r2[i] * TAU + t * 1.1;
+          tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r; ty[i] = gauss() * .05 * (1 - r * 3);
+        } else if (tipo < 5) { /* disco difuso */
+          const r = .1 + 1.3 * Math.sqrt(r1[i]), a = r2[i] * TAU + giro;
+          tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r; ty[i] = gauss() * .025;
+        } else { /* dos brazos en espiral */
+          const r = .12 + 1.25 * Math.pow(r1[i], .8), brazo = (i % 2) * Math.PI;
+          const a = brazo + Math.log(r + .05) * 2.4 + (r2[i] - .5) * 1.1 * (1.15 - r * .45) + t * .22;
+          tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r; ty[i] = gauss() * .02;
+        }
+      }
+    },
+    hola(t) {
+      for (let i = 0; i < N; i++) {
+        const X = texto[i * 2] * kTexto;
+        if (X === X) { tx[i] = X; ty[i] = texto[i * 2 + 1] * kTexto + Math.sin(X * 2.4 + t * 1.6) * .018; tz[i] = (r3[i] - .5) * .1; }
+        else { const a = r1[i] * TAU + t * .12, r = 1.45 + r2[i] * .5; tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r * .5; ty[i] = (r3[i] - .5) * .08; }
+      }
+    },
+    esfera(t) {
+      const R = .78 + .04 * Math.sin(t * 1.8);
+      for (let i = 0; i < N; i++) {
+        const yy = 1 - 2 * (i + .5) / N, rr = Math.sqrt(1 - yy * yy), a = i * 2.39996 + t * .25;
+        const ondula = 1 + .05 * Math.sin(yy * 9 + t * 2.4);
+        tx[i] = Math.cos(a) * rr * R * ondula; ty[i] = yy * R * ondula; tz[i] = Math.sin(a) * rr * R * ondula;
+      }
+    },
+    toro(t) {
+      for (let i = 0; i < N; i++) {
+        const u = r1[i] * TAU + t * .3, v = r2[i] * TAU + t * .9, R = .72, r = .25;
+        tx[i] = (R + r * Math.cos(v)) * Math.cos(u); tz[i] = (R + r * Math.cos(v)) * Math.sin(u); ty[i] = r * Math.sin(v);
+      }
+    },
+    helice(t) {
+      for (let i = 0; i < N; i++) {
+        const u = r1[i] * 2 - 1, hebra = i % 2 ? Math.PI : 0, a = u * 9 + t * 1.2 + hebra;
+        if (i % 7 === 0) { const k = r2[i] * 2 - 1, a2 = Math.round(u * 9 / .6) * .6 + t * 1.2; tx[i] = Math.round(u * 15) / 15 * 1.2; ty[i] = Math.cos(a2) * .32 * k; tz[i] = Math.sin(a2) * .32 * k; }
+        else { tx[i] = u * 1.2; ty[i] = Math.cos(a) * .32 + gauss() * .012; tz[i] = Math.sin(a) * .32 + gauss() * .012; }
+      }
+    },
+    remolino(t) {
+      for (let i = 0; i < N; i++) {
+        const u = r1[i], r = .06 + u * u * 1.1, a = r2[i] * TAU + t * (1.6 / (r + .2));
+        tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r; ty[i] = -.85 + u * 1.7 + (r3[i] - .5) * .05;
+      }
+    },
+    ola(t) {
+      const lado = Math.ceil(Math.sqrt(N));
+      for (let i = 0; i < N; i++) {
+        const gx = (i % lado) / lado * 2.6 - 1.3, gz = Math.floor(i / lado) / lado * 2.6 - 1.3, d = Math.hypot(gx, gz);
+        tx[i] = gx; tz[i] = gz; ty[i] = Math.sin(d * 6 - t * 2.6) * .16 * Math.exp(-d * .6) + Math.sin(gx * 3 + t) * .04;
+      }
+    }
+  };
+  const SECUENCIA = ["hola", "galaxia", "esfera", "hola", "toro", "helice", "hola", "remolino", "ola"];
+  const DUR = { galaxia: 9, hola: 6.5, esfera: 6, toro: 6, helice: 6, remolino: 6, ola: 6.5 };
+  const PITCH = { galaxia: .55, hola: .08, esfera: .3, toro: .75, helice: .2, remolino: .25, ola: .6 };
+
+  /* ---------- cámara y entrada ---------- */
+  let W = 1, H = 1, S = 1, CX = 0, CY = 0, kTexto = 1;
+  const cam = { yaw: 0, pitch: .55, zoom: 1, vyaw: 0, vpitch: 0 };
+  let paso = 0, enForma = 0, t = 0, manual = 0;
+  const ptr = { x: -1e4, y: -1e4, dentro: false, abajo: false, t0: 0, mov: 0, hoyo: 0, lx: 0, ly: 0 };
+  const dedos = new Map(); let pinza = 0;
+  const ondas = [];
 
   function ajustar() {
     const d = Math.min(2, window.devicePixelRatio || 1);
     W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
     cv.width = Math.round(W * d); cv.height = Math.round(H * d);
-    ctx.setTransform(d, 0, 0, d, 0, 0);
+    x.setTransform(d, 0, 0, d, 0, 0);
+    S = Math.min(W * (W < 700 ? .42 : .3), H * .36); CX = W / 2; CY = H * (W < 700 ? .46 : .48);
+    kTexto = Math.min(1, W * .84 / (2.3 * S * 1.06));
+    x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
   }
-  function iniciar(i) {
-    cur = (i + escenas.length) % escenas.length;
-    ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
-    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-    escenas[cur].init(W, H, E.rng(1337 + cur * 97));
-    for (let k = 0; k < 50; k++) { t += 1 / 60; escenas[cur].draw(ctx, W, H, t, 1 / 60, PAL); }
-    enEscena = 0;
+  const forma = () => SECUENCIA[paso % SECUENCIA.length];
+  function siguiente(empuje) {
+    paso++; enForma = 0;
+    if (empuje) for (let i = 0; i < N; i++) { const k = .9 + r1[i] * 1.4; vx[i] += (px[i] || .01) * k; vy[i] += (py[i] + (r2[i] - .5)) * k; vz[i] += (pz[i] || .01) * k; }
   }
-  function siguiente() {
-    cv.classList.add("cambio");
-    setTimeout(() => { iniciar(cur + 1); cv.classList.remove("cambio"); }, 350);
-  }
-  function cuadro(ahora) {
-    const dt = Math.min(0.05, Math.max(0, (ahora - ultimo) / 1000)); ultimo = ahora;
-    if (!document.hidden) {
-      t += dt; enEscena += dt;
-      escenas[cur].draw(ctx, W, H, t, dt, PAL);
-      if (enEscena > DUR) { enEscena = -1e9; siguiente(); }
+  /* coordenadas del mundo en el plano de la cámara, para fuerzas del puntero */
+  function onda(px0, py0, fuerza) { ondas.push({ x: px0, y: py0, r: 0, f: fuerza }); }
+
+  cv.addEventListener("pointerdown", (e) => {
+    dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    cv.setPointerCapture(e.pointerId);
+    if (dedos.size === 2) { const [a, b] = [...dedos.values()]; pinza = Math.hypot(a.x - b.x, a.y - b.y); ptr.mov = 99; return; }
+    Object.assign(ptr, { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, abajo: true, dentro: true, t0: performance.now(), mov: 0 });
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (dedos.has(e.pointerId)) dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (dedos.size >= 2) { const [a, b] = [...dedos.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinza) cam.zoom = clamp(cam.zoom * d / pinza, .5, 2.6); pinza = d; return; }
+    ptr.x = e.clientX; ptr.y = e.clientY; ptr.dentro = true;
+    if (ptr.abajo && ptr.hoyo < .2) {
+      const dx = e.clientX - ptr.lx, dy = e.clientY - ptr.ly; ptr.mov += Math.abs(dx) + Math.abs(dy);
+      if (ptr.mov > 8) { cam.vyaw = -dx * .006 / Math.max(.016, 1 / 60); cam.vpitch = dy * .004 / Math.max(.016, 1 / 60); cam.yaw -= dx * .006; cam.pitch = clamp(cam.pitch + dy * .004, -1.2, 1.3); manual = 4; }
     }
-    requestAnimationFrame(cuadro);
+    ptr.lx = e.clientX; ptr.ly = e.clientY;
+  });
+  const soltar = (e) => {
+    dedos.delete(e.pointerId); if (dedos.size < 2) pinza = 0;
+    if (!ptr.abajo) return;
+    const dur = performance.now() - ptr.t0;
+    if (ptr.hoyo > .3) onda(ptr.x, ptr.y, 2.6 * ptr.hoyo);                 // suelta el agujero negro: explosión
+    else if (ptr.mov < 8 && dur < 350) { onda(ptr.x, ptr.y, 1.4); siguiente(false); }
+    ptr.abajo = false; ptr.hoyo = 0;
+    if (e.pointerType !== "mouse") ptr.dentro = false;
+  };
+  cv.addEventListener("pointerup", soltar);
+  cv.addEventListener("pointercancel", soltar);
+  cv.addEventListener("pointerleave", () => { if (!ptr.abajo) ptr.dentro = false; });
+  cv.addEventListener("wheel", (e) => { e.preventDefault(); cam.zoom = clamp(cam.zoom * (e.deltaY > 0 ? .92 : 1.08), .5, 2.6); }, { passive: false });
+  addEventListener("keydown", (e) => { if (e.key === " " || e.key === "ArrowRight") { e.preventDefault(); onda(CX, CY, 1.2); siguiente(false); } });
+
+  /* ---------- simulación y dibujo ---------- */
+  const cubos = [[], [], [], []];
+  function cuadro(dt) {
+    t += dt; enForma += dt; manual -= dt;
+    const f = forma();
+    if (enForma > DUR[f] && !ptr.abajo) siguiente(f === "hola");
+    FORMAS[f](t);
+
+    /* cámara: sola cuando nadie la toca; de frente para que "hola" se lea */
+    if (manual <= 0) {
+      cam.vyaw *= Math.exp(-dt * 2.5); cam.vpitch *= Math.exp(-dt * 2.5);
+      cam.yaw += cam.vyaw * dt; cam.pitch += cam.vpitch * dt;
+      if (f === "hola") { const obj = Math.round(cam.yaw / TAU) * TAU; cam.yaw += (obj - cam.yaw) * Math.min(1, dt * 1.8); }
+      else cam.yaw += dt * .12;
+      cam.pitch += (PITCH[f] - cam.pitch) * Math.min(1, dt * 1.2);
+    }
+    const ca = Math.cos(cam.yaw), sa = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), FOC = 3.2, esc = S * cam.zoom;
+
+    /* agujero negro: mantener presionado sin mover */
+    if (ptr.abajo && ptr.mov < 8 && performance.now() - ptr.t0 > 320) ptr.hoyo = Math.min(1, ptr.hoyo + dt * 1.2);
+    const rad = (movil ? 110 : 140), rad2 = rad * rad;
+    const k = f === "hola" ? 7 : 4.2, amort = Math.exp(-dt * (f === "hola" ? 4.2 : 3));
+    for (const o of ondas) o.r += dt * 900;
+    for (let i = 0; i < N; i++) {
+      let ax = (tx[i] - px[i]) * k, ay = (ty[i] - py[i]) * k, az = (tz[i] - pz[i]) * k;
+      /* ruido suave para que nunca esté quieto */
+      ax += Math.sin(py[i] * 3.1 + t * .7 + r1[i] * 6) * .25; az += Math.cos(px[i] * 2.7 + t * .6 + r2[i] * 6) * .25;
+      /* puntero: repele al pasar, atrae y gira al mantener */
+      if (ptr.dentro) {
+        const dx = sx[i] - ptr.x, dy = sy[i] - ptr.y, d2 = dx * dx + dy * dy;
+        if (ptr.hoyo > 0) {
+          const d = Math.sqrt(d2) + 20, fz = ptr.hoyo * 2200 / d;
+          const ux = -dx / d, uy = dy / d;
+          ax += (ux * fz - uy * fz * .9) / esc * 6; ay += (uy * fz + ux * fz * .9) / esc * 6; az -= pz[i] * 3 * ptr.hoyo;
+        } else if (d2 < rad2) {
+          const d = Math.sqrt(d2) || 1, fz = (1 - d / rad) * 26;
+          ax += dx / d * fz; ay -= dy / d * fz;
+        }
+      }
+      for (const o of ondas) {
+        const dx = sx[i] - o.x, dy = sy[i] - o.y, d = Math.hypot(dx, dy) || 1, b = Math.abs(d - o.r);
+        if (b < 70) { const fz = (1 - b / 70) * 42 * o.f; ax += dx / d * fz; ay -= dy / d * fz; az += (r3[i] - .5) * fz; }
+      }
+      vx[i] = (vx[i] + ax * dt) * amort; vy[i] = (vy[i] + ay * dt) * amort; vz[i] = (vz[i] + az * dt) * amort;
+      px[i] += vx[i] * dt; py[i] += vy[i] * dt; pz[i] += vz[i] * dt;
+      /* proyección: giro en Y, luego en X */
+      const X1 = px[i] * ca + pz[i] * sa, Z1 = -px[i] * sa + pz[i] * ca, Y2 = py[i] * cp + Z1 * sp, Z2 = -py[i] * sp + Z1 * cp;
+      const p = FOC / (FOC + Z2);
+      sx[i] = CX + X1 * esc * p; sy[i] = CY - Y2 * esc * p; sd[i] = p;
+    }
+    for (let j = ondas.length - 1; j >= 0; j--) if (ondas[j].r > Math.hypot(W, H)) ondas.splice(j, 1);
+
+    /* estela: borra con negro translúcido para dejar trazos */
+    x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
+    x.fillStyle = f === "hola" ? "rgba(0,0,0,.34)" : "rgba(0,0,0,.24)"; x.fillRect(0, 0, W, H);
+    for (const c of cubos) c.length = 0;
+    for (let i = 0; i < N; i++) {
+      const p = sd[i]; if (p <= 0) continue;
+      const vel = Math.abs(vx[i]) + Math.abs(vy[i]) + Math.abs(vz[i]);
+      const b = clamp((p - .72) * 2.2 + vel * .12 + r3[i] * .25, 0, 1);
+      cubos[b > .75 ? 3 : b > .5 ? 2 : b > .25 ? 1 : 0].push(i);
+    }
+    x.globalCompositeOperation = "lighter";
+    x.fillStyle = "#fff";
+    const alfa = [.22, .4, .62, .9], tam = [.9, 1.2, 1.6, 2.1];
+    for (let c = 0; c < 4; c++) {
+      x.globalAlpha = alfa[c]; x.beginPath();
+      const q = cubos[c], s0 = tam[c] * (movil ? 1.15 : 1);
+      for (let n = 0; n < q.length; n++) { const i = q[n], s = s0 * sd[i] * Math.min(1.5, cam.zoom); x.rect(sx[i] - s / 2, sy[i] - s / 2, s, s); }
+      x.fill();
+    }
+    /* el agujero negro y las ondas se ven */
+    if (ptr.hoyo > 0) {
+      const r = 10 + 26 * ptr.hoyo, g = x.createRadialGradient(ptr.x, ptr.y, 0, ptr.x, ptr.y, r * 3);
+      g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(.3, `rgba(255,255,255,${.05 * ptr.hoyo})`); g.addColorStop(1, "rgba(255,255,255,0)");
+      x.globalAlpha = 1; x.fillStyle = g; x.beginPath(); x.arc(ptr.x, ptr.y, r * 3, 0, TAU); x.fill();
+      x.globalCompositeOperation = "source-over"; x.fillStyle = "#000"; x.beginPath(); x.arc(ptr.x, ptr.y, r * .5, 0, TAU); x.fill();
+    }
+    x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
+    for (const o of ondas) { const a = clamp(1 - o.r / 700, 0, 1) * .35; if (a <= 0) continue; x.strokeStyle = `rgba(255,255,255,${a})`; x.lineWidth = 1; x.beginPath(); x.arc(o.x, o.y, o.r, 0, TAU); x.stroke(); }
   }
 
+  /* ---------- arranque ---------- */
+  muestrearTexto();
   ajustar();
-  iniciar(Math.floor(Math.random() * escenas.length));
-  cv.classList.add("listo");
   let espera;
-  addEventListener("resize", () => {
-    clearTimeout(espera);
-    espera = setTimeout(() => { ajustar(); iniciar(cur); if (quieto) escenas[cur].draw(ctx, W, H, t, 0, PAL); }, 150);
-  });
-  if (quieto) return; // sin animación: se queda el primer cuadro
-  cv.addEventListener("click", siguiente);
-  requestAnimationFrame(cuadro);
+  addEventListener("resize", () => { clearTimeout(espera); espera = setTimeout(ajustar, 120); });
+  cv.classList.add("listo");
+  if (quieto) {
+    paso = 1; FORMAS.hola(0); for (let i = 0; i < N; i++) { px[i] = tx[i]; py[i] = ty[i]; pz[i] = tz[i]; }
+    cam.pitch = .08; const dibujaQuieto = () => { for (let k = 0; k < 3; k++) cuadro(0); }; dibujaQuieto();
+    addEventListener("resize", () => setTimeout(dibujaQuieto, 200));
+    return;
+  }
+  /* entra como explosión desde el centro y forma la galaxia */
+  for (let i = 0; i < N; i++) { px[i] = (r1[i] - .5) * .05; py[i] = (r2[i] - .5) * .05; pz[i] = (r3[i] - .5) * .05; }
+  const pista = document.getElementById("pista");
+  if (pista) setTimeout(() => pista.classList.add("ver"), 1800), setTimeout(() => pista.classList.remove("ver"), 7500);
+  let ultimo = performance.now();
+  const bucle = (ahora) => {
+    const dt = Math.min(.04, Math.max(0, (ahora - ultimo) / 1000)); ultimo = ahora;
+    if (!document.hidden) cuadro(dt);
+    requestAnimationFrame(bucle);
+  };
+  requestAnimationFrame(bucle);
 })();
