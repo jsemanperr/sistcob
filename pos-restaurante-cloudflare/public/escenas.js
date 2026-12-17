@@ -222,7 +222,7 @@ function flow(o){
       for(let col=0;col<5;col++){
         c.strokeStyle=rgba(pal.dim,.35);c.lineWidth=1;c.setLineDash([2,4]);
         c.beginPath();c.moveTo(X[col]+.5,h*.085);c.lineTo(X[col]+.5,h*.95);c.stroke();c.setLineDash([]);
-        if(o.texto){c.font=F(9,600);c.textAlign="center";c.fillStyle=rgba(col===2?pal.acc:pal.dim,1);c.fillText(HD[col],X[col],h*.062+14)}
+        if(o.texto&&(w>=520||col===0||col===4)){c.font=F(9,600);c.textAlign="center";c.fillStyle=rgba(col===2?pal.acc:pal.dim,1);c.fillText(HD[col],X[col],h*.062+14)}
         for(let i=0;i<CN[col];i++){
           const y=Y(col,i);
           c.fillStyle=rgba(pal.bg,1);c.fillRect(X[col]-3.5,y-3.5,7,7);
