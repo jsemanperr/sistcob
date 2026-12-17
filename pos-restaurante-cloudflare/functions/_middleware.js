@@ -63,7 +63,7 @@ function procedencia(req, url, ua) {
 async function registrarVisita(env, req, url, ruta) {
   if (!env.JOS) return;
   const cf = req.cf || {}, ua = (req.headers.get("user-agent") || "").slice(0, 400);
-  const tipo = VISTA.test(ua) ? 2 : (!ua || BOT.test(ua)) ? 1 : 0;
+  const tipo = VISTA.test(ua) ? 2 : (!ua || BOT.test(ua) || !/^Mozilla\//.test(ua) || /JOS-|dashboard|prueba/i.test(ua)) ? 1 : 0;
   await env.JOS.prepare(
     "INSERT INTO visitas (ts, host, ruta, ip, pais, ciudad, region, lat, lon, org, asn, colo, ua, disp, nav, desde, idioma, tipo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
   ).bind(
