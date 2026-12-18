@@ -163,6 +163,7 @@ async function recibirVisita(env, req) {
     sonido: num(h.sonido, 0, 1), inclino: num(h.inclino, 0, 1), sacudio: num(h.sacudio, 0, 99), giro: num(h.giro, 0, 1), zoom: num(h.zoom, 0, 1),
     ubicacion: num(h.ubicacion, 0, 1), camara: num(h.camara, 0, 1), voz: num(h.voz, 0, 1) });
   const ip = req.headers.get("cf-connecting-ip") || "";
+  const cf = req.cf || {}, hdr = (k) => req.headers.get(k) || "";
   const gpc = d.gpc === 1 || req.headers.get("sec-gpc") === "1";
   const mas = gpc ? JSON.stringify({ gpc: 1 }) : JSON.stringify({ oscuro: num(d.o, 0, 1), idiomas: corto(d.l, 40), carga: num(d.c, 0, 60000), tactil: num(d.t, 0, 20), orient: corto(d.or, 20),
     nucleos: num(d.nuc, 0, 256), ram: num(d.ram, 0, 64), alm_u: num(d.au, 0, 1e12), alm_q: num(d.aq, 0, 1e13),
@@ -174,7 +175,11 @@ async function recibirVisita(env, req) {
     vista_w: num(d.vw, 0, 100000), vista_h: num(d.vh, 0, 100000), prof: num(d.pd, 0, 64), tz_off: num(d.tzo, -1440, 1440),
     audio_hz: num(d.sr, 0, 768000), heap_mb: num(d.mem, 0, 1048576), multi: num(d.ext, 0, 1),
     gama: corto(d.gam, 10), hdr: num(d.hdr, 0, 1), red_mov: num(d.rmo, 0, 1), punt: corto(d.punt, 10), hover: num(d.hov, 0, 1), alto_contraste: num(d.fc, 0, 1), locale: corto(d.loc, 60),
-    arq: corto(d.arq, 12), bits: corto(d.bits, 6), ua_full: corto(d.uaf, 120), conexion: corto(d.ct, 12), codecs: corto(d.cod, 30), capac: corto(d.cap, 80), adblock: num(d.ab, 0, 1) });
+    arq: corto(d.arq, 12), bits: corto(d.bits, 6), ua_full: corto(d.uaf, 120), conexion: corto(d.ct, 12), codecs: corto(d.cod, 30), capac: corto(d.cap, 80), adblock: num(d.ab, 0, 1),
+    idiomas_full: corto(d.lgs, 80), nav_tipo: corto(d.nt, 16), ttfb: num(d.ttfb, 0, 600000), bytes: num(d.tb, 0, 1e9),
+    contraste: corto(d.ctr, 8), invertido: num(d.inv, 0, 1), monocromo: num(d.mono, 0, 1), menos_datos: num(d.prd, 0, 1), refresco: corto(d.upd, 8), zoom_v: num(d.vvs * 100, 0, 100000),
+    continente: corto(cf.continent, 4), region_cod: corto(cf.regionCode, 8), ue: cf.isEUCountry === "1" ? 1 : 0, cifrado: corto(cf.tlsCipher, 40),
+    acc_idioma: corto(hdr("accept-language"), 80), sec_sitio: corto(hdr("sec-fetch-site"), 16), ahorro_hdr: hdr("save-data") === "on" ? 1 : 0, https_forzado: hdr("upgrade-insecure-requests") === "1" ? 1 : 0 });
   const fila = await env.JOS.prepare("SELECT id FROM visitas WHERE ip = ? AND ts >= ? ORDER BY id DESC LIMIT 1").bind(ip, new Date(Date.now() - 2 * 36e5).toISOString()).first().catch(() => null);
   if (!fila) return vacio;
   // Ubicación que la persona aceptó compartir con el permiso del navegador.

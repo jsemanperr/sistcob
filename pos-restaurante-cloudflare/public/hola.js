@@ -485,7 +485,12 @@
         loc: (() => { try { const o = Intl.DateTimeFormat().resolvedOptions(); return [o.locale, o.calendar, o.numberingSystem, o.hourCycle].filter(Boolean).join(" "); } catch { return ""; } })(),
         arq: alto && alto.architecture || "", bits: alto && alto.bitness || "",
         uaf: alto && (alto.uaFullVersion || (alto.fullVersionList || []).map((b) => b.brand + " " + b.version).join(", ")) || "",
-        ct: c.type || "", cod: cod, cap: caps.join(" "), ab: ab };
+        ct: c.type || "", cod: cod, cap: caps.join(" "), ab: ab,
+        lgs: (navigator.languages || []).join(","), nt: nav.type || "", ttfb: Math.round(nav.responseStart || 0), tb: nav.transferSize || 0,
+        ctr: mq("(prefers-contrast: more)") ? "mas" : mq("(prefers-contrast: less)") ? "menos" : "",
+        inv: mq("(inverted-colors: inverted)") ? 1 : 0, mono: mq("(monochrome)") ? 1 : 0, prd: mq("(prefers-reduced-data: reduce)") ? 1 : 0,
+        upd: mq("(update: fast)") ? "rapida" : mq("(update: slow)") ? "lenta" : "",
+        vvs: (window.visualViewport && Math.round(visualViewport.scale * 100) / 100) || 1 };
     }
     enviar(d);
   }
