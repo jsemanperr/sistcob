@@ -462,7 +462,7 @@
     if (gpc) d = { gpc: 1, s: Math.round((ahora - t0v) / 1000), h: est };
     else {
       const nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
-      d = { vid, vez, z: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""), p: `${screen.width}x${screen.height}@${Math.round((devicePixelRatio || 1) * 10) / 10}`,
+      d = { vid, vez, now: Date.now(), z: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""), p: `${screen.width}x${screen.height}@${Math.round((devicePixelRatio || 1) * 10) / 10}`,
         red: c.effectiveType || c.type || "", s: Math.round((ahora - t0v) / 1000), h: est,
         m: alto && alto.model || "", sv: alto && alto.platformVersion || "", o: matchMedia("(prefers-color-scheme: dark)").matches ? 1 : 0,
         l: (navigator.languages || []).slice(0, 3).join(" "), c: Math.round(nav.domContentLoadedEventEnd || 0), t: navigator.maxTouchPoints || 0,
