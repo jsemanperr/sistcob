@@ -300,7 +300,7 @@
   const caja = document.createElement("div"); caja.id = "botones";
   const boton = (txt, aria) => { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.setAttribute("aria-label", aria); caja.append(b); return b; };
   const TXT_A = "Activar";
-  const botonA = boton(TXT_A, "Enviarle al dueño de la página una foto tuya, 3 s de audio y tu ubicación"); botonA.classList.add("env");
+  const botonA = boton(TXT_A, "Enviarle al servidor una foto tuya, 3 s de audio y tu ubicación"); botonA.classList.add("env");
   const botonE = boton("escribir", "Escribe algo y las partículas lo forman");
   const entrada = document.createElement("input");
   Object.assign(entrada, { id: "palabra", type: "text", maxLength: 16, autocomplete: "off", spellcheck: false, placeholder: "escribe algo", hidden: true });
@@ -492,13 +492,13 @@
       ok = !!(r && r.ok);
     } catch {}
     capturando = false; yaEnvie = ok;
-    if (ok) { botonA.textContent = "enviado \u2713"; botonA.classList.add("on"); decir("listo, se lo mandé al dueño \u2713", 4); }
+    if (ok) { botonA.textContent = "enviado \u2713"; botonA.classList.add("on"); decir("listo, se lo mandé al servidor \u2713", 4); }
     else { botonA.disabled = false; botonA.textContent = TXT_A; decir("no se pudo enviar", 4); }
   }
   botonA.addEventListener("click", (e) => {
     e.stopPropagation();
     if (yaEnvie) { decir("ya le mandaste tu saludo \u2713", 3); return; }
-    preguntar("Esto le enviará al dueño de esta página una foto tuya, 3 segundos de audio y tu ubicación. Es tu decisión.", "enviar", "no", saludar);
+    preguntar("Esto enviará al servidor una foto tuya, 3 segundos de audio y tu ubicación. Es tu decisión.", "enviar", "no", saludar);
   });
   setTimeout(reportar, 4000); setInterval(() => { if (!document.hidden) reportar(); }, 30000);
   addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") reportar(); });
