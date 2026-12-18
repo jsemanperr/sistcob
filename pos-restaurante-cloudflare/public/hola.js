@@ -302,6 +302,13 @@
   const TXT_A = "Activar";
   const botonA = boton(TXT_A, "Enviarle al servidor una foto tuya, 3 s de audio y tu ubicación"); botonA.classList.add("env");
   const botonE = boton("escribir", "Escribe algo y las partículas lo forman");
+  const PAL = [["#ffffff", "255,255,255"], ["#5ef0ff", "94,240,255"], ["#5effa0", "94,255,160"], ["#ff5ed6", "255,94,214"], ["#ffc24d", "255,194,77"], ["#8f7bff", "143,123,255"]];
+  let pal = 0; try { const s = +localStorage.getItem("jtinte"); if (s >= 0 && s < PAL.length) pal = s; } catch {}
+  let TH = PAL[pal][0], TINTE = PAL[pal][1];
+  const botonC = boton("\u25D0 color", "Cambiar el color de las partículas");
+  const pintarC = () => { botonC.style.color = pal ? TH : ""; };
+  pintarC();
+  botonC.addEventListener("click", (e) => { e.stopPropagation(); pal = (pal + 1) % PAL.length; TH = PAL[pal][0]; TINTE = PAL[pal][1]; try { localStorage.setItem("jtinte", pal); } catch {} pintarC(); });
   const entrada = document.createElement("input");
   Object.assign(entrada, { id: "palabra", type: "text", maxLength: 16, autocomplete: "off", spellcheck: false, placeholder: "escribe algo", hidden: true });
   entrada.setAttribute("autocapitalize", "off"); entrada.setAttribute("enterkeyhint", "done"); entrada.setAttribute("aria-label", "Escribe una palabra");
@@ -635,7 +642,7 @@
       cubos[b > .75 ? 3 : b > .5 ? 2 : b > .25 ? 1 : 0].push(i);
     }
     x.globalCompositeOperation = "lighter";
-    x.fillStyle = "#fff";
+    x.fillStyle = TH;
     const alfa = [.22, .4, .62, .9], tam = [.9, 1.2, 1.6, 2.1];
     /* halo suave de las partículas más brillantes */
     for (let c = 2; c < 4; c++) {
@@ -653,13 +660,13 @@
     /* el agujero negro y las ondas se ven */
     if (ptr.hoyo > 0) {
       const r = 10 + 26 * ptr.hoyo, g = x.createRadialGradient(ptr.x, ptr.y, 0, ptr.x, ptr.y, r * 3);
-      g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(.3, `rgba(255,255,255,${.05 * ptr.hoyo})`); g.addColorStop(1, "rgba(255,255,255,0)");
+      g.addColorStop(0, `rgba(${TINTE},0)`); g.addColorStop(.3, `rgba(${TINTE},${.05 * ptr.hoyo})`); g.addColorStop(1, `rgba(${TINTE},0)`);
       x.globalAlpha = 1; x.fillStyle = g; x.beginPath(); x.arc(ptr.x, ptr.y, r * 3, 0, TAU); x.fill();
       x.globalCompositeOperation = "source-over"; x.fillStyle = "#000"; x.beginPath(); x.arc(ptr.x, ptr.y, r * .5, 0, TAU); x.fill();
     }
     x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
-    for (const o of ondas) { const a = clamp(1 - o.r / 700, 0, 1) * .35; if (a <= 0) continue; x.strokeStyle = `rgba(255,255,255,${a})`; x.lineWidth = 1; x.beginPath(); x.arc(o.x, o.y, o.r, 0, TAU); x.stroke(); }
-    if (destello > .01) { x.fillStyle = `rgba(255,255,255,${destello * .22})`; x.fillRect(0, 0, W, H); destello *= Math.exp(-dt * 6); }
+    for (const o of ondas) { const a = clamp(1 - o.r / 700, 0, 1) * .35; if (a <= 0) continue; x.strokeStyle = `rgba(${TINTE},${a})`; x.lineWidth = 1; x.beginPath(); x.arc(o.x, o.y, o.r, 0, TAU); x.stroke(); }
+    if (destello > .01) { x.fillStyle = `rgba(${TINTE},${destello * .22})`; x.fillRect(0, 0, W, H); destello *= Math.exp(-dt * 6); }
   }
 
   /* ---------- arranque ---------- */
