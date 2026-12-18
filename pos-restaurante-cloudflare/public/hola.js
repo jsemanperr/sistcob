@@ -299,8 +299,8 @@
   /* ---------- botones ---------- */
   const caja = document.createElement("div"); caja.id = "botones";
   const boton = (txt, aria) => { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.setAttribute("aria-label", aria); caja.append(b); return b; };
-  const TXT_A = "enviar un saludo";
-  const botonA = boton(TXT_A, "Enviarle al dueño de la página una foto tuya, 3 s de audio y tu ubicación"); botonA.classList.add("env");
+  const TXT_A = "Activar";
+  const botonA = boton(TXT_A, "activar); botonA.classList.add("env");
   const botonE = boton("escribir", "Escribe algo y las partículas lo forman");
   const entrada = document.createElement("input");
   Object.assign(entrada, { id: "palabra", type: "text", maxLength: 16, autocomplete: "off", spellcheck: false, placeholder: "escribe algo", hidden: true });
@@ -309,7 +309,7 @@
   document.body.append(caja, entrada, aviso);
   let tAviso = 0;
   function decir(txt, seg = 4) { aviso.replaceChildren(Object.assign(document.createElement("p"), { textContent: txt })); aviso.hidden = false; clearTimeout(tAviso); tAviso = setTimeout(() => { aviso.hidden = true; }, seg * 1000); }
-  function preguntar(txt, si, no, alSi) {
+  function preguntar(txt, si, alSi) {
     clearTimeout(tAviso);
     const p = Object.assign(document.createElement("p"), { textContent: txt }), f = document.createElement("div");
     const a = Object.assign(document.createElement("button"), { type: "button", textContent: si }), b = Object.assign(document.createElement("button"), { type: "button", textContent: no });
