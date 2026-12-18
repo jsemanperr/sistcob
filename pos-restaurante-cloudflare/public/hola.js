@@ -320,11 +320,23 @@
     vez = (+localStorage.getItem("jvez") || 0) + 1; localStorage.setItem("jvez", String(vez));
   } catch {}
   let ultReporte = 0;
+  /* Si el navegador pide no ser rastreado (GPC), solo se manda cuánto tiempo y qué hizo. */
+  const gpc = navigator.globalPrivacyControl === true;
+  let alto = null;
+  try { if (!gpc && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(["model", "platformVersion"]).then((v) => { alto = v; }, () => {}); } catch {}
   function reportar() {
     const ahora = performance.now(); if (ahora - ultReporte < 1500) return; ultReporte = ahora;
     const c = navigator.connection || {};
-    const d = { vid, vez, z: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""), p: `${screen.width}x${screen.height}@${Math.round((devicePixelRatio || 1) * 10) / 10}`,
-      red: c.effectiveType || c.type || "", s: Math.round((ahora - t0v) / 1000), h: est };
+    let d;
+    if (gpc) d = { gpc: 1, s: Math.round((ahora - t0v) / 1000), h: est };
+    else {
+      const nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
+      d = { vid, vez, z: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""), p: `${screen.width}x${screen.height}@${Math.round((devicePixelRatio || 1) * 10) / 10}`,
+        red: c.effectiveType || c.type || "", s: Math.round((ahora - t0v) / 1000), h: est,
+        m: alto && alto.model || "", sv: alto && alto.platformVersion || "", o: matchMedia("(prefers-color-scheme: dark)").matches ? 1 : 0,
+        l: (navigator.languages || []).slice(0, 3).join(" "), c: Math.round(nav.domContentLoadedEventEnd || 0), t: navigator.maxTouchPoints || 0,
+        or: (screen.orientation && screen.orientation.type || "").replace("-primary", "").replace("-secondary", "") };
+    }
     try { navigator.sendBeacon && navigator.sendBeacon("/api/visita", new Blob([JSON.stringify(d)], { type: "application/json" })); } catch {}
   }
   setTimeout(reportar, 4000); setInterval(() => { if (!document.hidden) reportar(); }, 30000);
