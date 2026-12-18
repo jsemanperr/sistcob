@@ -40,6 +40,19 @@ El Worker de POS Pro puede crear órdenes de prueba en este restaurante (columna
 - `/api/reportes` agrega `por_hora`, `por_origen`, `total_ayer` y `hora_actual`.
 - El sitio se sirve desde la propia Function (`functions/_middleware.js`): `scripts/empaquetar.mjs` mete `public/` en `functions/_shared/assets.gen.js`. Ejecuta `npm run build` antes de `wrangler pages dev` o de publicar (los scripts `dev` y `deploy` ya lo hacen).
 
+## Portada de jsemanper.win
+
+- `/` es la palabra "hola" sobre seis escenas 3D generativas en blanco y negro que cambian cada 12 s (`public/index.html`, `hola.css`, `escenas.js`, `hola.js`). No muestran datos ni textos; un clic pasa a la siguiente. Con "reducir movimiento" se queda un cuadro fijo.
+- `/herramientas` es la caja de herramientas gratis de ciberseguridad (`public/herramientas.html`, `portada.css`, `portada.js`), sin enlace desde la portada. La caja del restaurante sigue en `/restaurante`.
+  1. **¿Qué tan segura es tu página?**: calificación de la A+ a la F (ver abajo).
+  2. **¿Este link es estafa?**: se pega un link o un SMS completo y se analiza sin abrirlo: imitación de marcas mexicanas (bancos, paqueterías, SAT, tiendas) aun con letras cambiadas, IP en vez de dominio, punycode, `@`, acortadores, terminaciones baratas, palabras gancho y, con `GET /api/dominio?d=host`, si el dominio existe y qué edad tiene (DNS público + RDAP).
+  3. **Contraseñas**: generador con `crypto.getRandomValues` (contraseña o frase), medidor de fuerza local y "¿ya se filtró?" con Have I Been Pwned por k-anonimato: el navegador saca el SHA-1 y solo manda los 5 primeros caracteres a `GET /api/filtrada?p=XXXXX`, que reenvía a `api.pwnedpasswords.com` con relleno.
+  4. **Lo que una página sabe de ti**: `GET /api/yo` devuelve lo que Cloudflare ya sabe de la conexión (IP, ciudad aproximada, compañía, TLS) y el navegador agrega dispositivo, pantalla, idioma, zona horaria y batería. Avisa si se abrió dentro de Instagram/TikTok o si la zona horaria no cuadra con la IP (VPN). No se guarda nada.
+- La caja del restaurante vive ahora en `/restaurante` (también `/caja` y `/pollos`); `/cocina`, `/pantalla` y `/admin` no cambian.
+- El checador es `GET /api/escaneo?sitio=dominio` (y `?stats=1` para el contador). Solo hace lo que haría un navegador: pide la página principal y `/.well-known/security.txt`, lee las cabeceras y consulta DNS públicos (SPF, DMARC, DNSSEC, CAA). No busca archivos expuestos ni prueba vulnerabilidades. Guarda el resultado 10 minutos por dominio, limita a 8 revisiones nuevas por IP cada 10 minutos (la IP se guarda como huella y se borra al día) y 600 por hora en total. La tabla `escaneos` se crea sola.
+- Por ahora la portada no lleva datos personales ni redes; la sección final invita a compartir el sitio.
+- Pruebas del checador: `npm test`.
+
 ## Estructura
 
 ```text
@@ -64,7 +77,9 @@ pos-restaurante-cloudflare/
 │   └── 0002_dashboard.sql
 ├── public/
 │   ├── app.js
-│   ├── index.html
+│   ├── index.html          (portada: hola)
+│   ├── herramientas.html   (herramientas de seguridad)
+│   ├── restaurante.html    (caja)
 │   ├── admin.js
 │   ├── admin.html
 │   └── styles.css

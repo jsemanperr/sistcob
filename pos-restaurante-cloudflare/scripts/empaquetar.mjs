@@ -16,9 +16,10 @@ const TIPOS = {
   ".webmanifest": "application/manifest+json",
   ".webp": "image/webp",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
   ".txt": "text/plain; charset=utf-8",
 };
-const BINARIOS = new Set([".webp", ".png"]);
+const BINARIOS = new Set([".webp", ".png", ".jpg"]);
 
 /** Lista los archivos de public/ (incluidas subcarpetas como img/). */
 function archivos(dir, prefijo = "") {

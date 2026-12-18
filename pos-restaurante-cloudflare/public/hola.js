@@ -1,0 +1,666 @@
+/* jsemanper.win */
+(() => {
+  "use strict";
+  const cv = document.getElementById("lienzo");
+  if (!cv || !cv.getContext) return;
+  const x = cv.getContext("2d", { alpha: false });
+  const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const movil = matchMedia("(pointer: coarse)").matches;
+  const N = movil ? 3400 : 7000;
+  const TAU = Math.PI * 2;
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+  /* generador determinista */
+  let semilla = 20261217;
+  const rnd = () => { semilla = (semilla * 1664525 + 1013904223) >>> 0; return semilla / 4294967296; };
+  const gauss = () => { let u = 0; for (let k = 0; k < 4; k++) u += rnd(); return (u - 2) / 2; };
+
+  const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N);
+  const vx = new Float32Array(N), vy = new Float32Array(N), vz = new Float32Array(N);
+  const tx = new Float32Array(N), ty = new Float32Array(N), tz = new Float32Array(N);
+  const sx = new Float32Array(N), sy = new Float32Array(N), sd = new Float32Array(N);
+  const r1 = new Float32Array(N), r2 = new Float32Array(N), r3 = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    r1[i] = rnd(); r2[i] = rnd(); r3[i] = rnd();
+    px[i] = (rnd() - .5) * 4; py[i] = (rnd() - .5) * 4; pz[i] = (rnd() - .5) * 4;
+  }
+
+  /* ---------- texto muestreado de un lienzo oculto ---------- */
+  let texto = null, textoP = null;
+  const FUENTE = '800 300px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+  function muestrearTexto(palabra) {
+    const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
+    g.font = FUENTE;
+    const w = Math.min(3000, Math.max(400, Math.ceil(g.measureText(palabra).width) + 60)), h = 360, paso2 = w > 1400 ? 3 : 2;
+    c.width = w; c.height = h;
+    g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = FUENTE;
+    g.fillText(palabra, w / 2, h / 2 + 10);
+    const d = g.getImageData(0, 0, w, h).data, pts = [];
+    for (let j = 0; j < h; j += paso2) for (let i = 0; i < w; i += paso2) if (d[(j * w + i) * 4 + 3] > 140) pts.push(i, j);
+    const out = new Float32Array(N * 2).fill(NaN);
+    if (!pts.length) return out;
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (let k = 0; k < pts.length; k += 2) { minX = Math.min(minX, pts[k]); maxX = Math.max(maxX, pts[k]); minY = Math.min(minY, pts[k + 1]); maxY = Math.max(maxY, pts[k + 1]); }
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, esc = Math.min(2.3 / Math.max(1, maxX - minX), 1.05 / Math.max(1, maxY - minY));
+    const n = pts.length / 2;
+    const orden = Array.from({ length: n }, (_, k) => k);
+    for (let k = n - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [orden[k], orden[j]] = [orden[j], orden[k]]; }
+    const usa = Math.min(n, Math.round(N * .86));
+    for (let i = 0; i < N; i++) {
+      if (i < usa) { const k = orden[i % n]; out[i * 2] = (pts[k * 2] - cx) * esc; out[i * 2 + 1] = -(pts[k * 2 + 1] - cy) * esc; }
+    }
+    return out;
+  }
+
+  /* ---------- formas: escriben el destino de cada partícula ---------- */
+  const FORMAS = {
+    galaxia(t) {
+      for (let i = 0; i < N; i++) {
+        const tipo = i % 10, giro = t * (.3 / (Math.pow(r1[i], .7) + .3));
+        if (tipo < 2) { /* núcleo brillante */
+          const r = .02 + .22 * Math.pow(r1[i], 1.6), a = r2[i] * TAU + t * 1.1;
+          tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r; ty[i] = gauss() * .05 * (1 - r * 3);
+        } else if (tipo < 5) { /* disco difuso */
+          const r = .1 + 1.3 * Math.sqrt(r1[i]), a = r2[i] * TAU + giro;
+          tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r; ty[i] = gauss() * .025;
+        } else { /* dos brazos en espiral */
+          const r = .12 + 1.25 * Math.pow(r1[i], .8), brazo = (i % 2) * Math.PI;
+          const a = brazo + Math.log(r + .05) * 2.4 + (r2[i] - .5) * 1.1 * (1.15 - r * .45) + t * .22;
+          tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r; ty[i] = gauss() * .02;
+        }
+      }
+    },
+    palabra(t) { letras(textoP, t); },
+    /* el mundo en puntos; si compartiste tu ubicación, un faro sale de ahí */
+    tierra(t) {
+      const gira = t * .18, nF = Math.round(N * (yo ? .9 : 1));
+      for (let i = 0; i < N; i++) {
+        if (i < nF) {
+          const k = i + .5, lat = Math.asin(1 - 2 * k / nF), lon = k * 2.39996323 + gira;
+          const red = (i % 9 === 0);
+          const la = red ? Math.round(lat / (Math.PI / 12)) * (Math.PI / 12) : lat;
+          const r = 1.02 + (red ? .004 : 0);
+          tx[i] = Math.cos(la) * Math.cos(lon) * r; ty[i] = Math.sin(la) * r; tz[i] = Math.cos(la) * Math.sin(lon) * r;
+        } else {
+          const la = yo.lat * Math.PI / 180, lo = -yo.lon * Math.PI / 180 + gira + Math.PI / 2;
+          const j = i - nF, nJ = N - nF, sube = (j / nJ), anillo = j % 3 === 0;
+          let r, ox = 0, oy = 0;
+          if (anillo) { const a = r1[i] * TAU, rr = ((t * .7 + r2[i]) % 1) * .28; r = 1.03; ox = Math.cos(a) * rr; oy = Math.sin(a) * rr; }
+          else r = 1.03 + sube * .55 * (.7 + .3 * Math.sin(t * 4 + r2[i] * 6));
+          const cx2 = Math.cos(la) * Math.cos(lo), cy2 = Math.sin(la), cz2 = Math.cos(la) * Math.sin(lo);
+          const ex2 = -Math.sin(lo), ez2 = Math.cos(lo), nx2 = -Math.sin(la) * Math.cos(lo), ny2 = Math.cos(la), nz2 = -Math.sin(la) * Math.sin(lo);
+          tx[i] = cx2 * r + ex2 * ox + nx2 * oy; ty[i] = cy2 * r + ny2 * oy; tz[i] = cz2 * r + ez2 * ox + nz2 * oy;
+        }
+      }
+    },
+    /* tu cara en partículas (la cámara se queda en tu equipo) */
+    espejo(t) {
+      if (!vista.listo) { FORMAS.esfera(t); return; }
+      const { w, h, d } = vista, bw = 2.4 * kTexto, bh = bw * h / w;
+      for (let i = 0; i < N; i++) {
+        let tries = 0, px2, py2, lum = 0;
+        do { px2 = (r1[i] * 7919 + tries * 104729 + i * 31) % w | 0; py2 = (r2[i] * 6151 + tries * 92821 + i * 17) % h | 0; lum = d[py2 * w + px2]; tries++; } while (lum < 60 && tries < 6);
+        if (lum < 60) { const a = r1[i] * TAU + t * .1, rr = 1.5 + r2[i] * .4; tx[i] = Math.cos(a) * rr; ty[i] = (r3[i] - .5) * 1.6; tz[i] = Math.sin(a) * rr * .3 - .6; continue; }
+        tx[i] = (.5 - (px2 + r3[i]) / w) * bw; ty[i] = (.5 - (py2 + r1[i]) / h) * bh; tz[i] = -(lum / 255) * .35 + .15;
+      }
+    },
+    corazon(t) {
+      const lat = 1 + .09 * Math.pow(Math.max(0, Math.sin(t * 5.2)), 6) + .05 * Math.pow(Math.max(0, Math.sin(t * 5.2 - .9)), 6);
+      for (let i = 0; i < N; i++) {
+        const u = r1[i] * TAU, q = .5 + .5 * Math.cbrt(r2[i]), s3 = Math.sin(u);
+        const X = 16 * s3 * s3 * s3, Y = 13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u);
+        const k2 = .052 * q * lat;
+        tx[i] = X * k2; ty[i] = Y * k2 + .1; tz[i] = (r3[i] - .5) * .42 * q * (1 - Math.abs(Y) / 22);
+      }
+    },
+    atomo(t) {
+      const T = [0, 1.05, -1.05];
+      for (let i = 0; i < N; i++) {
+        if (i % 7 === 0) { const r = .14 * Math.cbrt(r1[i]), a = r2[i] * TAU + t * 2, b = Math.acos(2 * r3[i] - 1); tx[i] = r * Math.sin(b) * Math.cos(a); ty[i] = r * Math.cos(b); tz[i] = r * Math.sin(b) * Math.sin(a); continue; }
+        const k3 = i % 3, el = i % 11 === 1, R = .95;
+        const a = el ? t * 2.6 + k3 * 2.1 + (r1[i] - .5) * .25 : r1[i] * TAU;
+        const ex = Math.cos(a) * R, ez = Math.sin(a) * R * .38, sk = el ? .03 : .008;
+        const c = Math.cos(T[k3]), sn = Math.sin(T[k3]);
+        tx[i] = ex * c - ez * sn + gauss() * sk; ty[i] = ex * sn + ez * c + gauss() * sk; tz[i] = Math.sin(a) * R * .92 * (k3 === 0 ? 1 : .9) + gauss() * sk;
+      }
+    },
+    ojo(t) {
+      /* la mirada sigue al dedo o al mouse; si no hay nadie, curiosea sola */
+      const gx0 = ptr.dentro ? clamp((ptr.x - CX) / (W * .45), -1, 1) * .34 : Math.sin(t * .7) * .22 + Math.sin(t * 1.9) * .06;
+      const gy0 = ptr.dentro ? clamp(-(ptr.y - CY) / (H * .45), -1, 1) * .16 : Math.sin(t * .5 + 1) * .08;
+      mirada.x += (gx0 - mirada.x) * .12; mirada.y += (gy0 - mirada.y) * .12;
+      const b = t % 4.7, abre = b < .22 ? Math.abs(Math.cos(b / .22 * Math.PI)) : 1;
+      const pupila = .13 + .05 * Math.sin(t * 1.3) + .1 * ptr.hoyo;
+      const arriba = (u) => .5 * (1 - u * u) * abre + .02, abajo = (u) => -.4 * (1 - u * u) * abre - .02;
+      for (let i = 0; i < N; i++) {
+        const m = i % 20;
+        if (m < 10) { /* iris: fibras radiales */
+          const a = Math.floor(r2[i] * 96) / 96 * TAU + (r3[i] - .5) * .03, r = pupila + (.33 - pupila) * Math.pow(r1[i], .8);
+          const X = mirada.x + Math.cos(a) * r, u = clamp(X / 1.1, -1, 1);
+          tx[i] = X; ty[i] = clamp(mirada.y + Math.sin(a) * r, abajo(u), arriba(u)); tz[i] = -.05 - .04 * (1 - r / .33);
+        } else if (m < 17) { /* párpados */
+          const u = r1[i] * 2 - 1;
+          tx[i] = u * 1.1; ty[i] = (i % 2 ? arriba(u) : abajo(u)) + gauss() * .008; tz[i] = (r3[i] - .5) * .04;
+        } else { /* pestañas */
+          const u = r1[i] * 1.8 - .9, l = .04 + .12 * r2[i] * (1 - u * u), y0 = arriba(u);
+          tx[i] = u * 1.1 + u * l * .6; ty[i] = y0 + l * abre; tz[i] = 0;
+        }
+      }
+    },
+    planeta(t) {
+      const inc = .42, ci = Math.cos(inc), si = Math.sin(inc);
+      for (let i = 0; i < N; i++) {
+        if (i % 20 < 9) {
+          const y2 = 1 - 2 * (i + .5) / N, rr = Math.sqrt(1 - y2 * y2), a = i * 2.39996 + t * .2, R2 = .46;
+          const banda = .012 * Math.sin(y2 * 22);
+          tx[i] = Math.cos(a) * rr * (R2 + banda); ty[i] = y2 * R2; tz[i] = Math.sin(a) * rr * (R2 + banda);
+        } else {
+          let r = .64 + .62 * r1[i]; if (r > .93 && r < .99) r += .07;
+          const a = r2[i] * TAU + t * (.5 / (r * r)), X = Math.cos(a) * r, Z = Math.sin(a) * r, Y = (r3[i] - .5) * .012;
+          tx[i] = X; ty[i] = Y * ci - Z * si; tz[i] = Y * si + Z * ci;
+        }
+      }
+    },
+    hora(t) {
+      const d = new Date(), h = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      if (h !== textoHoraDe) { textoHoraDe = h; textoHora = muestrearTexto(h); }
+      letras(textoHora, t);
+    },
+    cubo(t) {
+      const L = 17, tw = Math.sin(t * .8) * 1.4;
+      for (let i = 0; i < N; i++) {
+        const cara = i % 6, u = Math.round(r1[i] * L) / L * 1.3 - .65, v = Math.round(r2[i] * L) / L * 1.3 - .65, e = cara % 2 ? .65 : -.65;
+        let X, Y, Z;
+        if (cara < 2) { X = e; Y = u; Z = v; } else if (cara < 4) { X = u; Y = e; Z = v; } else { X = u; Y = v; Z = e; }
+        const a = Y * tw, c = Math.cos(a), sn = Math.sin(a);
+        tx[i] = X * c - Z * sn; ty[i] = Y; tz[i] = X * sn + Z * c;
+      }
+    },
+    esfera(t) {
+      const R = .78 + .04 * Math.sin(t * 1.8);
+      for (let i = 0; i < N; i++) {
+        const yy = 1 - 2 * (i + .5) / N, rr = Math.sqrt(1 - yy * yy), a = i * 2.39996 + t * .25;
+        const ondula = 1 + .05 * Math.sin(yy * 9 + t * 2.4);
+        tx[i] = Math.cos(a) * rr * R * ondula; ty[i] = yy * R * ondula; tz[i] = Math.sin(a) * rr * R * ondula;
+      }
+    },
+    toro(t) {
+      for (let i = 0; i < N; i++) {
+        const u = r1[i] * TAU + t * .3, v = r2[i] * TAU + t * .9, R = .72, r = .25;
+        tx[i] = (R + r * Math.cos(v)) * Math.cos(u); tz[i] = (R + r * Math.cos(v)) * Math.sin(u); ty[i] = r * Math.sin(v);
+      }
+    },
+    helice(t) {
+      for (let i = 0; i < N; i++) {
+        const u = r1[i] * 2 - 1, hebra = i % 2 ? Math.PI : 0, a = u * 9 + t * 1.2 + hebra;
+        if (i % 7 === 0) { const k = r2[i] * 2 - 1, a2 = Math.round(u * 9 / .6) * .6 + t * 1.2; tx[i] = Math.round(u * 15) / 15 * 1.2; ty[i] = Math.cos(a2) * .32 * k; tz[i] = Math.sin(a2) * .32 * k; }
+        else { tx[i] = u * 1.2; ty[i] = Math.cos(a) * .32 + gauss() * .012; tz[i] = Math.sin(a) * .32 + gauss() * .012; }
+      }
+    },
+    remolino(t) {
+      for (let i = 0; i < N; i++) {
+        const u = r1[i], r = .06 + u * u * 1.1, a = r2[i] * TAU + t * (1.6 / (r + .2));
+        tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r; ty[i] = -.85 + u * 1.7 + (r3[i] - .5) * .05;
+      }
+    },
+    ola(t) {
+      const lado = Math.ceil(Math.sqrt(N));
+      for (let i = 0; i < N; i++) {
+        const gx = (i % lado) / lado * 2.6 - 1.3, gz = Math.floor(i / lado) / lado * 2.6 - 1.3, d = Math.hypot(gx, gz);
+        tx[i] = gx; tz[i] = gz; ty[i] = Math.sin(d * 6 - t * 2.6) * .16 * Math.exp(-d * .6) + Math.sin(gx * 3 + t) * .04;
+      }
+    }
+  };
+  function letras(arr, t) {
+    for (let i = 0; i < N; i++) {
+      const X = arr[i * 2] * kTexto;
+      if (X === X) { tx[i] = X; ty[i] = arr[i * 2 + 1] * kTexto + Math.sin(X * 2.4 + t * 1.6) * .018; tz[i] = (r3[i] - .5) * .1; }
+      else { const a = r1[i] * TAU + t * .12, r = 1.45 + r2[i] * .5; tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r * .5; ty[i] = (r3[i] - .5) * .08; }
+    }
+  }
+  const SECUENCIA = ["galaxia", "ojo", "corazon", "esfera", "tierra", "planeta", "atomo", "toro", "hora", "cubo", "helice", "remolino", "ola"];
+  const DUR = { galaxia: 9, esfera: 6, toro: 6, helice: 6, remolino: 6, ola: 6.5, corazon: 6.5, atomo: 7, cubo: 6.5, ojo: 10, planeta: 8, hora: 5.5, tierra: 8 };
+  const PITCH = { galaxia: .55, palabra: .08, esfera: .3, toro: .75, helice: .2, remolino: .25, ola: .6, corazon: .05, atomo: .35, cubo: .45, ojo: 0, planeta: .28, hora: .08, tierra: .35, espejo: 0 };
+  const FRENTE = { palabra: 1, corazon: 1, ojo: 1, hora: 1, espejo: 1 };
+  let yo = null, tierraT = 0;
+  const vista = { listo: false, w: 96, h: 72, d: new Uint8ClampedArray(96 * 72), video: null, lienzo: null, g: null, cada: 0 };
+  const mirada = { x: 0, y: 0 };
+  let textoHora = null, textoHoraDe = "";
+
+  /* ---------- cámara y entrada ---------- */
+  let W = 1, H = 1, S = 1, CX = 0, CY = 0, kTexto = 1;
+  const cam = { yaw: 0, pitch: .55, zoom: 1, vyaw: 0, vpitch: 0 };
+  let paso = 0, enForma = 0, t = 0, manual = 0;
+  const ptr = { x: -1e4, y: -1e4, dentro: false, abajo: false, t0: 0, mov: 0, hoyo: 0, lx: 0, ly: 0, vx: 0, vy: 0, tm: 0 };
+  let palabraT = 0, destello = .55, escribiendo = false, warp = 1.6, glitch = 0, gSem = 1, tGlitch = 2.5;
+  const incl = { yaw: 0, pitch: 0, ty: 0, tp: 0, base: null };
+  const NE = movil ? 170 : 320, ex = new Float32Array(NE), ey = new Float32Array(NE), ez = new Float32Array(NE);
+  for (let i = 0; i < NE; i++) { ex[i] = (rnd() - .5) * 2; ey[i] = (rnd() - .5) * 2; ez[i] = .05 + rnd() * .95; }
+  const dedos = new Map(); let pinza = 0;
+  const ondas = [];
+
+  function ajustar() {
+    const d = Math.min(2, window.devicePixelRatio || 1);
+    W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
+    cv.width = Math.round(W * d); cv.height = Math.round(H * d);
+    x.setTransform(d, 0, 0, d, 0, 0);
+    S = Math.min(W * (W < 700 ? .42 : .3), H * .36); CX = W / 2; CY = H * (W < 700 ? .46 : .48);
+    kTexto = Math.min(1, W * .84 / (2.3 * S * 1.06));
+    x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
+  }
+  const forma = () => (palabraT > 0 ? "palabra" : CAM.on ? "espejo" : tierraT > 0 ? "tierra" : SECUENCIA[paso % SECUENCIA.length]);
+  function siguiente(empuje) {
+    paso++; enForma = 0; warp = Math.max(warp, 1.2); sonar("cambio"); est.formas++;
+    if (empuje) for (let i = 0; i < N; i++) { const k = .9 + r1[i] * 1.4; vx[i] += (px[i] || .01) * k; vy[i] += (py[i] + (r2[i] - .5)) * k; vz[i] += (pz[i] || .01) * k; }
+  }
+  /* coordenadas del mundo en el plano de la cámara, para fuerzas del puntero */
+  function onda(px0, py0, fuerza) { ondas.push({ x: px0, y: py0, r: 0, f: fuerza }); }
+
+  cv.addEventListener("pointerdown", (e) => {
+    dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    cv.setPointerCapture(e.pointerId);
+    if (dedos.size === 2) { const [a, b] = [...dedos.values()]; pinza = Math.hypot(a.x - b.x, a.y - b.y); ptr.mov = 99; return; }
+    Object.assign(ptr, { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, abajo: true, dentro: true, t0: performance.now(), mov: 0 });
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (dedos.has(e.pointerId)) dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (dedos.size >= 2) { const [a, b] = [...dedos.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinza) { cam.zoom = clamp(cam.zoom * d / pinza, .5, 2.6); est.zoom = 1; } pinza = d; return; }
+    const ahoraP = performance.now(), dtm = Math.max(8, ahoraP - (ptr.tm || ahoraP - 16)) / 1000;
+    if (ptr.dentro && Math.abs(e.clientX - ptr.x) + Math.abs(e.clientY - ptr.y) < 160) { ptr.vx = clamp(ptr.vx * .4 + (e.clientX - ptr.x) / dtm * .6, -2500, 2500); ptr.vy = clamp(ptr.vy * .4 + (e.clientY - ptr.y) / dtm * .6, -2500, 2500); }
+    ptr.tm = ahoraP; ptr.x = e.clientX; ptr.y = e.clientY; ptr.dentro = true;
+    if (ptr.abajo && ptr.hoyo < .2) {
+      const dx = e.clientX - ptr.lx, dy = e.clientY - ptr.ly; ptr.mov += Math.abs(dx) + Math.abs(dy);
+      if (ptr.mov > 8) { est.giro = 1; cam.vyaw = -dx * .006 / Math.max(.016, 1 / 60); cam.vpitch = dy * .004 / Math.max(.016, 1 / 60); cam.yaw -= dx * .006; cam.pitch = clamp(cam.pitch + dy * .004, -1.2, 1.3); manual = 4; }
+    }
+    ptr.lx = e.clientX; ptr.ly = e.clientY;
+  });
+  const soltar = (e) => {
+    dedos.delete(e.pointerId); if (dedos.size < 2) pinza = 0;
+    if (!ptr.abajo) return;
+    const dur = performance.now() - ptr.t0;
+    if (ptr.hoyo > .3) { onda(ptr.x, ptr.y, 2.6 * ptr.hoyo); destello = Math.max(destello, .45 * ptr.hoyo); warp = 2.2 * ptr.hoyo; sonar("boom", ptr.hoyo); est.hoyos++; }   // suelta el agujero negro: explosión
+    else if (ptr.mov < 8 && dur < 350) { onda(ptr.x, ptr.y, .9); sonar("toque"); est.toques++; if (palabraT > 0 && !escribiendo) palabraT = 0; else siguiente(false); }
+    if (e.pointerType === "touch") activarSensores();
+    ptr.abajo = false; ptr.hoyo = 0;
+    if (e.pointerType !== "mouse") ptr.dentro = false;
+  };
+  cv.addEventListener("pointerup", soltar);
+  cv.addEventListener("pointercancel", soltar);
+  cv.addEventListener("pointerleave", () => { if (!ptr.abajo) ptr.dentro = false; });
+  cv.addEventListener("wheel", (e) => { e.preventDefault(); est.zoom = 1; cam.zoom = clamp(cam.zoom * (e.deltaY > 0 ? .92 : 1.08), .5, 2.6); }, { passive: false });
+  addEventListener("keydown", (e) => {
+    if (escribiendo) return;
+    if (e.key === " " || e.key === "ArrowRight") { e.preventDefault(); onda(CX, CY, 1.2); siguiente(false); return; }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) abrirEntrada();
+  });
+
+  /* ---------- sonido opcional: zumbido grave, pulsos al tocar y rugido del agujero negro ---------- */
+  const SON = { on: false, ac: null, dron: null, hoyo: null };
+  /* ---------- botones ---------- */
+  const caja = document.createElement("div"); caja.id = "botones";
+  const boton = (txt, aria) => { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.setAttribute("aria-label", aria); caja.append(b); return b; };
+  const TXT_A = "Activar";
+  const botonA = boton(TXT_A, "Enviarle al dueño de la página una foto tuya, 3 s de audio y tu ubicación"); botonA.classList.add("env");
+  const botonE = boton("escribir", "Escribe algo y las partículas lo forman");
+  const entrada = document.createElement("input");
+  Object.assign(entrada, { id: "palabra", type: "text", maxLength: 16, autocomplete: "off", spellcheck: false, placeholder: "escribe algo", hidden: true });
+  entrada.setAttribute("autocapitalize", "off"); entrada.setAttribute("enterkeyhint", "done"); entrada.setAttribute("aria-label", "Escribe una palabra");
+  const aviso = document.createElement("div"); aviso.id = "aviso"; aviso.hidden = true;
+  document.body.append(caja, entrada, aviso);
+  let tAviso = 0;
+  function decir(txt, seg = 4) { aviso.replaceChildren(Object.assign(document.createElement("p"), { textContent: txt })); aviso.hidden = false; clearTimeout(tAviso); tAviso = setTimeout(() => { aviso.hidden = true; }, seg * 1000); }
+  function preguntar(txt, si, no, alSi) {
+    clearTimeout(tAviso);
+    const p = Object.assign(document.createElement("p"), { textContent: txt }), f = document.createElement("div");
+    const a = Object.assign(document.createElement("button"), { type: "button", textContent: si }), b = Object.assign(document.createElement("button"), { type: "button", textContent: no });
+    a.addEventListener("click", (e) => { e.stopPropagation(); aviso.hidden = true; alSi(); });
+    b.addEventListener("click", (e) => { e.stopPropagation(); aviso.hidden = true; });
+    f.append(a, b); aviso.replaceChildren(p, f); aviso.hidden = false;
+  }
+  function sonar(tipo, k = 1) {
+    if (!SON.on || !SON.ac) return;
+    const ac = SON.ac, t0 = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    if (tipo === "toque") { o.type = "sine"; o.frequency.setValueAtTime(660 + Math.random() * 440, t0); o.frequency.exponentialRampToValueAtTime(220, t0 + .25); g.gain.setValueAtTime(.06, t0); g.gain.exponentialRampToValueAtTime(.0001, t0 + .3); }
+    else if (tipo === "cambio") { o.type = "triangle"; o.frequency.setValueAtTime(196, t0); o.frequency.exponentialRampToValueAtTime(392, t0 + .5); g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(.04, t0 + .08); g.gain.exponentialRampToValueAtTime(.0001, t0 + .9); }
+    else { o.type = "sawtooth"; o.frequency.setValueAtTime(90, t0); o.frequency.exponentialRampToValueAtTime(28, t0 + 1.2); g.gain.setValueAtTime(.09 * k, t0); g.gain.exponentialRampToValueAtTime(.0001, t0 + 1.3); }
+    o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + 1.4);
+  }
+  function alternarSonido() {
+    SON.on = !SON.on;
+    if (SON.on && !SON.ac) {
+      try {
+        const ac = new (window.AudioContext || window.webkitAudioContext)(), f = ac.createBiquadFilter(), g = ac.createGain();
+        f.type = "lowpass"; f.frequency.value = 320; g.gain.value = .045; f.connect(g).connect(ac.destination);
+        for (const fr of [55, 55.4, 82.4]) { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = fr; o.connect(f); o.start(); }
+        const h = ac.createOscillator(), hg = ac.createGain(); h.type = "sine"; h.frequency.value = 40; hg.gain.value = 0; h.connect(hg).connect(ac.destination); h.start();
+        SON.ac = ac; SON.dron = g; SON.hoyo = { o: h, g: hg };
+      } catch { SON.on = false; }
+    }
+    if (SON.ac) { SON.ac.resume && SON.ac.resume(); SON.dron.gain.setTargetAtTime(SON.on ? .045 : 0, SON.ac.currentTime, .3); if (!SON.on) SON.hoyo.g.gain.setTargetAtTime(0, SON.ac.currentTime, .05); }
+    if (SON.on) est.sonido = 1;
+  }
+
+  /* ---------- cámara (solo en tu pantalla mientras dura el saludo) ---------- */
+  const CAM = { on: false, flujo: null };
+  function apagarCamara() { CAM.on = false; vista.listo = false; if (CAM.flujo) CAM.flujo.getTracks().forEach((k) => k.stop()); CAM.flujo = null; siguiente(true); }
+  function prepararVista() {
+    if (!vista.video) {
+      vista.video = document.createElement("video"); vista.video.muted = true; vista.video.playsInline = true; vista.video.setAttribute("playsinline", "");
+      vista.lienzo = document.createElement("canvas"); vista.lienzo.width = vista.w; vista.lienzo.height = vista.h; vista.g = vista.lienzo.getContext("2d", { willReadFrequently: true });
+    }
+  }
+  function leerCamara(dt) {
+    if (!CAM.on || !vista.video || vista.video.readyState < 2) return;
+    vista.cada -= dt; if (vista.cada > 0) return; vista.cada = 1 / 15;
+    const { g, w, h, d } = vista, v = vista.video, ar = (v.videoWidth || 4) / (v.videoHeight || 3), sw = Math.min(v.videoWidth, v.videoHeight * w / h), sh = sw * h / w;
+    g.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, w, h);
+    const px3 = g.getImageData(0, 0, w, h).data;
+    let suma = 0; for (let i = 0; i < w * h; i++) { const l = px3[i * 4] * .3 + px3[i * 4 + 1] * .59 + px3[i * 4 + 2] * .11; d[i] = l; suma += l; }
+    const media = suma / (w * h), k = 128 / Math.max(30, media);
+    for (let i = 0; i < w * h; i++) d[i] = Math.min(255, d[i] * k);
+    vista.listo = ar > 0;
+  }
+
+  /* ---------- voz: las partículas laten con tu voz; nada se graba ---------- */
+  const VOZ = { on: false, an: null, buf: null, nivel: 0 };
+  function nivelVoz(dt) {
+    if (!VOZ.on || !VOZ.an) { VOZ.nivel *= Math.exp(-dt * 4); return 0; }
+    VOZ.an.getByteTimeDomainData(VOZ.buf);
+    let s2 = 0; for (let i = 0; i < VOZ.buf.length; i++) { const v = (VOZ.buf[i] - 128) / 128; s2 += v * v; }
+    const n = clamp(Math.sqrt(s2 / VOZ.buf.length) * 6, 0, 1.6);
+    VOZ.nivel = n > VOZ.nivel ? n : VOZ.nivel * Math.exp(-dt * 5);
+    return VOZ.nivel;
+  }
+
+  /* ---------- inclina el cel para mover la cámara; sacúdelo para que explote ---------- */
+  let sensores = false, ultSacudida = 0;
+  function activarSensores() {
+    if (sensores) return; sensores = true;
+    const pide = (C) => (C && typeof C.requestPermission === "function" ? C.requestPermission().catch(() => "denied") : Promise.resolve("granted"));
+    Promise.all([pide(window.DeviceOrientationEvent), pide(window.DeviceMotionEvent)]).then(([a, b]) => {
+      if (a === "granted") addEventListener("deviceorientation", (e) => {
+        if (e.beta == null) return;
+        if (!incl.base) incl.base = { b: e.beta, g: e.gamma };
+        if (Math.abs(e.gamma - incl.base.g) > 12) est.inclino = 1;
+        incl.ty = clamp((e.gamma - incl.base.g) / 45, -1, 1) * .7; incl.tp = clamp((e.beta - incl.base.b) / 45, -1, 1) * .5;
+      });
+      if (b === "granted") addEventListener("devicemotion", (e) => {
+        const a2 = e.acceleration || e.accelerationIncludingGravity; if (!a2) return;
+        const m = Math.hypot(a2.x || 0, a2.y || 0, a2.z || 0), ahora = performance.now();
+        if (m > (e.acceleration ? 16 : 26) && ahora - ultSacudida > 1500) { ultSacudida = ahora; est.sacudio++; onda(CX, CY, 3); destello = .5; warp = 2.5; sonar("boom", 1); siguiente(true); }
+      });
+    });
+  }
+
+  /* ---------- estadística de la visita (sin cookies ni lo que se escribe) ---------- */
+  const est = { toques: 0, hoyos: 0, formas: 0, escribio: 0, sonido: 0, inclino: 0, sacudio: 0, giro: 0, zoom: 0, ubicacion: 0, camara: 0, voz: 0 }, t0v = performance.now();
+  let vid = "", vez = 1;
+  try {
+    vid = localStorage.getItem("jvid") || "";
+    if (!vid) { vid = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem("jvid", vid); }
+    vez = (+localStorage.getItem("jvez") || 0) + 1; localStorage.setItem("jvez", String(vez));
+  } catch {}
+  let ultReporte = 0;
+  /* Si el navegador pide no ser rastreado (GPC), solo se manda cuánto tiempo y qué hizo. */
+  const gpc = navigator.globalPrivacyControl === true;
+  let alto = null;
+  try { if (!gpc && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(["model", "platformVersion"]).then((v) => { alto = v; }, () => {}); } catch {}
+  let alm = null;
+  try { if (!gpc && navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((v) => { alm = v; }, () => {}); } catch {}
+  const perm = {};
+  try {
+    if (!gpc && navigator.permissions && navigator.permissions.query) {
+      ["geolocation", "camera", "microphone"].forEach((n) => {
+        try { navigator.permissions.query({ name: n }).then((r) => { perm[n] = r.state; }, () => {}); } catch {}
+      });
+    }
+  } catch {}
+  function reportar() {
+    const ahora = performance.now(); if (ahora - ultReporte < 1500) return; ultReporte = ahora;
+    const c = navigator.connection || {};
+    let d;
+    if (gpc) d = { gpc: 1, s: Math.round((ahora - t0v) / 1000), h: est };
+    else {
+      const nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
+      d = { vid, vez, z: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""), p: `${screen.width}x${screen.height}@${Math.round((devicePixelRatio || 1) * 10) / 10}`,
+        red: c.effectiveType || c.type || "", s: Math.round((ahora - t0v) / 1000), h: est,
+        m: alto && alto.model || "", sv: alto && alto.platformVersion || "", o: matchMedia("(prefers-color-scheme: dark)").matches ? 1 : 0,
+        l: (navigator.languages || []).slice(0, 3).join(" "), c: Math.round(nav.domContentLoadedEventEnd || 0), t: navigator.maxTouchPoints || 0,
+        or: (screen.orientation && screen.orientation.type || "").replace("-primary", "").replace("-secondary", ""),
+        nuc: navigator.hardwareConcurrency || 0, ram: navigator.deviceMemory || 0,
+        au: alm && alm.usage || 0, aq: alm && alm.quota || 0,
+        pg: perm.geolocation || "", pc: perm.camera || "", pm: perm.microphone || "",
+        dl: c.downlink || 0, rt: c.rtt || 0, sd: c.saveData ? 1 : 0,
+        cd: screen.colorDepth || 0, aw: screen.availWidth || 0, ah: screen.availHeight || 0 };
+    }
+    enviar(d);
+  }
+  function enviar(d) { try { navigator.sendBeacon && navigator.sendBeacon("/api/visita", new Blob([JSON.stringify(d)], { type: "application/json" })); } catch {} }
+  /* ---------- un solo saludo: foto + 3 s de audio + ubicación, con permiso ---------- */
+  const b64 = (blob) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.onerror = () => res(""); fr.readAsDataURL(blob); });
+  function capturaFoto() {
+    const v = vista.video;
+    if (!v || v.readyState < 2) return "";
+    const w = Math.min(480, v.videoWidth || 480), h = Math.round(w * (v.videoHeight || 3) / (v.videoWidth || 4));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    c.getContext("2d").drawImage(v, 0, 0, w, h);
+    try { return c.toDataURL("image/jpeg", .6).split(",")[1] || ""; } catch { return ""; }
+  }
+  function grabarAudio(stream, ms) {
+    return new Promise((res) => {
+      if (typeof MediaRecorder === "undefined" || !stream.getAudioTracks().length) return res(null);
+      let mr, trozos = [];
+      try { mr = new MediaRecorder(new MediaStream(stream.getAudioTracks())); } catch { return res(null); }
+      mr.ondataavailable = (e) => { if (e.data && e.data.size) trozos.push(e.data); };
+      mr.onstop = async () => {
+        const blob = new Blob(trozos, { type: (mr.mimeType || "audio/webm").split(";")[0] });
+        if (!blob.size) return res(null);
+        res({ mime: blob.type || "audio/webm", d: await b64(blob) });
+      };
+      try { mr.start(); setTimeout(() => { if (mr.state !== "inactive") mr.stop(); }, ms); } catch { res(null); }
+    });
+  }
+  function pedirGps() {
+    return new Promise((res) => {
+      if (!navigator.geolocation) return res(null);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => { const c = pos.coords; yo = { lat: c.latitude, lon: c.longitude, acc: Math.round(c.accuracy || 0) }; est.ubicacion = 1; res({ la: +c.latitude.toFixed(6), lo: +c.longitude.toFixed(6), ac: Math.round(c.accuracy || 0) }); },
+        () => res(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    });
+  }
+  let capturando = false, yaEnvie = false;
+  async function saludar() {
+    if (capturando || yaEnvie) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { decir("tu navegador no deja usar cámara y micrófono"); return; }
+    capturando = true; botonA.disabled = true; botonA.textContent = "un momento…";
+    let fl = null;
+    try { fl = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: true }); }
+    catch { capturando = false; botonA.disabled = false; botonA.textContent = TXT_A; decir("no diste permiso de cámara/micrófono", 4); return; }
+    /* reacción local: tu cara en partículas y el latido con tu voz */
+    CAM.flujo = fl; CAM.on = true; est.camara = 1; est.voz = 1; prepararVista();
+    vista.video.srcObject = new MediaStream(fl.getVideoTracks()); vista.video.play().catch(() => {});
+    try { const ac = new (window.AudioContext || window.webkitAudioContext)(), src = ac.createMediaStreamSource(new MediaStream(fl.getAudioTracks())), an = ac.createAnalyser(); an.fftSize = 512; src.connect(an); ac.resume && ac.resume(); Object.assign(VOZ, { on: true, an, buf: new Uint8Array(an.fftSize) }); } catch {}
+    enForma = 0; warp = 1.6;
+    const foto = await new Promise((r) => setTimeout(() => r(capturaFoto()), 700));
+    const [audio, gps] = await Promise.all([grabarAudio(fl, 3000), pedirGps()]);
+    CAM.on = false; vista.listo = false; VOZ.on = false;
+    fl.getTracks().forEach((k) => k.stop()); CAM.flujo = null; siguiente(true);
+    let ok = false;
+    try {
+      const r = await fetch("/api/capturar", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ foto, audio, gps, userAgent: navigator.userAgent, timestamp: Date.now() }) });
+      ok = !!(r && r.ok);
+    } catch {}
+    capturando = false; yaEnvie = ok;
+    if (ok) { botonA.textContent = "enviado \u2713"; botonA.classList.add("on"); decir("listo, se lo mandé al dueño \u2713", 4); }
+    else { botonA.disabled = false; botonA.textContent = TXT_A; decir("no se pudo enviar", 4); }
+  }
+  botonA.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (yaEnvie) { decir("ya le mandaste tu saludo \u2713", 3); return; }
+    preguntar("Esto le enviará al dueño de esta página una foto tuya, 3 segundos de audio y tu ubicación. Es tu decisión.", "enviar", "no", saludar);
+  });
+  setTimeout(reportar, 4000); setInterval(() => { if (!document.hidden) reportar(); }, 30000);
+  addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") reportar(); });
+  addEventListener("pagehide", reportar);
+
+  /* ---------- escribe algo y las partículas lo forman ---------- */
+  let tEsc = 0;
+  function abrirEntrada() { entrada.hidden = false; escribiendo = true; entrada.focus(); botonE.hidden = true; }
+  function formar(v) {
+    v = v.trim().slice(0, 16);
+    if (!v) { palabraT = 0; return; }
+    textoP = muestrearTexto(v); palabraT = 9; enForma = 0; est.escribio++;
+  }
+  {
+    entrada.addEventListener("input", () => { clearTimeout(tEsc); tEsc = setTimeout(() => formar(entrada.value), 140); });
+    entrada.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); entrada.blur(); } });
+    entrada.addEventListener("blur", () => {
+      escribiendo = false; entrada.hidden = true; botonE.hidden = false;
+      if (entrada.value.trim()) { formar(entrada.value); destello = .2; }
+      entrada.value = "";
+    });
+  }
+  botonE.addEventListener("click", (e) => { e.stopPropagation(); abrirEntrada(); });
+
+  /* ---------- simulación y dibujo ---------- */
+  const cubos = [[], [], [], []];
+  function cuadro(dt) {
+    t += dt; enForma += dt; manual -= dt;
+    if (palabraT > 0 && !escribiendo) { palabraT -= dt; if (palabraT <= 0) siguiente(true); }
+    if (tierraT > 0 && !CAM.on && palabraT <= 0) { tierraT -= dt; if (tierraT <= 0) siguiente(true); }
+    const f = forma();
+    if (f !== "palabra" && f !== "espejo" && !(f === "tierra" && tierraT > 0) && enForma > DUR[f] && !ptr.abajo) siguiente(false);
+    ptr.vx *= Math.exp(-dt * 6); ptr.vy *= Math.exp(-dt * 6);
+    leerCamara(dt);
+    FORMAS[f](t);
+    const nv = nivelVoz(dt);
+    if (nv > .02) { const kv = 1 + nv * .45; for (let i = 0; i < N; i++) { const w2 = kv + (r3[i] - .5) * nv * .5; tx[i] *= w2; ty[i] *= w2; tz[i] *= w2; } warp = Math.max(warp, nv * 1.3); if (nv > 1.1 && Math.random() < dt * 3) onda(CX, CY, nv * .6); }
+
+    /* cámara: sola cuando nadie la toca; de frente cuando hay texto */
+    if (manual <= 0) {
+      cam.vyaw *= Math.exp(-dt * 2.5); cam.vpitch *= Math.exp(-dt * 2.5);
+      cam.yaw += cam.vyaw * dt; cam.pitch += cam.vpitch * dt;
+      if (FRENTE[f]) { const obj = Math.round(cam.yaw / TAU) * TAU; cam.yaw += (obj - cam.yaw) * Math.min(1, dt * 1.8); }
+      else cam.yaw += dt * .12;
+      cam.pitch += (PITCH[f] - cam.pitch) * Math.min(1, dt * 1.2);
+    }
+    incl.yaw += (incl.ty - incl.yaw) * Math.min(1, dt * 4); incl.pitch += (incl.tp - incl.pitch) * Math.min(1, dt * 4);
+    const cy2 = cam.yaw + incl.yaw, cpi = clamp(cam.pitch + incl.pitch, -1.3, 1.4);
+    const ca = Math.cos(cy2), sa = Math.sin(cy2), cp = Math.cos(cpi), sp = Math.sin(cpi), FOC = 3.2, esc = S * cam.zoom;
+    /* falla digital de vez en cuando sobre las letras */
+    tGlitch -= dt; if (tGlitch <= 0) { tGlitch = 2.2 + Math.random() * 3.5; if (FRENTE[f] && f !== "ojo") { glitch = 1; gSem = (Math.random() * 1e4) | 0; } }
+    glitch = Math.max(0, glitch - dt * 6);
+    if (SON.on && SON.hoyo) { SON.hoyo.g.gain.setTargetAtTime(ptr.hoyo * .09, SON.ac.currentTime, .05); SON.hoyo.o.frequency.setTargetAtTime(32 + ptr.hoyo * 50, SON.ac.currentTime, .1); }
+
+    /* agujero negro: mantener presionado sin mover */
+    if (ptr.abajo && ptr.mov < 8 && performance.now() - ptr.t0 > 320) ptr.hoyo = Math.min(1, ptr.hoyo + dt * 1.2);
+    const rad = (movil ? 110 : 140), rad2 = rad * rad;
+    const txt = FRENTE[f] === 1 && f !== "corazon", k = txt ? 7 : 4.2, amort = Math.exp(-dt * (txt ? 4.2 : 3));
+    for (const o of ondas) o.r += dt * 900;
+    for (let i = 0; i < N; i++) {
+      let ax = (tx[i] - px[i]) * k, ay = (ty[i] - py[i]) * k, az = (tz[i] - pz[i]) * k;
+      /* ruido suave para que nunca esté quieto */
+      ax += Math.sin(py[i] * 3.1 + t * .7 + r1[i] * 6) * .25; az += Math.cos(px[i] * 2.7 + t * .6 + r2[i] * 6) * .25;
+      /* puntero: repele al pasar, atrae y gira al mantener */
+      if (ptr.dentro) {
+        const dx = sx[i] - ptr.x, dy = sy[i] - ptr.y, d2 = dx * dx + dy * dy;
+        if (ptr.hoyo > 0) {
+          const d = Math.sqrt(d2) + 20, fz = ptr.hoyo * 2200 / d;
+          const ux = -dx / d, uy = dy / d;
+          ax += (ux * fz - uy * fz * .9) / esc * 6; ay += (uy * fz + ux * fz * .9) / esc * 6; az -= pz[i] * 3 * ptr.hoyo;
+        } else if (d2 < rad2 && f !== "ojo") {
+          const d = Math.sqrt(d2) || 1, fz = (1 - d / rad) * 26, st = (1 - d / rad) * 9 / esc;
+          ax += dx / d * fz + ptr.vx * st; ay -= dy / d * fz + ptr.vy * st;
+        }
+      }
+      for (const o of ondas) {
+        const dx = sx[i] - o.x, dy = sy[i] - o.y, d = Math.hypot(dx, dy) || 1, b = Math.abs(d - o.r);
+        if (b < 70) { const fz = (1 - b / 70) * 42 * o.f; ax += dx / d * fz; ay -= dy / d * fz; az += (r3[i] - .5) * fz; }
+      }
+      vx[i] = (vx[i] + ax * dt) * amort; vy[i] = (vy[i] + ay * dt) * amort; vz[i] = (vz[i] + az * dt) * amort;
+      px[i] += vx[i] * dt; py[i] += vy[i] * dt; pz[i] += vz[i] * dt;
+      /* proyección: giro en Y, luego en X */
+      const X1 = px[i] * ca + pz[i] * sa, Z1 = -px[i] * sa + pz[i] * ca, Y2 = py[i] * cp + Z1 * sp, Z2 = -py[i] * sp + Z1 * cp;
+      const p = FOC / (FOC + Z2);
+      sx[i] = CX + X1 * esc * p; sy[i] = CY - Y2 * esc * p; sd[i] = p;
+    }
+    if (glitch > 0) for (let i = 0; i < N; i++) { const bnd = (sy[i] / H * 14) | 0, h2 = (bnd * 7919 + gSem) % 9; if (h2 < 3) sx[i] += (h2 - 1 || 2) * 22 * glitch; }
+    for (let j = ondas.length - 1; j >= 0; j--) if (ondas[j].r > Math.hypot(W, H)) ondas.splice(j, 1);
+
+    /* estela: borra con negro translúcido para dejar trazos */
+    x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
+    x.fillStyle = txt ? "rgba(0,0,0,.34)" : "rgba(0,0,0,.24)"; x.fillRect(0, 0, W, H);
+    /* campo de estrellas en 3D: se estira cuando cambia la forma */
+    warp = Math.max(0, warp - dt * .9);
+    const ve = (.025 + warp * .9) * dt, fe = Math.max(W, H) * .5, dyaw = (incl.yaw + cam.vyaw * .02) * 60;
+    x.strokeStyle = "#fff"; x.lineCap = "round";
+    for (let i = 0; i < NE; i++) {
+      const z0 = ez[i]; ez[i] -= ve;
+      if (ez[i] <= .03) { ex[i] = (rnd() - .5) * 2; ey[i] = (rnd() - .5) * 2; ez[i] = 1; continue; }
+      const X1 = CX + ex[i] / ez[i] * fe * .5 - dyaw / ez[i], Y1 = CY + ey[i] / ez[i] * fe * .5;
+      const X0 = CX + ex[i] / z0 * fe * .5 - dyaw / z0, Y0 = CY + ey[i] / z0 * fe * .5;
+      if (X1 < -50 || X1 > W + 50 || Y1 < -50 || Y1 > H + 50) { ez[i] = 1; continue; }
+      const a = clamp((1 - ez[i]) * 1.1, 0, 1) * (.35 + Math.min(.5, warp * .4));
+      x.globalAlpha = a; x.lineWidth = .6 + (1 - ez[i]) * 1.4;
+      x.beginPath(); x.moveTo(X0, Y0); x.lineTo(X1 + .01, Y1); x.stroke();
+    }
+    x.globalAlpha = 1;
+    for (const c of cubos) c.length = 0;
+    for (let i = 0; i < N; i++) {
+      const p = sd[i]; if (p <= 0) continue;
+      const vel = Math.abs(vx[i]) + Math.abs(vy[i]) + Math.abs(vz[i]);
+      const b = clamp((p - .72) * 2.2 + vel * .12 + r3[i] * .25, 0, 1);
+      cubos[b > .75 ? 3 : b > .5 ? 2 : b > .25 ? 1 : 0].push(i);
+    }
+    x.globalCompositeOperation = "lighter";
+    x.fillStyle = "#fff";
+    const alfa = [.22, .4, .62, .9], tam = [.9, 1.2, 1.6, 2.1];
+    /* halo suave de las partículas más brillantes */
+    for (let c = 2; c < 4; c++) {
+      x.globalAlpha = c === 3 ? .07 : .035; x.beginPath();
+      const q = cubos[c], s0 = tam[c] * 4.2;
+      for (let n = 0; n < q.length; n += 2) { const i = q[n], s = s0 * sd[i] * Math.min(1.5, cam.zoom); x.rect(sx[i] - s / 2, sy[i] - s / 2, s, s); }
+      x.fill();
+    }
+    for (let c = 0; c < 4; c++) {
+      x.globalAlpha = alfa[c]; x.beginPath();
+      const q = cubos[c], s0 = tam[c] * (movil ? 1.15 : 1);
+      for (let n = 0; n < q.length; n++) { const i = q[n], s = s0 * sd[i] * Math.min(1.5, cam.zoom); x.rect(sx[i] - s / 2, sy[i] - s / 2, s, s); }
+      x.fill();
+    }
+    /* el agujero negro y las ondas se ven */
+    if (ptr.hoyo > 0) {
+      const r = 10 + 26 * ptr.hoyo, g = x.createRadialGradient(ptr.x, ptr.y, 0, ptr.x, ptr.y, r * 3);
+      g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(.3, `rgba(255,255,255,${.05 * ptr.hoyo})`); g.addColorStop(1, "rgba(255,255,255,0)");
+      x.globalAlpha = 1; x.fillStyle = g; x.beginPath(); x.arc(ptr.x, ptr.y, r * 3, 0, TAU); x.fill();
+      x.globalCompositeOperation = "source-over"; x.fillStyle = "#000"; x.beginPath(); x.arc(ptr.x, ptr.y, r * .5, 0, TAU); x.fill();
+    }
+    x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
+    for (const o of ondas) { const a = clamp(1 - o.r / 700, 0, 1) * .35; if (a <= 0) continue; x.strokeStyle = `rgba(255,255,255,${a})`; x.lineWidth = 1; x.beginPath(); x.arc(o.x, o.y, o.r, 0, TAU); x.stroke(); }
+    if (destello > .01) { x.fillStyle = `rgba(255,255,255,${destello * .22})`; x.fillRect(0, 0, W, H); destello *= Math.exp(-dt * 6); }
+  }
+
+  /* ---------- arranque ---------- */
+  ajustar();
+  let espera;
+  addEventListener("resize", () => { clearTimeout(espera); espera = setTimeout(ajustar, 120); });
+  cv.classList.add("listo");
+  if (quieto) {
+    FORMAS.galaxia(0); for (let i = 0; i < N; i++) { px[i] = tx[i]; py[i] = ty[i]; pz[i] = tz[i]; }
+    cam.pitch = .55; const dibujaQuieto = () => { for (let k = 0; k < 3; k++) cuadro(0); }; dibujaQuieto();
+    addEventListener("resize", () => setTimeout(dibujaQuieto, 200));
+    return;
+  }
+  /* entra como explosión desde el centro */
+  for (let i = 0; i < N; i++) { px[i] = (r1[i] - .5) * .05; py[i] = (r2[i] - .5) * .05; pz[i] = (r3[i] - .5) * .05; }
+  const pista = document.getElementById("pista");
+  if (pista) setTimeout(() => pista.classList.add("ver"), 1800), setTimeout(() => pista.classList.remove("ver"), 7500);
+  let ultimo = performance.now();
+  const bucle = (ahora) => {
+    const dt = Math.min(.04, Math.max(0, (ahora - ultimo) / 1000)); ultimo = ahora;
+    if (!document.hidden) cuadro(dt);
+    requestAnimationFrame(bucle);
+  };
+  requestAnimationFrame(bucle);
+})();

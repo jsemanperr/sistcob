@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+const m = await import(new URL("../functions/api/escaneo.js", import.meta.url));
+const casos = { "https://Tienda.MX/x?y": "tienda.mx", "jsemanper.win": "jsemanper.win", "localhost": null, "10.0.0.1": null, "[::1]": null, "intranet.corp": null, "a": null, "foo.local": null, "http://user@evil.com:8080/": "evil.com", "xn--caf-dma.com": "xn--caf-dma.com", "café.com": "xn--caf-dma.com", "": null };
+for (const [e, s] of Object.entries(casos)) assert.equal(m.normalizarDominio(e), s, e);
+assert.equal(m.letra(95), "A+"); assert.equal(m.letra(59), "F");
+const h = new Headers({ "strict-transport-security": "max-age=31536000", "content-security-policy": "default-src 'self'; frame-ancestors 'none'", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "permissions-policy": "camera=()" });
+const r = m.revisarCabeceras(h, { https: true, redirigeHttps: true });
+assert.ok(r.every((x) => x.estado === "ok"), JSON.stringify(r.filter(x=>x.estado!=="ok")));
+const malas = m.revisarCabeceras(new Headers({ "x-powered-by": "PHP/7.4" }), { https: false, redirigeHttps: false });
+assert.equal(malas.reduce((s, x) => s + x.castigo, 0), 35+10+10+10+6+5+3+2+4);
+const d = m.revisarDns({ spf: [], dmarc: ["v=DMARC1; p=none"], caa: [], dnssec: false });
+assert.deepEqual(d.map(x=>x.estado), ["mal","aviso","aviso","aviso"]);
+console.log("escaneo: todo OK");

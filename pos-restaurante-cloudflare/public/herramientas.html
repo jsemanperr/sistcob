@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#05060a">
+    <meta name="color-scheme" content="dark">
+    <title>jsemanper — herramientas gratis de ciberseguridad</title>
+    <meta name="description" content="Revisa si tu página es segura, si un link es estafa, qué tan fuerte es tu contraseña y lo que una página sabe de ti. Gratis y sin registro.">
+    <link rel="canonical" href="https://jsemanper.win/herramientas">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://jsemanper.win/herramientas">
+    <meta property="og:title" content="¿Te pueden hackear? Averígualo en segundos 🛡️">
+    <meta property="og:description" content="Revisa tu página, detecta links estafa, prueba tu contraseña y mira lo que saben de ti. Gratis, sin registro.">
+    <meta property="og:image" content="https://jsemanper.win/og-herramientas.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:locale" content="es_MX">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2322d3ee'/%3E%3Cstop offset='.55' stop-color='%23a855f7'/%3E%3Cstop offset='1' stop-color='%23f472b6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%2305060a'/%3E%3Crect x='3' y='3' width='58' height='58' rx='13' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ctext x='32' y='43' font-family='Arial' font-weight='900' font-size='28' text-anchor='middle' fill='url(%23g)'%3EJS%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/portada.css">
+    <script type="module" src="/portada.js"></script>
+  </head>
+  <body>
+    <canvas id="red" class="red" aria-hidden="true"></canvas>
+    <div class="grano" aria-hidden="true"></div>
+
+    <header class="barra">
+      <button class="marca" id="marca" type="button" aria-label="jsemanper (toca 5 veces 👀)">
+        <span class="marca-logo" aria-hidden="true">JS</span>
+        <span class="marca-texto">jsemanper</span>
+      </button>
+      <nav class="menu" aria-label="Herramientas">
+        <a href="#checador">Página</a>
+        <a href="#links">Links</a>
+        <a href="#claves">Contraseñas</a>
+        <a href="#huella">Tu huella</a>
+      </nav>
+      <span class="en-linea"><i aria-hidden="true"></i>en línea</span>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="nombre">
+        <p class="saludo aparece">hola, bienvenido a <span class="mano" aria-hidden="true">👋</span></p>
+        <h1 class="nombre" id="nombre" data-text="JSEMANPER">JSEMANPER</h1>
+        <p class="rol aparece">Aquí puedes <span class="rol-texto" id="rol">revisar tu página</span><span class="cursor" aria-hidden="true">▍</span></p>
+        <p class="intro aparece">Herramientas gratis de ciberseguridad. Sin registro, sin anuncios y sin guardar lo que escribes.</p>
+
+        <div class="herramientas aparece">
+          <a class="herramienta" href="#checador">
+            <span class="h-ico" aria-hidden="true">🛡️</span>
+            <b>¿Tu página es segura?</b>
+            <span>Calificación de la A+ a la F</span>
+          </a>
+          <a class="herramienta" href="#links">
+            <span class="h-ico" aria-hidden="true">🎣</span>
+            <b>¿Este link es estafa?</b>
+            <span>Pega el link o el mensaje</span>
+          </a>
+          <a class="herramienta" href="#claves">
+            <span class="h-ico" aria-hidden="true">🔑</span>
+            <b>Contraseñas</b>
+            <span>Crea, prueba y revisa filtraciones</span>
+          </a>
+          <a class="herramienta" href="#huella">
+            <span class="h-ico" aria-hidden="true">👁️</span>
+            <b>Lo que saben de ti</b>
+            <span>Tu IP, ciudad y celular</span>
+          </a>
+        </div>
+
+        <ul class="franja aparece" aria-label="En números">
+          <li><b id="totalRevisadas">0</b> páginas revisadas</li>
+          <li><b>0</b> datos tuyos guardados</li>
+          <li><b class="degradado">A+</b> este sitio</li>
+        </ul>
+      </section>
+
+      <!-- 1. Checador de páginas -->
+      <section class="seccion checador" id="checador" aria-labelledby="titChecador">
+        <p class="etiqueta">herramienta 01</p>
+        <h2 id="titChecador">¿Qué tan segura es <span class="degradado">tu página</span>?</h2>
+        <p class="sub">Pégala aquí y en segundos te doy su calificación de la <b>A+</b> a la <b>F</b>, con lo que le falta y cómo arreglarlo.</p>
+
+        <form class="buscador" id="formChecador" autocomplete="off" novalidate>
+          <span class="buscador-pre" aria-hidden="true">https://</span>
+          <label class="sr" for="sitio">Dominio de tu página</label>
+          <input id="sitio" name="sitio" type="text" inputmode="url" enterkeyhint="go" autocapitalize="off" spellcheck="false" placeholder="tupagina.com" maxlength="253" required>
+          <button class="btn btn-brillo" type="submit" id="btnRevisar">Revisar</button>
+        </form>
+        <p class="ejemplos">Prueba con:
+          <button type="button" data-ejemplo="jsemanper.win">jsemanper.win</button>
+          <button type="button" data-ejemplo="mercadolibre.com.mx">mercadolibre.com.mx</button>
+          <button type="button" data-ejemplo="cloudflare.com">cloudflare.com</button>
+        </p>
+
+        <div class="terminal" id="terminal" hidden>
+          <div class="terminal-barra" aria-hidden="true"><i></i><i></i><i></i><span>checador — jsemanper</span></div>
+          <ol class="terminal-lineas" id="lineas" aria-live="polite"></ol>
+        </div>
+
+        <div class="resultado" id="resultado" hidden aria-live="polite">
+          <div class="medidor">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <defs>
+                <linearGradient id="gradMedidor" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="var(--c1)"/>
+                  <stop offset="1" stop-color="var(--c2)"/>
+                </linearGradient>
+              </defs>
+              <circle class="medidor-fondo" cx="60" cy="60" r="52"/>
+              <circle class="medidor-arco" id="arco" cx="60" cy="60" r="52"/>
+            </svg>
+            <div class="medidor-centro">
+              <b class="letra" id="letra">–</b>
+              <span><span id="puntos">0</span>/100</span>
+            </div>
+          </div>
+          <div class="resumen">
+            <p class="etiqueta" id="resRevisado">resultado</p>
+            <h3 id="resDominio">—</h3>
+            <p class="frase" id="resFrase"></p>
+            <div class="conteo" id="resConteo"></div>
+            <div class="acciones">
+              <button class="btn btn-brillo" type="button" id="btnCompartir">📲 Compartir resultado</button>
+              <button class="btn btn-vidrio" type="button" id="btnOtra">Revisar otra</button>
+            </div>
+            <a class="ayuda-cta" id="ctaAyuda" href="#lista" hidden>¿Cómo la subo a A+? Abre cada punto marcado ↓</a>
+          </div>
+          <ul class="lista" id="lista"></ul>
+        </div>
+      </section>
+
+      <!-- 2. Detector de links estafa -->
+      <section class="seccion" id="links" aria-labelledby="titLinks">
+        <p class="etiqueta">herramienta 02</p>
+        <h2 id="titLinks">¿Este link es <span class="degradado">estafa</span>? 🎣</h2>
+        <p class="sub">¿Te llegó un SMS de "tu paquete está retenido" o "tu cuenta fue bloqueada"? Pega el link o el mensaje completo. <b>Nunca abrimos el link</b>: solo lo analizamos.</p>
+
+        <form class="caja-texto" id="formLink" autocomplete="off" novalidate>
+          <label class="sr" for="textoLink">Link o mensaje sospechoso</label>
+          <textarea id="textoLink" rows="3" maxlength="2000" spellcheck="false" autocapitalize="off" placeholder="Ej: BBVA: Tu cuenta fue suspendida, verifica aquí https://bbva-mx-seguridad.xyz/login"></textarea>
+          <div class="caja-pie">
+            <span class="pista">Se revisa: a quién imita, dominio, edad, acortadores y trucos de letras.</span>
+            <button class="btn btn-brillo" type="submit" id="btnLink">Revisar link</button>
+          </div>
+        </form>
+        <p class="ejemplos">Ejemplos:
+          <button type="button" data-link="https://bbva-mx-seguridad.xyz/login">bbva-mx-seguridad.xyz</button>
+          <button type="button" data-link="https://www.mercadolibre.com.mx/">mercadolibre.com.mx</button>
+          <button type="button" data-link="http://dhl-paquete-retenido.top/pago?id=8812">dhl-paquete-retenido.top</button>
+        </p>
+        <div id="resLinks" class="res-links" aria-live="polite"></div>
+      </section>
+
+      <!-- 3. Contraseñas -->
+      <section class="seccion" id="claves" aria-labelledby="titClaves">
+        <p class="etiqueta">herramienta 03</p>
+        <h2 id="titClaves">Contraseñas <span class="degradado">imposibles</span> 🔑</h2>
+        <p class="sub">Todo pasa en tu celular. Tu contraseña <b>nunca</b> se manda a ningún lado.</p>
+
+        <div class="dos">
+          <div class="panel">
+            <div class="panel-tope">
+              <h3>Generador</h3>
+              <div class="segmento" role="tablist" aria-label="Tipo">
+                <button type="button" role="tab" aria-selected="true" data-modo="clave">Contraseña</button>
+                <button type="button" role="tab" aria-selected="false" data-modo="frase">Frase</button>
+              </div>
+            </div>
+            <output class="pass-salida" id="passSalida" aria-live="polite">…</output>
+            <div class="fuerza"><i id="genBarra"></i></div>
+            <p class="pass-info" id="genInfo"></p>
+            <div class="acciones">
+              <button class="btn btn-brillo" type="button" id="btnCopiarPass">📋 Copiar</button>
+              <button class="btn btn-vidrio" type="button" id="btnOtraPass">🎲 Otra</button>
+            </div>
+            <div class="ajustes" id="ajustesClave">
+              <label class="deslizador">Largo <b id="largoTxt">20</b>
+                <input type="range" id="largo" min="8" max="64" value="20">
+              </label>
+              <div class="chips">
+                <label><input type="checkbox" id="optMay" checked><span>ABC</span></label>
+                <label><input type="checkbox" id="optMin" checked><span>abc</span></label>
+                <label><input type="checkbox" id="optNum" checked><span>123</span></label>
+                <label><input type="checkbox" id="optSim" checked><span>#$%</span></label>
+              </div>
+            </div>
+            <div class="ajustes" id="ajustesFrase" hidden>
+              <label class="deslizador">Palabras <b id="palabrasTxt">7</b>
+                <input type="range" id="palabras" min="4" max="10" value="7">
+              </label>
+              <p class="pista">Fáciles de recordar, difíciles de adivinar. Ej: Nube-Taco-Volcan-Lento-Rio-47</p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-tope"><h3>¿Qué tan fuerte es la tuya?</h3></div>
+            <div class="campo-pass">
+              <label class="sr" for="miPass">Tu contraseña</label>
+              <input id="miPass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Escribe una contraseña" maxlength="128">
+              <button type="button" id="verPass" aria-label="Mostrar u ocultar">👁️</button>
+            </div>
+            <div class="fuerza"><i id="miBarra"></i></div>
+            <p class="tiempo" id="miTiempo">Escribe para ver cuánto tardarían en adivinarla.</p>
+            <ul class="mini-lista" id="miLista"></ul>
+            <button class="btn btn-vidrio btn-ancho" type="button" id="btnFiltrada" disabled>🕵️ ¿Ya se filtró en algún hackeo?</button>
+            <p class="filtrada" id="filtrada" aria-live="polite"></p>
+            <p class="pista">La revisión de filtraciones usa Have I Been Pwned con k-anonimato: solo viajan los primeros 5 caracteres de una huella SHA-1, nunca tu contraseña.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Tu huella -->
+      <section class="seccion" id="huella" aria-labelledby="titHuella">
+        <p class="etiqueta">herramienta 04</p>
+        <h2 id="titHuella">Lo que una página <span class="degradado">sabe de ti</span> 👁️</h2>
+        <p class="sub">Cualquier página que abres puede ver todo esto sin que le des permiso. Aquí solo te lo enseñamos: <b>no se guarda nada</b>.</p>
+        <button class="btn btn-brillo btn-grande" type="button" id="btnHuella">👀 Ver lo que saben de mí</button>
+        <div class="huella" id="huellaRes" hidden aria-live="polite">
+          <div class="alerta" id="huellaAlerta" hidden></div>
+          <div class="h-grid" id="huellaGrid"></div>
+          <div class="consejos">
+            <h3>Cómo dejar menos rastro</h3>
+            <ul>
+              <li>🛡️ Usa una VPN confiable para esconder tu IP y tu ciudad.</li>
+              <li>🧭 Abre los links en Safari o Chrome, no dentro de Instagram o TikTok.</li>
+              <li>🍪 Rechaza cookies que no necesitas y borra los datos de navegación seguido.</li>
+              <li>🔄 Mantén tu celular y tu navegador actualizados.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="seccion contacto revela" id="comparte" aria-labelledby="titComparte">
+        <p class="etiqueta">comparte</p>
+        <h2 id="titComparte">¿Te sirvió? <span class="degradado">Pásalo</span></h2>
+        <p class="sub">Mándaselo a quien siempre cae en links raros o tiene la misma contraseña para todo. Puede salvarle la cuenta.</p>
+        <div class="redes">
+          <button class="btn btn-brillo" type="button" id="btnCompartirSitio">📲 Compartir jsemanper.win</button>
+          <button class="btn btn-vidrio" type="button" id="btnCopiarSitio">🔗 Copiar link</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="pie">
+      <p>jsemanper · corre en Cloudflare · <button type="button" class="enlace" id="abrirConsola">terminal_</button></p>
+    </footer>
+
+    <div class="consola" id="consola" hidden role="dialog" aria-modal="true" aria-label="Terminal secreta">
+      <div class="consola-caja">
+        <div class="terminal-barra"><i></i><i></i><i></i><span>jsemanper@cloudflare:~</span><button type="button" id="cerrarConsola" aria-label="Cerrar">✕</button></div>
+        <div class="consola-salida" id="consolaSalida" aria-live="polite"></div>
+        <form class="consola-entrada" id="consolaForm">
+          <label for="consolaInput">$</label>
+          <input id="consolaInput" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">
+        </form>
+      </div>
+    </div>
+
+    <div class="aviso" id="aviso" role="status" hidden></div>
+  </body>
+</html>
