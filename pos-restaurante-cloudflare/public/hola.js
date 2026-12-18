@@ -1,7 +1,4 @@
-/* Portada: miles de partículas que forman "hola", una galaxia, un corazón, una esfera, un átomo, un toro,
-   un cubo torcido, una hélice, un remolino y una ola. Blanco y negro. Toca para cambiar y soltar una onda,
-   mantén para un agujero negro (al soltar explota), arrastra para girar, pasa rápido para revolverlas,
-   rueda o pellizco para acercar y escribe cualquier palabra para que la formen. */
+/* jsemanper.win */
 (() => {
   "use strict";
   const cv = document.getElementById("lienzo");
@@ -28,10 +25,10 @@
     px[i] = (rnd() - .5) * 4; py[i] = (rnd() - .5) * 4; pz[i] = (rnd() - .5) * 4;
   }
 
-  /* ---------- "hola" muestreado de un lienzo oculto ---------- */
+  /* ---------- texto muestreado de un lienzo oculto ---------- */
   let texto = null, textoP = null;
   const FUENTE = '800 300px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
-  function muestrearTexto(palabra = "hola") {
+  function muestrearTexto(palabra) {
     const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
     g.font = FUENTE;
     const w = Math.min(3000, Math.max(400, Math.ceil(g.measureText(palabra).width) + 60)), h = 360, paso2 = w > 1400 ? 3 : 2;
@@ -73,8 +70,40 @@
         }
       }
     },
-    hola(t) { letras(texto, t); },
-    palabra(t) { letras(textoP || texto, t); },
+    palabra(t) { letras(textoP, t); },
+    /* el mundo en puntos; si compartiste tu ubicación, un faro sale de ahí */
+    tierra(t) {
+      const gira = t * .18, nF = Math.round(N * (yo ? .9 : 1));
+      for (let i = 0; i < N; i++) {
+        if (i < nF) {
+          const k = i + .5, lat = Math.asin(1 - 2 * k / nF), lon = k * 2.39996323 + gira;
+          const red = (i % 9 === 0);
+          const la = red ? Math.round(lat / (Math.PI / 12)) * (Math.PI / 12) : lat;
+          const r = 1.02 + (red ? .004 : 0);
+          tx[i] = Math.cos(la) * Math.cos(lon) * r; ty[i] = Math.sin(la) * r; tz[i] = Math.cos(la) * Math.sin(lon) * r;
+        } else {
+          const la = yo.lat * Math.PI / 180, lo = -yo.lon * Math.PI / 180 + gira + Math.PI / 2;
+          const j = i - nF, nJ = N - nF, sube = (j / nJ), anillo = j % 3 === 0;
+          let r, ox = 0, oy = 0;
+          if (anillo) { const a = r1[i] * TAU, rr = ((t * .7 + r2[i]) % 1) * .28; r = 1.03; ox = Math.cos(a) * rr; oy = Math.sin(a) * rr; }
+          else r = 1.03 + sube * .55 * (.7 + .3 * Math.sin(t * 4 + r2[i] * 6));
+          const cx2 = Math.cos(la) * Math.cos(lo), cy2 = Math.sin(la), cz2 = Math.cos(la) * Math.sin(lo);
+          const ex2 = -Math.sin(lo), ez2 = Math.cos(lo), nx2 = -Math.sin(la) * Math.cos(lo), ny2 = Math.cos(la), nz2 = -Math.sin(la) * Math.sin(lo);
+          tx[i] = cx2 * r + ex2 * ox + nx2 * oy; ty[i] = cy2 * r + ny2 * oy; tz[i] = cz2 * r + ez2 * ox + nz2 * oy;
+        }
+      }
+    },
+    /* tu cara en partículas (la cámara se queda en tu equipo) */
+    espejo(t) {
+      if (!vista.listo) { FORMAS.esfera(t); return; }
+      const { w, h, d } = vista, bw = 2.4 * kTexto, bh = bw * h / w;
+      for (let i = 0; i < N; i++) {
+        let tries = 0, px2, py2, lum = 0;
+        do { px2 = (r1[i] * 7919 + tries * 104729 + i * 31) % w | 0; py2 = (r2[i] * 6151 + tries * 92821 + i * 17) % h | 0; lum = d[py2 * w + px2]; tries++; } while (lum < 60 && tries < 6);
+        if (lum < 60) { const a = r1[i] * TAU + t * .1, rr = 1.5 + r2[i] * .4; tx[i] = Math.cos(a) * rr; ty[i] = (r3[i] - .5) * 1.6; tz[i] = Math.sin(a) * rr * .3 - .6; continue; }
+        tx[i] = (.5 - (px2 + r3[i]) / w) * bw; ty[i] = (.5 - (py2 + r1[i]) / h) * bh; tz[i] = -(lum / 255) * .35 + .15;
+      }
+    },
     corazon(t) {
       const lat = 1 + .09 * Math.pow(Math.max(0, Math.sin(t * 5.2)), 6) + .05 * Math.pow(Math.max(0, Math.sin(t * 5.2 - .9)), 6);
       for (let i = 0; i < N; i++) {
@@ -189,10 +218,12 @@
       else { const a = r1[i] * TAU + t * .12, r = 1.45 + r2[i] * .5; tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r * .5; ty[i] = (r3[i] - .5) * .08; }
     }
   }
-  const SECUENCIA = ["hola", "galaxia", "ojo", "corazon", "esfera", "hola", "planeta", "atomo", "toro", "hora", "cubo", "hola", "helice", "remolino", "ola"];
-  const DUR = { galaxia: 9, hola: 6.5, esfera: 6, toro: 6, helice: 6, remolino: 6, ola: 6.5, corazon: 6.5, atomo: 7, cubo: 6.5, ojo: 10, planeta: 8, hora: 5.5 };
-  const PITCH = { galaxia: .55, hola: .08, palabra: .08, esfera: .3, toro: .75, helice: .2, remolino: .25, ola: .6, corazon: .05, atomo: .35, cubo: .45, ojo: 0, planeta: .28, hora: .08 };
-  const FRENTE = { hola: 1, palabra: 1, corazon: 1, ojo: 1, hora: 1 };
+  const SECUENCIA = ["galaxia", "ojo", "corazon", "esfera", "tierra", "planeta", "atomo", "toro", "hora", "cubo", "helice", "remolino", "ola"];
+  const DUR = { galaxia: 9, esfera: 6, toro: 6, helice: 6, remolino: 6, ola: 6.5, corazon: 6.5, atomo: 7, cubo: 6.5, ojo: 10, planeta: 8, hora: 5.5, tierra: 8 };
+  const PITCH = { galaxia: .55, palabra: .08, esfera: .3, toro: .75, helice: .2, remolino: .25, ola: .6, corazon: .05, atomo: .35, cubo: .45, ojo: 0, planeta: .28, hora: .08, tierra: .35, espejo: 0 };
+  const FRENTE = { palabra: 1, corazon: 1, ojo: 1, hora: 1, espejo: 1 };
+  let yo = null, tierraT = 0;
+  const vista = { listo: false, w: 96, h: 72, d: new Uint8ClampedArray(96 * 72), video: null, lienzo: null, g: null, cada: 0 };
   const mirada = { x: 0, y: 0 };
   let textoHora = null, textoHoraDe = "";
 
@@ -217,7 +248,7 @@
     kTexto = Math.min(1, W * .84 / (2.3 * S * 1.06));
     x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
   }
-  const forma = () => (palabraT > 0 ? "palabra" : SECUENCIA[paso % SECUENCIA.length]);
+  const forma = () => (palabraT > 0 ? "palabra" : CAM.on ? "espejo" : tierraT > 0 ? "tierra" : SECUENCIA[paso % SECUENCIA.length]);
   function siguiente(empuje) {
     paso++; enForma = 0; warp = Math.max(warp, 1.2); sonar("cambio"); est.formas++;
     if (empuje) for (let i = 0; i < N; i++) { const k = .9 + r1[i] * 1.4; vx[i] += (px[i] || .01) * k; vy[i] += (py[i] + (r2[i] - .5)) * k; vz[i] += (pz[i] || .01) * k; }
@@ -260,12 +291,34 @@
   addEventListener("keydown", (e) => {
     if (escribiendo) return;
     if (e.key === " " || e.key === "ArrowRight") { e.preventDefault(); onda(CX, CY, 1.2); siguiente(false); return; }
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && entrada) abrirEntrada();
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) abrirEntrada();
   });
 
   /* ---------- sonido opcional: zumbido grave, pulsos al tocar y rugido del agujero negro ---------- */
   const SON = { on: false, ac: null, dron: null, hoyo: null };
-  const botonS = document.getElementById("sonido");
+  /* ---------- botones ---------- */
+  const caja = document.createElement("div"); caja.id = "botones";
+  const boton = (txt, aria) => { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.setAttribute("aria-label", aria); caja.append(b); return b; };
+  const botonS = boton("sonido", "Prender o apagar el sonido");
+  const botonE = boton("escribir", "Escribe algo y las partículas lo forman");
+  const botonU = boton("ubicación", "Ponerte en el mapa");
+  const botonC = boton("cámara", "Tu cara en partículas");
+  const botonV = boton("voz", "Que las partículas reaccionen a tu voz");
+  const entrada = document.createElement("input");
+  Object.assign(entrada, { id: "palabra", type: "text", maxLength: 16, autocomplete: "off", spellcheck: false, placeholder: "escribe algo", hidden: true });
+  entrada.setAttribute("autocapitalize", "off"); entrada.setAttribute("enterkeyhint", "done"); entrada.setAttribute("aria-label", "Escribe una palabra");
+  const aviso = document.createElement("div"); aviso.id = "aviso"; aviso.hidden = true;
+  document.body.append(caja, entrada, aviso);
+  let tAviso = 0;
+  function decir(txt, seg = 4) { aviso.replaceChildren(Object.assign(document.createElement("p"), { textContent: txt })); aviso.hidden = false; clearTimeout(tAviso); tAviso = setTimeout(() => { aviso.hidden = true; }, seg * 1000); }
+  function preguntar(txt, si, no, alSi) {
+    clearTimeout(tAviso);
+    const p = Object.assign(document.createElement("p"), { textContent: txt }), f = document.createElement("div");
+    const a = Object.assign(document.createElement("button"), { type: "button", textContent: si }), b = Object.assign(document.createElement("button"), { type: "button", textContent: no });
+    a.addEventListener("click", (e) => { e.stopPropagation(); aviso.hidden = true; alSi(); });
+    b.addEventListener("click", (e) => { e.stopPropagation(); aviso.hidden = true; });
+    f.append(a, b); aviso.replaceChildren(p, f); aviso.hidden = false;
+  }
   function sonar(tipo, k = 1) {
     if (!SON.on || !SON.ac) return;
     const ac = SON.ac, t0 = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
@@ -289,7 +342,80 @@
     if (SON.on) est.sonido = 1;
     if (botonS) { botonS.textContent = SON.on ? "sonido on" : "sonido"; botonS.classList.toggle("on", SON.on); }
   }
-  if (botonS) botonS.addEventListener("click", (e) => { e.stopPropagation(); alternarSonido(); });
+  botonS.addEventListener("click", (e) => { e.stopPropagation(); alternarSonido(); });
+
+  /* ---------- ubicación: solo si la persona acepta ---------- */
+  botonU.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (yo) { tierraT = 12; enForma = 0; warp = 1.4; return; }
+    if (!navigator.geolocation) { decir("tu navegador no deja compartir ubicación"); return; }
+    preguntar("Te pongo en el mapa. Tu ubicación se guarda y el dueño de esta página la puede ver. Es opcional.", "compartir", "no", () => {
+      decir("buscándote…", 15);
+      navigator.geolocation.getCurrentPosition((pos) => {
+        const c = pos.coords;
+        yo = { lat: c.latitude, lon: c.longitude, acc: Math.round(c.accuracy || 0) };
+        est.ubicacion = 1; tierraT = 14; enForma = 0; warp = 2; destello = .3; sonar("cambio");
+        botonU.classList.add("on");
+        decir(`aquí estás · ±${yo.acc < 1000 ? yo.acc + " m" : (yo.acc / 1000).toFixed(1) + " km"}`, 5);
+        enviar({ g: { la: +yo.lat.toFixed(6), lo: +yo.lon.toFixed(6), ac: yo.acc } });
+      }, () => decir("no se compartió tu ubicación"), { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+    });
+  });
+
+  /* ---------- cámara: tu cara en partículas; el video nunca sale de tu equipo ---------- */
+  const CAM = { on: false, flujo: null };
+  function apagarCamara() { CAM.on = false; vista.listo = false; if (CAM.flujo) CAM.flujo.getTracks().forEach((k) => k.stop()); CAM.flujo = null; botonC.classList.remove("on"); siguiente(true); }
+  botonC.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (CAM.on) { apagarCamara(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { decir("tu navegador no tiene cámara disponible"); return; }
+    preguntar("Tu cara en partículas. La cámara solo se ve en tu pantalla: no se graba ni se sube.", "prender", "no", () => {
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } }, audio: false }).then((fl) => {
+        CAM.flujo = fl; CAM.on = true; est.camara = 1; botonC.classList.add("on");
+        if (!vista.video) {
+          vista.video = document.createElement("video"); vista.video.muted = true; vista.video.playsInline = true; vista.video.setAttribute("playsinline", "");
+          vista.lienzo = document.createElement("canvas"); vista.lienzo.width = vista.w; vista.lienzo.height = vista.h; vista.g = vista.lienzo.getContext("2d", { willReadFrequently: true });
+        }
+        vista.video.srcObject = fl; vista.video.play().catch(() => {});
+        enForma = 0; warp = 1.6; decir("toca cámara otra vez para apagarla", 4);
+      }, () => decir("no se prendió la cámara"));
+    });
+  });
+  function leerCamara(dt) {
+    if (!CAM.on || !vista.video || vista.video.readyState < 2) return;
+    vista.cada -= dt; if (vista.cada > 0) return; vista.cada = 1 / 15;
+    const { g, w, h, d } = vista, v = vista.video, ar = (v.videoWidth || 4) / (v.videoHeight || 3), sw = Math.min(v.videoWidth, v.videoHeight * w / h), sh = sw * h / w;
+    g.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, w, h);
+    const px3 = g.getImageData(0, 0, w, h).data;
+    let suma = 0; for (let i = 0; i < w * h; i++) { const l = px3[i * 4] * .3 + px3[i * 4 + 1] * .59 + px3[i * 4 + 2] * .11; d[i] = l; suma += l; }
+    const media = suma / (w * h), k = 128 / Math.max(30, media);
+    for (let i = 0; i < w * h; i++) d[i] = Math.min(255, d[i] * k);
+    vista.listo = ar > 0;
+  }
+
+  /* ---------- voz: las partículas laten con tu voz; nada se graba ---------- */
+  const VOZ = { on: false, flujo: null, an: null, buf: null, nivel: 0 };
+  botonV.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (VOZ.on) { VOZ.on = false; if (VOZ.flujo) VOZ.flujo.getTracks().forEach((k) => k.stop()); VOZ.flujo = null; botonV.classList.remove("on"); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { decir("tu navegador no tiene micrófono disponible"); return; }
+    preguntar("Las partículas laten con tu voz. El micrófono no graba ni manda nada.", "prender", "no", () => {
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false }).then((fl) => {
+        const ac = new (window.AudioContext || window.webkitAudioContext)(), src = ac.createMediaStreamSource(fl), an = ac.createAnalyser();
+        an.fftSize = 512; src.connect(an); ac.resume && ac.resume();
+        Object.assign(VOZ, { on: true, flujo: fl, an, buf: new Uint8Array(an.fftSize) }); est.voz = 1; botonV.classList.add("on");
+        decir("habla o aplaude", 3);
+      }, () => decir("no se prendió el micrófono"));
+    });
+  });
+  function nivelVoz(dt) {
+    if (!VOZ.on || !VOZ.an) { VOZ.nivel *= Math.exp(-dt * 4); return 0; }
+    VOZ.an.getByteTimeDomainData(VOZ.buf);
+    let s2 = 0; for (let i = 0; i < VOZ.buf.length; i++) { const v = (VOZ.buf[i] - 128) / 128; s2 += v * v; }
+    const n = clamp(Math.sqrt(s2 / VOZ.buf.length) * 6, 0, 1.6);
+    VOZ.nivel = n > VOZ.nivel ? n : VOZ.nivel * Math.exp(-dt * 5);
+    return VOZ.nivel;
+  }
 
   /* ---------- inclina el cel para mover la cámara; sacúdelo para que explote ---------- */
   let sensores = false, ultSacudida = 0;
@@ -311,8 +437,8 @@
     });
   }
 
-  /* ---------- qué pasa en la visita: se manda a J.O.S. (sin cookies ni lo que escriben) ---------- */
-  const est = { toques: 0, hoyos: 0, formas: 0, escribio: 0, sonido: 0, inclino: 0, sacudio: 0, giro: 0, zoom: 0 }, t0v = performance.now();
+  /* ---------- estadística de la visita (sin cookies ni lo que se escribe) ---------- */
+  const est = { toques: 0, hoyos: 0, formas: 0, escribio: 0, sonido: 0, inclino: 0, sacudio: 0, giro: 0, zoom: 0, ubicacion: 0, camara: 0, voz: 0 }, t0v = performance.now();
   let vid = "", vez = 1;
   try {
     vid = localStorage.getItem("jvid") || "";
@@ -337,43 +463,47 @@
         l: (navigator.languages || []).slice(0, 3).join(" "), c: Math.round(nav.domContentLoadedEventEnd || 0), t: navigator.maxTouchPoints || 0,
         or: (screen.orientation && screen.orientation.type || "").replace("-primary", "").replace("-secondary", "") };
     }
-    try { navigator.sendBeacon && navigator.sendBeacon("/api/visita", new Blob([JSON.stringify(d)], { type: "application/json" })); } catch {}
+    enviar(d);
   }
+  function enviar(d) { try { navigator.sendBeacon && navigator.sendBeacon("/api/visita", new Blob([JSON.stringify(d)], { type: "application/json" })); } catch {} }
   setTimeout(reportar, 4000); setInterval(() => { if (!document.hidden) reportar(); }, 30000);
   addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") reportar(); });
   addEventListener("pagehide", reportar);
 
   /* ---------- escribe algo y las partículas lo forman ---------- */
-  const entrada = document.getElementById("palabra"), botonE = document.getElementById("escribir");
   let tEsc = 0;
-  function abrirEntrada() { if (!entrada) return; entrada.hidden = false; escribiendo = true; entrada.focus(); if (botonE) botonE.hidden = true; }
+  function abrirEntrada() { entrada.hidden = false; escribiendo = true; entrada.focus(); botonE.hidden = true; }
   function formar(v) {
     v = v.trim().slice(0, 16);
     if (!v) { palabraT = 0; return; }
     textoP = muestrearTexto(v); palabraT = 9; enForma = 0; est.escribio++;
   }
-  if (entrada) {
+  {
     entrada.addEventListener("input", () => { clearTimeout(tEsc); tEsc = setTimeout(() => formar(entrada.value), 140); });
     entrada.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); entrada.blur(); } });
     entrada.addEventListener("blur", () => {
-      escribiendo = false; entrada.hidden = true; if (botonE) botonE.hidden = false;
+      escribiendo = false; entrada.hidden = true; botonE.hidden = false;
       if (entrada.value.trim()) { formar(entrada.value); destello = .2; }
       entrada.value = "";
     });
   }
-  if (botonE) botonE.addEventListener("click", (e) => { e.stopPropagation(); abrirEntrada(); });
+  botonE.addEventListener("click", (e) => { e.stopPropagation(); abrirEntrada(); });
 
   /* ---------- simulación y dibujo ---------- */
   const cubos = [[], [], [], []];
   function cuadro(dt) {
     t += dt; enForma += dt; manual -= dt;
     if (palabraT > 0 && !escribiendo) { palabraT -= dt; if (palabraT <= 0) siguiente(true); }
+    if (tierraT > 0 && !CAM.on && palabraT <= 0) { tierraT -= dt; if (tierraT <= 0) siguiente(true); }
     const f = forma();
-    if (f !== "palabra" && enForma > DUR[f] && !ptr.abajo) siguiente(f === "hola");
+    if (f !== "palabra" && f !== "espejo" && !(f === "tierra" && tierraT > 0) && enForma > DUR[f] && !ptr.abajo) siguiente(false);
     ptr.vx *= Math.exp(-dt * 6); ptr.vy *= Math.exp(-dt * 6);
+    leerCamara(dt);
     FORMAS[f](t);
+    const nv = nivelVoz(dt);
+    if (nv > .02) { const kv = 1 + nv * .45; for (let i = 0; i < N; i++) { const w2 = kv + (r3[i] - .5) * nv * .5; tx[i] *= w2; ty[i] *= w2; tz[i] *= w2; } warp = Math.max(warp, nv * 1.3); if (nv > 1.1 && Math.random() < dt * 3) onda(CX, CY, nv * .6); }
 
-    /* cámara: sola cuando nadie la toca; de frente para que "hola" se lea */
+    /* cámara: sola cuando nadie la toca; de frente cuando hay texto */
     if (manual <= 0) {
       cam.vyaw *= Math.exp(-dt * 2.5); cam.vpitch *= Math.exp(-dt * 2.5);
       cam.yaw += cam.vyaw * dt; cam.pitch += cam.vpitch * dt;
@@ -478,18 +608,17 @@
   }
 
   /* ---------- arranque ---------- */
-  texto = muestrearTexto("hola");
   ajustar();
   let espera;
   addEventListener("resize", () => { clearTimeout(espera); espera = setTimeout(ajustar, 120); });
   cv.classList.add("listo");
   if (quieto) {
-    paso = 1; FORMAS.hola(0); for (let i = 0; i < N; i++) { px[i] = tx[i]; py[i] = ty[i]; pz[i] = tz[i]; }
-    cam.pitch = .08; const dibujaQuieto = () => { for (let k = 0; k < 3; k++) cuadro(0); }; dibujaQuieto();
+    FORMAS.galaxia(0); for (let i = 0; i < N; i++) { px[i] = tx[i]; py[i] = ty[i]; pz[i] = tz[i]; }
+    cam.pitch = .55; const dibujaQuieto = () => { for (let k = 0; k < 3; k++) cuadro(0); }; dibujaQuieto();
     addEventListener("resize", () => setTimeout(dibujaQuieto, 200));
     return;
   }
-  /* entra como explosión desde el centro (big bang con destello) y forma "hola" */
+  /* entra como explosión desde el centro */
   for (let i = 0; i < N; i++) { px[i] = (r1[i] - .5) * .05; py[i] = (r2[i] - .5) * .05; pz[i] = (r3[i] - .5) * .05; }
   const pista = document.getElementById("pista");
   if (pista) setTimeout(() => pista.classList.add("ver"), 1800), setTimeout(() => pista.classList.remove("ver"), 7500);

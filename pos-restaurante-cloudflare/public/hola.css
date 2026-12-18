@@ -20,9 +20,21 @@ footer { position: relative; padding: 0 24px calc(20px + env(safe-area-inset-bot
 #pista.ver { opacity: 1; }
 footer { pointer-events: none; }
 #botones { position: fixed; right: 20px; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 2; display: flex; gap: 8px; }
-#sonido, #escribir { font: 12px/1 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: .2em; color: #9a9a9a; background: none; border: 1px solid #333; padding: 9px 12px; cursor: pointer; }
-#sonido.on { color: #fff; border-color: #fff; }
-#sonido:hover, #sonido:focus-visible, #escribir:hover, #escribir:focus-visible { color: #fff; border-color: #fff; outline: none; }
-#escribir[hidden], #palabra[hidden] { display: none; }
+#botones button, #aviso button { font: 12px/1 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: .2em; color: #9a9a9a; background: none; border: 1px solid #333; padding: 9px 12px; cursor: pointer; }
+#botones button.on { color: #fff; border-color: #fff; }
+#botones button:hover, #botones button:focus-visible, #aviso button:hover, #aviso button:focus-visible { color: #fff; border-color: #fff; outline: none; }
+#botones button[hidden], #palabra[hidden], #aviso[hidden] { display: none; }
+#aviso { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 3; width: min(88vw, 380px); padding: 14px 16px; background: rgba(0,0,0,.82); border: 1px solid #333; text-align: center; }
+#aviso p { margin: 0; font-size: 13px; line-height: 1.5; color: #ccc; letter-spacing: .02em; }
+#aviso div { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+@media (max-width: 560px) {
+  #botones { left: 12px; right: 12px; justify-content: center; flex-wrap: wrap; gap: 6px; }
+  #botones button { padding: 8px 9px; letter-spacing: .12em; font-size: 11px; }
+  #pista { bottom: calc(96px + env(safe-area-inset-bottom)); }
+  #aviso { bottom: calc(96px + env(safe-area-inset-bottom)); }
+  #palabra { bottom: calc(110px + env(safe-area-inset-bottom)); }
+  footer { display: none; }
+}
 #palabra { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 2; width: min(80vw, 420px); background: rgba(0,0,0,.6); color: #fff; border: 0; border-bottom: 1px solid #fff; padding: 10px 6px; font: 600 18px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: .12em; text-align: center; outline: none; border-radius: 0; }
 #palabra::placeholder { color: #666; }
+@media (max-width: 560px) { #palabra { bottom: calc(110px + env(safe-area-inset-bottom)); } }

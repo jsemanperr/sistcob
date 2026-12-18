@@ -6,7 +6,7 @@ const SEGURIDAD = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "strict-origin-when-cross-origin",
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Permissions-Policy": "camera=(self), microphone=(self), geolocation=(self)",
   "Content-Security-Policy":
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
 };
@@ -104,12 +104,20 @@ async function recibirVisita(env, req) {
   const num = (v, a, b) => (Number.isFinite(+v) ? Math.min(b, Math.max(a, Math.round(+v))) : 0);
   const h = d.h && typeof d.h === "object" ? d.h : {};
   const hizo = JSON.stringify({ toques: num(h.toques, 0, 9999), hoyos: num(h.hoyos, 0, 999), formas: num(h.formas, 0, 999), escribio: num(h.escribio, 0, 999),
-    sonido: num(h.sonido, 0, 1), inclino: num(h.inclino, 0, 1), sacudio: num(h.sacudio, 0, 99), giro: num(h.giro, 0, 1), zoom: num(h.zoom, 0, 1) });
+    sonido: num(h.sonido, 0, 1), inclino: num(h.inclino, 0, 1), sacudio: num(h.sacudio, 0, 99), giro: num(h.giro, 0, 1), zoom: num(h.zoom, 0, 1),
+    ubicacion: num(h.ubicacion, 0, 1), camara: num(h.camara, 0, 1), voz: num(h.voz, 0, 1) });
   const ip = req.headers.get("cf-connecting-ip") || "";
   const gpc = d.gpc === 1 || req.headers.get("sec-gpc") === "1";
   const mas = gpc ? JSON.stringify({ gpc: 1 }) : JSON.stringify({ oscuro: num(d.o, 0, 1), idiomas: corto(d.l, 40), carga: num(d.c, 0, 60000), tactil: num(d.t, 0, 20), orient: corto(d.or, 20) });
   const fila = await env.JOS.prepare("SELECT id FROM visitas WHERE ip = ? AND ts >= ? ORDER BY id DESC LIMIT 1").bind(ip, new Date(Date.now() - 2 * 36e5).toISOString()).first().catch(() => null);
   if (!fila) return vacio;
+  // Ubicación que la persona aceptó compartir con el permiso del navegador.
+  if (d.g && typeof d.g === "object") {
+    const la = +d.g.la, lo = +d.g.lo, ac = num(d.g.ac, 0, 1e6);
+    if (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180)
+      await env.JOS.prepare("UPDATE visitas SET gps_lat = ?, gps_lon = ?, gps_prec = ?, gps_ts = ? WHERE id = ?").bind(la, lo, ac, new Date().toISOString(), fila.id).run().catch(() => {});
+    return vacio;
+  }
   // Si el navegador pide no ser rastreado (Global Privacy Control), solo se guarda el tiempo y lo que hizo.
   if (gpc) await env.JOS.prepare("UPDATE visitas SET segundos = MAX(COALESCE(segundos, 0), ?), hizo = ?, mas = ? WHERE id = ?").bind(num(d.s, 0, 86400), hizo, mas, fila.id).run().catch(() => {});
   else await env.JOS.prepare("UPDATE visitas SET vid = ?, vez = ?, zona = ?, pantalla = ?, red = ?, segundos = MAX(COALESCE(segundos, 0), ?), hizo = ?, modelo = COALESCE(?, modelo), so = COALESCE(?, so), mas = ? WHERE id = ?")
