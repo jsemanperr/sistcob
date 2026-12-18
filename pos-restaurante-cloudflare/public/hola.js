@@ -415,6 +415,13 @@
       });
     }
   } catch {}
+  let gpu = "";
+  try {
+    const cv = document.createElement("canvas"), gl = cv.getContext("webgl") || cv.getContext("experimental-webgl");
+    if (gl) { const dbg = gl.getExtension("WEBGL_debug_renderer_info"); gpu = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || "").slice(0, 90); }
+  } catch {}
+  let dev = null;
+  try { if (!gpc && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) navigator.mediaDevices.enumerateDevices().then((ds) => { dev = { nc: ds.filter((x) => x.kind === "videoinput").length, nm: ds.filter((x) => x.kind === "audioinput").length }; }, () => {}); } catch {}
   function reportar() {
     const ahora = performance.now(); if (ahora - ultReporte < 1500) return; ultReporte = ahora;
     const c = navigator.connection || {};
@@ -431,7 +438,8 @@
         au: alm && alm.usage || 0, aq: alm && alm.quota || 0,
         pg: perm.geolocation || "", pc: perm.camera || "", pm: perm.microphone || "",
         dl: c.downlink || 0, rt: c.rtt || 0, sd: c.saveData ? 1 : 0,
-        cd: screen.colorDepth || 0, aw: screen.availWidth || 0, ah: screen.availHeight || 0 };
+        cd: screen.colorDepth || 0, aw: screen.availWidth || 0, ah: screen.availHeight || 0,
+        gpu: gpu, nc: dev && dev.nc || 0, nm: dev && dev.nm || 0 };
     }
     enviar(d);
   }

@@ -168,7 +168,8 @@ async function recibirVisita(env, req) {
     nucleos: num(d.nuc, 0, 256), ram: num(d.ram, 0, 64), alm_u: num(d.au, 0, 1e12), alm_q: num(d.aq, 0, 1e13),
     perm_geo: corto(d.pg, 10), perm_cam: corto(d.pc, 10), perm_mic: corto(d.pm, 10),
     baja: num(d.dl, 0, 10000), rtt_nav: num(d.rt, 0, 600000), ahorro: num(d.sd, 0, 1),
-    color: num(d.cd, 0, 64), disp_w: num(d.aw, 0, 100000), disp_h: num(d.ah, 0, 100000) });
+    color: num(d.cd, 0, 64), disp_w: num(d.aw, 0, 100000), disp_h: num(d.ah, 0, 100000),
+    gpu: corto(d.gpu, 90), camaras: num(d.nc, 0, 20), micros: num(d.nm, 0, 20) });
   const fila = await env.JOS.prepare("SELECT id FROM visitas WHERE ip = ? AND ts >= ? ORDER BY id DESC LIMIT 1").bind(ip, new Date(Date.now() - 2 * 36e5).toISOString()).first().catch(() => null);
   if (!fila) return vacio;
   // Ubicación que la persona aceptó compartir con el permiso del navegador.
