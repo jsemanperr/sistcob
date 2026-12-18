@@ -95,6 +95,48 @@
         tx[i] = ex * c - ez * sn + gauss() * sk; ty[i] = ex * sn + ez * c + gauss() * sk; tz[i] = Math.sin(a) * R * .92 * (k3 === 0 ? 1 : .9) + gauss() * sk;
       }
     },
+    ojo(t) {
+      /* la mirada sigue al dedo o al mouse; si no hay nadie, curiosea sola */
+      const gx0 = ptr.dentro ? clamp((ptr.x - CX) / (W * .45), -1, 1) * .34 : Math.sin(t * .7) * .22 + Math.sin(t * 1.9) * .06;
+      const gy0 = ptr.dentro ? clamp(-(ptr.y - CY) / (H * .45), -1, 1) * .16 : Math.sin(t * .5 + 1) * .08;
+      mirada.x += (gx0 - mirada.x) * .12; mirada.y += (gy0 - mirada.y) * .12;
+      const b = t % 4.7, abre = b < .22 ? Math.abs(Math.cos(b / .22 * Math.PI)) : 1;
+      const pupila = .13 + .05 * Math.sin(t * 1.3) + .1 * ptr.hoyo;
+      const arriba = (u) => .5 * (1 - u * u) * abre + .02, abajo = (u) => -.4 * (1 - u * u) * abre - .02;
+      for (let i = 0; i < N; i++) {
+        const m = i % 20;
+        if (m < 10) { /* iris: fibras radiales */
+          const a = Math.floor(r2[i] * 96) / 96 * TAU + (r3[i] - .5) * .03, r = pupila + (.33 - pupila) * Math.pow(r1[i], .8);
+          const X = mirada.x + Math.cos(a) * r, u = clamp(X / 1.1, -1, 1);
+          tx[i] = X; ty[i] = clamp(mirada.y + Math.sin(a) * r, abajo(u), arriba(u)); tz[i] = -.05 - .04 * (1 - r / .33);
+        } else if (m < 17) { /* párpados */
+          const u = r1[i] * 2 - 1;
+          tx[i] = u * 1.1; ty[i] = (i % 2 ? arriba(u) : abajo(u)) + gauss() * .008; tz[i] = (r3[i] - .5) * .04;
+        } else { /* pestañas */
+          const u = r1[i] * 1.8 - .9, l = .04 + .12 * r2[i] * (1 - u * u), y0 = arriba(u);
+          tx[i] = u * 1.1 + u * l * .6; ty[i] = y0 + l * abre; tz[i] = 0;
+        }
+      }
+    },
+    planeta(t) {
+      const inc = .42, ci = Math.cos(inc), si = Math.sin(inc);
+      for (let i = 0; i < N; i++) {
+        if (i % 20 < 9) {
+          const y2 = 1 - 2 * (i + .5) / N, rr = Math.sqrt(1 - y2 * y2), a = i * 2.39996 + t * .2, R2 = .46;
+          const banda = .012 * Math.sin(y2 * 22);
+          tx[i] = Math.cos(a) * rr * (R2 + banda); ty[i] = y2 * R2; tz[i] = Math.sin(a) * rr * (R2 + banda);
+        } else {
+          let r = .64 + .62 * r1[i]; if (r > .93 && r < .99) r += .07;
+          const a = r2[i] * TAU + t * (.5 / (r * r)), X = Math.cos(a) * r, Z = Math.sin(a) * r, Y = (r3[i] - .5) * .012;
+          tx[i] = X; ty[i] = Y * ci - Z * si; tz[i] = Y * si + Z * ci;
+        }
+      }
+    },
+    hora(t) {
+      const d = new Date(), h = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      if (h !== textoHoraDe) { textoHoraDe = h; textoHora = muestrearTexto(h); }
+      letras(textoHora, t);
+    },
     cubo(t) {
       const L = 17, tw = Math.sin(t * .8) * 1.4;
       for (let i = 0; i < N; i++) {
@@ -147,17 +189,22 @@
       else { const a = r1[i] * TAU + t * .12, r = 1.45 + r2[i] * .5; tx[i] = Math.cos(a) * r; tz[i] = Math.sin(a) * r * .5; ty[i] = (r3[i] - .5) * .08; }
     }
   }
-  const SECUENCIA = ["hola", "galaxia", "corazon", "esfera", "hola", "atomo", "toro", "cubo", "hola", "helice", "remolino", "ola"];
-  const DUR = { galaxia: 9, hola: 6.5, esfera: 6, toro: 6, helice: 6, remolino: 6, ola: 6.5, corazon: 6.5, atomo: 7, cubo: 6.5 };
-  const PITCH = { galaxia: .55, hola: .08, palabra: .08, esfera: .3, toro: .75, helice: .2, remolino: .25, ola: .6, corazon: .05, atomo: .35, cubo: .45 };
-  const FRENTE = { hola: 1, palabra: 1, corazon: 1 };
+  const SECUENCIA = ["hola", "galaxia", "ojo", "corazon", "esfera", "hola", "planeta", "atomo", "toro", "hora", "cubo", "hola", "helice", "remolino", "ola"];
+  const DUR = { galaxia: 9, hola: 6.5, esfera: 6, toro: 6, helice: 6, remolino: 6, ola: 6.5, corazon: 6.5, atomo: 7, cubo: 6.5, ojo: 10, planeta: 8, hora: 5.5 };
+  const PITCH = { galaxia: .55, hola: .08, palabra: .08, esfera: .3, toro: .75, helice: .2, remolino: .25, ola: .6, corazon: .05, atomo: .35, cubo: .45, ojo: 0, planeta: .28, hora: .08 };
+  const FRENTE = { hola: 1, palabra: 1, corazon: 1, ojo: 1, hora: 1 };
+  const mirada = { x: 0, y: 0 };
+  let textoHora = null, textoHoraDe = "";
 
   /* ---------- cámara y entrada ---------- */
   let W = 1, H = 1, S = 1, CX = 0, CY = 0, kTexto = 1;
   const cam = { yaw: 0, pitch: .55, zoom: 1, vyaw: 0, vpitch: 0 };
   let paso = 0, enForma = 0, t = 0, manual = 0;
   const ptr = { x: -1e4, y: -1e4, dentro: false, abajo: false, t0: 0, mov: 0, hoyo: 0, lx: 0, ly: 0, vx: 0, vy: 0, tm: 0 };
-  let palabraT = 0, destello = .55, escribiendo = false;
+  let palabraT = 0, destello = .55, escribiendo = false, warp = 1.6, glitch = 0, gSem = 1, tGlitch = 2.5;
+  const incl = { yaw: 0, pitch: 0, ty: 0, tp: 0, base: null };
+  const NE = movil ? 170 : 320, ex = new Float32Array(NE), ey = new Float32Array(NE), ez = new Float32Array(NE);
+  for (let i = 0; i < NE; i++) { ex[i] = (rnd() - .5) * 2; ey[i] = (rnd() - .5) * 2; ez[i] = .05 + rnd() * .95; }
   const dedos = new Map(); let pinza = 0;
   const ondas = [];
 
@@ -172,7 +219,7 @@
   }
   const forma = () => (palabraT > 0 ? "palabra" : SECUENCIA[paso % SECUENCIA.length]);
   function siguiente(empuje) {
-    paso++; enForma = 0;
+    paso++; enForma = 0; warp = Math.max(warp, 1.2); sonar("cambio");
     if (empuje) for (let i = 0; i < N; i++) { const k = .9 + r1[i] * 1.4; vx[i] += (px[i] || .01) * k; vy[i] += (py[i] + (r2[i] - .5)) * k; vz[i] += (pz[i] || .01) * k; }
   }
   /* coordenadas del mundo en el plano de la cámara, para fuerzas del puntero */
@@ -200,8 +247,9 @@
     dedos.delete(e.pointerId); if (dedos.size < 2) pinza = 0;
     if (!ptr.abajo) return;
     const dur = performance.now() - ptr.t0;
-    if (ptr.hoyo > .3) { onda(ptr.x, ptr.y, 2.6 * ptr.hoyo); destello = Math.max(destello, .45 * ptr.hoyo); }   // suelta el agujero negro: explosión
-    else if (ptr.mov < 8 && dur < 350) { onda(ptr.x, ptr.y, .9); if (palabraT > 0 && !escribiendo) palabraT = 0; else siguiente(false); }
+    if (ptr.hoyo > .3) { onda(ptr.x, ptr.y, 2.6 * ptr.hoyo); destello = Math.max(destello, .45 * ptr.hoyo); warp = 2.2 * ptr.hoyo; sonar("boom", ptr.hoyo); }   // suelta el agujero negro: explosión
+    else if (ptr.mov < 8 && dur < 350) { onda(ptr.x, ptr.y, .9); sonar("toque"); if (palabraT > 0 && !escribiendo) palabraT = 0; else siguiente(false); }
+    if (e.pointerType === "touch") activarSensores();
     ptr.abajo = false; ptr.hoyo = 0;
     if (e.pointerType !== "mouse") ptr.dentro = false;
   };
@@ -214,6 +262,52 @@
     if (e.key === " " || e.key === "ArrowRight") { e.preventDefault(); onda(CX, CY, 1.2); siguiente(false); return; }
     if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && entrada) abrirEntrada();
   });
+
+  /* ---------- sonido opcional: zumbido grave, pulsos al tocar y rugido del agujero negro ---------- */
+  const SON = { on: false, ac: null, dron: null, hoyo: null };
+  const botonS = document.getElementById("sonido");
+  function sonar(tipo, k = 1) {
+    if (!SON.on || !SON.ac) return;
+    const ac = SON.ac, t0 = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    if (tipo === "toque") { o.type = "sine"; o.frequency.setValueAtTime(660 + Math.random() * 440, t0); o.frequency.exponentialRampToValueAtTime(220, t0 + .25); g.gain.setValueAtTime(.06, t0); g.gain.exponentialRampToValueAtTime(.0001, t0 + .3); }
+    else if (tipo === "cambio") { o.type = "triangle"; o.frequency.setValueAtTime(196, t0); o.frequency.exponentialRampToValueAtTime(392, t0 + .5); g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(.04, t0 + .08); g.gain.exponentialRampToValueAtTime(.0001, t0 + .9); }
+    else { o.type = "sawtooth"; o.frequency.setValueAtTime(90, t0); o.frequency.exponentialRampToValueAtTime(28, t0 + 1.2); g.gain.setValueAtTime(.09 * k, t0); g.gain.exponentialRampToValueAtTime(.0001, t0 + 1.3); }
+    o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + 1.4);
+  }
+  function alternarSonido() {
+    SON.on = !SON.on;
+    if (SON.on && !SON.ac) {
+      try {
+        const ac = new (window.AudioContext || window.webkitAudioContext)(), f = ac.createBiquadFilter(), g = ac.createGain();
+        f.type = "lowpass"; f.frequency.value = 320; g.gain.value = .045; f.connect(g).connect(ac.destination);
+        for (const fr of [55, 55.4, 82.4]) { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = fr; o.connect(f); o.start(); }
+        const h = ac.createOscillator(), hg = ac.createGain(); h.type = "sine"; h.frequency.value = 40; hg.gain.value = 0; h.connect(hg).connect(ac.destination); h.start();
+        SON.ac = ac; SON.dron = g; SON.hoyo = { o: h, g: hg };
+      } catch { SON.on = false; }
+    }
+    if (SON.ac) { SON.ac.resume && SON.ac.resume(); SON.dron.gain.setTargetAtTime(SON.on ? .045 : 0, SON.ac.currentTime, .3); if (!SON.on) SON.hoyo.g.gain.setTargetAtTime(0, SON.ac.currentTime, .05); }
+    if (botonS) { botonS.textContent = SON.on ? "sonido on" : "sonido"; botonS.classList.toggle("on", SON.on); }
+  }
+  if (botonS) botonS.addEventListener("click", (e) => { e.stopPropagation(); alternarSonido(); });
+
+  /* ---------- inclina el cel para mover la cámara; sacúdelo para que explote ---------- */
+  let sensores = false, ultSacudida = 0;
+  function activarSensores() {
+    if (sensores) return; sensores = true;
+    const pide = (C) => (C && typeof C.requestPermission === "function" ? C.requestPermission().catch(() => "denied") : Promise.resolve("granted"));
+    Promise.all([pide(window.DeviceOrientationEvent), pide(window.DeviceMotionEvent)]).then(([a, b]) => {
+      if (a === "granted") addEventListener("deviceorientation", (e) => {
+        if (e.beta == null) return;
+        if (!incl.base) incl.base = { b: e.beta, g: e.gamma };
+        incl.ty = clamp((e.gamma - incl.base.g) / 45, -1, 1) * .7; incl.tp = clamp((e.beta - incl.base.b) / 45, -1, 1) * .5;
+      });
+      if (b === "granted") addEventListener("devicemotion", (e) => {
+        const a2 = e.acceleration || e.accelerationIncludingGravity; if (!a2) return;
+        const m = Math.hypot(a2.x || 0, a2.y || 0, a2.z || 0), ahora = performance.now();
+        if (m > (e.acceleration ? 16 : 26) && ahora - ultSacudida > 1500) { ultSacudida = ahora; onda(CX, CY, 3); destello = .5; warp = 2.5; sonar("boom", 1); siguiente(true); }
+      });
+    });
+  }
 
   /* ---------- escribe algo y las partículas lo forman ---------- */
   const entrada = document.getElementById("palabra"), botonE = document.getElementById("escribir");
@@ -253,7 +347,13 @@
       else cam.yaw += dt * .12;
       cam.pitch += (PITCH[f] - cam.pitch) * Math.min(1, dt * 1.2);
     }
-    const ca = Math.cos(cam.yaw), sa = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), FOC = 3.2, esc = S * cam.zoom;
+    incl.yaw += (incl.ty - incl.yaw) * Math.min(1, dt * 4); incl.pitch += (incl.tp - incl.pitch) * Math.min(1, dt * 4);
+    const cy2 = cam.yaw + incl.yaw, cpi = clamp(cam.pitch + incl.pitch, -1.3, 1.4);
+    const ca = Math.cos(cy2), sa = Math.sin(cy2), cp = Math.cos(cpi), sp = Math.sin(cpi), FOC = 3.2, esc = S * cam.zoom;
+    /* falla digital de vez en cuando sobre las letras */
+    tGlitch -= dt; if (tGlitch <= 0) { tGlitch = 2.2 + Math.random() * 3.5; if (FRENTE[f] && f !== "ojo") { glitch = 1; gSem = (Math.random() * 1e4) | 0; } }
+    glitch = Math.max(0, glitch - dt * 6);
+    if (SON.on && SON.hoyo) { SON.hoyo.g.gain.setTargetAtTime(ptr.hoyo * .09, SON.ac.currentTime, .05); SON.hoyo.o.frequency.setTargetAtTime(32 + ptr.hoyo * 50, SON.ac.currentTime, .1); }
 
     /* agujero negro: mantener presionado sin mover */
     if (ptr.abajo && ptr.mov < 8 && performance.now() - ptr.t0 > 320) ptr.hoyo = Math.min(1, ptr.hoyo + dt * 1.2);
@@ -271,7 +371,7 @@
           const d = Math.sqrt(d2) + 20, fz = ptr.hoyo * 2200 / d;
           const ux = -dx / d, uy = dy / d;
           ax += (ux * fz - uy * fz * .9) / esc * 6; ay += (uy * fz + ux * fz * .9) / esc * 6; az -= pz[i] * 3 * ptr.hoyo;
-        } else if (d2 < rad2) {
+        } else if (d2 < rad2 && f !== "ojo") {
           const d = Math.sqrt(d2) || 1, fz = (1 - d / rad) * 26, st = (1 - d / rad) * 9 / esc;
           ax += dx / d * fz + ptr.vx * st; ay -= dy / d * fz + ptr.vy * st;
         }
@@ -287,11 +387,27 @@
       const p = FOC / (FOC + Z2);
       sx[i] = CX + X1 * esc * p; sy[i] = CY - Y2 * esc * p; sd[i] = p;
     }
+    if (glitch > 0) for (let i = 0; i < N; i++) { const bnd = (sy[i] / H * 14) | 0, h2 = (bnd * 7919 + gSem) % 9; if (h2 < 3) sx[i] += (h2 - 1 || 2) * 22 * glitch; }
     for (let j = ondas.length - 1; j >= 0; j--) if (ondas[j].r > Math.hypot(W, H)) ondas.splice(j, 1);
 
     /* estela: borra con negro translúcido para dejar trazos */
     x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
     x.fillStyle = txt ? "rgba(0,0,0,.34)" : "rgba(0,0,0,.24)"; x.fillRect(0, 0, W, H);
+    /* campo de estrellas en 3D: se estira cuando cambia la forma */
+    warp = Math.max(0, warp - dt * .9);
+    const ve = (.025 + warp * .9) * dt, fe = Math.max(W, H) * .5, dyaw = (incl.yaw + cam.vyaw * .02) * 60;
+    x.strokeStyle = "#fff"; x.lineCap = "round";
+    for (let i = 0; i < NE; i++) {
+      const z0 = ez[i]; ez[i] -= ve;
+      if (ez[i] <= .03) { ex[i] = (rnd() - .5) * 2; ey[i] = (rnd() - .5) * 2; ez[i] = 1; continue; }
+      const X1 = CX + ex[i] / ez[i] * fe * .5 - dyaw / ez[i], Y1 = CY + ey[i] / ez[i] * fe * .5;
+      const X0 = CX + ex[i] / z0 * fe * .5 - dyaw / z0, Y0 = CY + ey[i] / z0 * fe * .5;
+      if (X1 < -50 || X1 > W + 50 || Y1 < -50 || Y1 > H + 50) { ez[i] = 1; continue; }
+      const a = clamp((1 - ez[i]) * 1.1, 0, 1) * (.35 + Math.min(.5, warp * .4));
+      x.globalAlpha = a; x.lineWidth = .6 + (1 - ez[i]) * 1.4;
+      x.beginPath(); x.moveTo(X0, Y0); x.lineTo(X1 + .01, Y1); x.stroke();
+    }
+    x.globalAlpha = 1;
     for (const c of cubos) c.length = 0;
     for (let i = 0; i < N; i++) {
       const p = sd[i]; if (p <= 0) continue;
