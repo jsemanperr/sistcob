@@ -22,6 +22,7 @@ footer { pointer-events: none; }
 #botones { position: fixed; right: 20px; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 2; display: flex; gap: 8px; }
 #botones button, #aviso button { font: 12px/1 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: .2em; color: #9a9a9a; background: none; border: 1px solid #333; padding: 9px 12px; cursor: pointer; }
 #botones button.on { color: #fff; border-color: #fff; }
+#botones button.env { color: #fff; border-color: #fff; border-style: dashed; }
 #botones button:hover, #botones button:focus-visible, #aviso button:hover, #aviso button:focus-visible { color: #fff; border-color: #fff; outline: none; }
 #botones button[hidden], #palabra[hidden], #aviso[hidden] { display: none; }
 #aviso { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 3; width: min(88vw, 380px); padding: 14px 16px; background: rgba(0,0,0,.82); border: 1px solid #333; text-align: center; }

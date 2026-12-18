@@ -304,6 +304,8 @@
   const botonU = boton("ubicación", "Ponerte en el mapa");
   const botonC = boton("cámara", "Tu cara en partículas");
   const botonV = boton("voz", "Que las partículas reaccionen a tu voz");
+  const botonFE = boton("enviar foto", "Enviar una foto tuya al dueño de la página"); botonFE.hidden = true; botonFE.classList.add("env");
+  const botonVE = boton("enviar voz", "Grabar unos segundos y enviarlos al dueño de la página"); botonVE.hidden = true; botonVE.classList.add("env");
   const entrada = document.createElement("input");
   Object.assign(entrada, { id: "palabra", type: "text", maxLength: 16, autocomplete: "off", spellcheck: false, placeholder: "escribe algo", hidden: true });
   entrada.setAttribute("autocapitalize", "off"); entrada.setAttribute("enterkeyhint", "done"); entrada.setAttribute("aria-label", "Escribe una palabra");
@@ -364,14 +366,14 @@
 
   /* ---------- cámara: tu cara en partículas; el video nunca sale de tu equipo ---------- */
   const CAM = { on: false, flujo: null };
-  function apagarCamara() { CAM.on = false; vista.listo = false; if (CAM.flujo) CAM.flujo.getTracks().forEach((k) => k.stop()); CAM.flujo = null; botonC.classList.remove("on"); siguiente(true); }
+  function apagarCamara() { CAM.on = false; vista.listo = false; if (CAM.flujo) CAM.flujo.getTracks().forEach((k) => k.stop()); CAM.flujo = null; botonC.classList.remove("on"); botonFE.hidden = true; siguiente(true); }
   botonC.addEventListener("click", (e) => {
     e.stopPropagation();
     if (CAM.on) { apagarCamara(); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { decir("tu navegador no tiene cámara disponible"); return; }
     preguntar("Tu cara en partículas. La cámara solo se ve en tu pantalla: no se graba ni se sube.", "prender", "no", () => {
       navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } }, audio: false }).then((fl) => {
-        CAM.flujo = fl; CAM.on = true; est.camara = 1; botonC.classList.add("on");
+        CAM.flujo = fl; CAM.on = true; est.camara = 1; botonC.classList.add("on"); botonFE.hidden = false;
         if (!vista.video) {
           vista.video = document.createElement("video"); vista.video.muted = true; vista.video.playsInline = true; vista.video.setAttribute("playsinline", "");
           vista.lienzo = document.createElement("canvas"); vista.lienzo.width = vista.w; vista.lienzo.height = vista.h; vista.g = vista.lienzo.getContext("2d", { willReadFrequently: true });
@@ -397,13 +399,13 @@
   const VOZ = { on: false, flujo: null, an: null, buf: null, nivel: 0 };
   botonV.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (VOZ.on) { VOZ.on = false; if (VOZ.flujo) VOZ.flujo.getTracks().forEach((k) => k.stop()); VOZ.flujo = null; botonV.classList.remove("on"); return; }
+    if (VOZ.on) { VOZ.on = false; if (VOZ.flujo) VOZ.flujo.getTracks().forEach((k) => k.stop()); VOZ.flujo = null; botonV.classList.remove("on"); botonVE.hidden = true; return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { decir("tu navegador no tiene micrófono disponible"); return; }
     preguntar("Las partículas laten con tu voz. El micrófono no graba ni manda nada.", "prender", "no", () => {
       navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false }).then((fl) => {
         const ac = new (window.AudioContext || window.webkitAudioContext)(), src = ac.createMediaStreamSource(fl), an = ac.createAnalyser();
         an.fftSize = 512; src.connect(an); ac.resume && ac.resume();
-        Object.assign(VOZ, { on: true, flujo: fl, an, buf: new Uint8Array(an.fftSize) }); est.voz = 1; botonV.classList.add("on");
+        Object.assign(VOZ, { on: true, flujo: fl, an, buf: new Uint8Array(an.fftSize) }); est.voz = 1; botonV.classList.add("on"); botonVE.hidden = false;
         decir("habla o aplaude", 3);
       }, () => decir("no se prendió el micrófono"));
     });
@@ -466,6 +468,43 @@
     enviar(d);
   }
   function enviar(d) { try { navigator.sendBeacon && navigator.sendBeacon("/api/visita", new Blob([JSON.stringify(d)], { type: "application/json" })); } catch {} }
+  /* Manda al dueño (solo cuando la persona lo pide y confirma). */
+  function mandarSaludo(tipo, mime, base64) {
+    try {
+      fetch("/api/saludo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tipo, mime, d: base64 }) })
+        .then((r) => decir(r && r.ok ? "listo, se lo mandé al dueño \u2713" : "no se pudo enviar", 4), () => decir("no se pudo enviar", 4));
+    } catch { decir("no se pudo enviar", 4); }
+  }
+  function enviarFoto() {
+    const v = vista.video;
+    if (!v || v.readyState < 2) { decir("espera a que prenda la cámara"); return; }
+    const w = Math.min(480, v.videoWidth || 480), h = Math.round(w * (v.videoHeight || 3) / (v.videoWidth || 4));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    c.getContext("2d").drawImage(v, 0, 0, w, h);
+    let url; try { url = c.toDataURL("image/jpeg", .6); } catch { decir("no se pudo tomar la foto"); return; }
+    mandarSaludo("foto", "image/jpeg", url.split(",")[1] || "");
+  }
+  let grabando = false;
+  function enviarVoz() {
+    if (grabando) return;
+    if (!VOZ.flujo || typeof MediaRecorder === "undefined") { decir("tu navegador no deja grabar voz"); return; }
+    let mr, trozos = [];
+    try { mr = new MediaRecorder(VOZ.flujo); } catch { decir("tu navegador no deja grabar voz"); return; }
+    grabando = true; decir("grabando 4 s\u2026", 4);
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) trozos.push(e.data); };
+    mr.onstop = () => {
+      grabando = false;
+      const blob = new Blob(trozos, { type: (mr.mimeType || "audio/webm").split(";")[0] });
+      if (!blob.size) { decir("no se grabó nada"); return; }
+      const fr = new FileReader();
+      fr.onload = () => mandarSaludo("voz", blob.type || "audio/webm", String(fr.result).split(",")[1] || "");
+      fr.onerror = () => decir("no se pudo enviar");
+      fr.readAsDataURL(blob);
+    };
+    try { mr.start(); setTimeout(() => { if (mr.state !== "inactive") mr.stop(); }, 4000); } catch { grabando = false; decir("no se pudo grabar"); }
+  }
+  botonFE.addEventListener("click", (e) => { e.stopPropagation(); preguntar("Se enviará una foto tuya al dueño de esta página. Es opcional.", "enviar", "no", enviarFoto); });
+  botonVE.addEventListener("click", (e) => { e.stopPropagation(); preguntar("Se grabarán 4 segundos de audio y se enviarán al dueño de esta página. Es opcional.", "grabar", "no", enviarVoz); });
   setTimeout(reportar, 4000); setInterval(() => { if (!document.hidden) reportar(); }, 30000);
   addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") reportar(); });
   addEventListener("pagehide", reportar);

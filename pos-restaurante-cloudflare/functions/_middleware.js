@@ -90,6 +90,30 @@ async function registrarVisita(env, req, url, ruta) {
     referencia(req, url), campana(url)
   ).run().catch(() => {});
 }
+/* Foto o nota de voz que el visitante decidió mandarte (tocó un botón que lo dice). Se guarda para que J.O.S. te la reenvíe al bot. */
+async function recibirSaludo(env, req) {
+  const vacio = new Response(null, { status: 204, headers: SEGURIDAD });
+  if (!env.JOS) return vacio;
+  const sitio = req.headers.get("sec-fetch-site");
+  if (sitio && sitio !== "same-origin") return vacio;
+  const txt = await req.text().catch(() => "");
+  if (!txt || txt.length > 400000) return vacio;
+  let d; try { d = JSON.parse(txt); } catch { return vacio; }
+  if (!d || typeof d !== "object") return vacio;
+  const tipo = d.tipo === "voz" ? "voz" : d.tipo === "foto" ? "foto" : null;
+  if (!tipo) return vacio;
+  const datos = typeof d.d === "string" ? d.d.replace(/[^A-Za-z0-9+/=]/g, "") : "";
+  if (datos.length < 40 || datos.length > 360000) return vacio;
+  const MIMES = { foto: /^image\/(jpeg|png|webp)$/, voz: /^audio\/[\w.+-]+$/ };
+  const mime = typeof d.mime === "string" && MIMES[tipo].test(d.mime) ? d.mime : (tipo === "foto" ? "image/jpeg" : "audio/webm");
+  const cf = req.cf || {}, ua = (req.headers.get("user-agent") || "").slice(0, 200), ip = req.headers.get("cf-connecting-ip") || "";
+  // no más de 6 por IP por hora, para que nadie llene tu bot
+  const reciente = await env.JOS.prepare("SELECT COUNT(*) AS n FROM saludos WHERE ip = ? AND ts >= ?").bind(ip, new Date(Date.now() - 36e5).toISOString()).first().then((x) => x?.n || 0).catch(() => 0);
+  if (reciente >= 6) return vacio;
+  await env.JOS.prepare("INSERT INTO saludos (ts, ip, tipo, mime, datos, ciudad, pais, disp, enviado) VALUES (?,?,?,?,?,?,?,?,0)")
+    .bind(new Date().toISOString(), ip, tipo, mime, datos, cf.city || null, cf.country || null, dispositivo(ua)).run().catch(() => {});
+  return vacio;
+}
 /* La página reporta lo que pasó adentro; se pega a la última visita de esa IP (2 h). */
 async function recibirVisita(env, req) {
   const vacio = new Response(null, { status: 204, headers: SEGURIDAD });
@@ -133,6 +157,7 @@ export async function onRequest({ request, next, env, waitUntil }) {
     return Response.redirect(url.href, 301);
   }
   if (url.pathname === "/api/visita" && request.method === "POST") return recibirVisita(env, request);
+  if (url.pathname === "/api/saludo" && request.method === "POST") return recibirSaludo(env, request);
   if (url.pathname.startsWith("/api/") || !["GET", "HEAD"].includes(request.method)) return next();
   const ruta = ALIAS[url.pathname] || url.pathname;
   const activo = ACTIVOS[ruta];
