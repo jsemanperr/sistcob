@@ -219,7 +219,7 @@
   }
   const forma = () => (palabraT > 0 ? "palabra" : SECUENCIA[paso % SECUENCIA.length]);
   function siguiente(empuje) {
-    paso++; enForma = 0; warp = Math.max(warp, 1.2); sonar("cambio");
+    paso++; enForma = 0; warp = Math.max(warp, 1.2); sonar("cambio"); est.formas++;
     if (empuje) for (let i = 0; i < N; i++) { const k = .9 + r1[i] * 1.4; vx[i] += (px[i] || .01) * k; vy[i] += (py[i] + (r2[i] - .5)) * k; vz[i] += (pz[i] || .01) * k; }
   }
   /* coordenadas del mundo en el plano de la cámara, para fuerzas del puntero */
@@ -233,13 +233,13 @@
   });
   cv.addEventListener("pointermove", (e) => {
     if (dedos.has(e.pointerId)) dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (dedos.size >= 2) { const [a, b] = [...dedos.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinza) cam.zoom = clamp(cam.zoom * d / pinza, .5, 2.6); pinza = d; return; }
+    if (dedos.size >= 2) { const [a, b] = [...dedos.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinza) { cam.zoom = clamp(cam.zoom * d / pinza, .5, 2.6); est.zoom = 1; } pinza = d; return; }
     const ahoraP = performance.now(), dtm = Math.max(8, ahoraP - (ptr.tm || ahoraP - 16)) / 1000;
     if (ptr.dentro && Math.abs(e.clientX - ptr.x) + Math.abs(e.clientY - ptr.y) < 160) { ptr.vx = clamp(ptr.vx * .4 + (e.clientX - ptr.x) / dtm * .6, -2500, 2500); ptr.vy = clamp(ptr.vy * .4 + (e.clientY - ptr.y) / dtm * .6, -2500, 2500); }
     ptr.tm = ahoraP; ptr.x = e.clientX; ptr.y = e.clientY; ptr.dentro = true;
     if (ptr.abajo && ptr.hoyo < .2) {
       const dx = e.clientX - ptr.lx, dy = e.clientY - ptr.ly; ptr.mov += Math.abs(dx) + Math.abs(dy);
-      if (ptr.mov > 8) { cam.vyaw = -dx * .006 / Math.max(.016, 1 / 60); cam.vpitch = dy * .004 / Math.max(.016, 1 / 60); cam.yaw -= dx * .006; cam.pitch = clamp(cam.pitch + dy * .004, -1.2, 1.3); manual = 4; }
+      if (ptr.mov > 8) { est.giro = 1; cam.vyaw = -dx * .006 / Math.max(.016, 1 / 60); cam.vpitch = dy * .004 / Math.max(.016, 1 / 60); cam.yaw -= dx * .006; cam.pitch = clamp(cam.pitch + dy * .004, -1.2, 1.3); manual = 4; }
     }
     ptr.lx = e.clientX; ptr.ly = e.clientY;
   });
@@ -247,8 +247,8 @@
     dedos.delete(e.pointerId); if (dedos.size < 2) pinza = 0;
     if (!ptr.abajo) return;
     const dur = performance.now() - ptr.t0;
-    if (ptr.hoyo > .3) { onda(ptr.x, ptr.y, 2.6 * ptr.hoyo); destello = Math.max(destello, .45 * ptr.hoyo); warp = 2.2 * ptr.hoyo; sonar("boom", ptr.hoyo); }   // suelta el agujero negro: explosión
-    else if (ptr.mov < 8 && dur < 350) { onda(ptr.x, ptr.y, .9); sonar("toque"); if (palabraT > 0 && !escribiendo) palabraT = 0; else siguiente(false); }
+    if (ptr.hoyo > .3) { onda(ptr.x, ptr.y, 2.6 * ptr.hoyo); destello = Math.max(destello, .45 * ptr.hoyo); warp = 2.2 * ptr.hoyo; sonar("boom", ptr.hoyo); est.hoyos++; }   // suelta el agujero negro: explosión
+    else if (ptr.mov < 8 && dur < 350) { onda(ptr.x, ptr.y, .9); sonar("toque"); est.toques++; if (palabraT > 0 && !escribiendo) palabraT = 0; else siguiente(false); }
     if (e.pointerType === "touch") activarSensores();
     ptr.abajo = false; ptr.hoyo = 0;
     if (e.pointerType !== "mouse") ptr.dentro = false;
@@ -256,7 +256,7 @@
   cv.addEventListener("pointerup", soltar);
   cv.addEventListener("pointercancel", soltar);
   cv.addEventListener("pointerleave", () => { if (!ptr.abajo) ptr.dentro = false; });
-  cv.addEventListener("wheel", (e) => { e.preventDefault(); cam.zoom = clamp(cam.zoom * (e.deltaY > 0 ? .92 : 1.08), .5, 2.6); }, { passive: false });
+  cv.addEventListener("wheel", (e) => { e.preventDefault(); est.zoom = 1; cam.zoom = clamp(cam.zoom * (e.deltaY > 0 ? .92 : 1.08), .5, 2.6); }, { passive: false });
   addEventListener("keydown", (e) => {
     if (escribiendo) return;
     if (e.key === " " || e.key === "ArrowRight") { e.preventDefault(); onda(CX, CY, 1.2); siguiente(false); return; }
@@ -286,6 +286,7 @@
       } catch { SON.on = false; }
     }
     if (SON.ac) { SON.ac.resume && SON.ac.resume(); SON.dron.gain.setTargetAtTime(SON.on ? .045 : 0, SON.ac.currentTime, .3); if (!SON.on) SON.hoyo.g.gain.setTargetAtTime(0, SON.ac.currentTime, .05); }
+    if (SON.on) est.sonido = 1;
     if (botonS) { botonS.textContent = SON.on ? "sonido on" : "sonido"; botonS.classList.toggle("on", SON.on); }
   }
   if (botonS) botonS.addEventListener("click", (e) => { e.stopPropagation(); alternarSonido(); });
@@ -299,15 +300,36 @@
       if (a === "granted") addEventListener("deviceorientation", (e) => {
         if (e.beta == null) return;
         if (!incl.base) incl.base = { b: e.beta, g: e.gamma };
+        if (Math.abs(e.gamma - incl.base.g) > 12) est.inclino = 1;
         incl.ty = clamp((e.gamma - incl.base.g) / 45, -1, 1) * .7; incl.tp = clamp((e.beta - incl.base.b) / 45, -1, 1) * .5;
       });
       if (b === "granted") addEventListener("devicemotion", (e) => {
         const a2 = e.acceleration || e.accelerationIncludingGravity; if (!a2) return;
         const m = Math.hypot(a2.x || 0, a2.y || 0, a2.z || 0), ahora = performance.now();
-        if (m > (e.acceleration ? 16 : 26) && ahora - ultSacudida > 1500) { ultSacudida = ahora; onda(CX, CY, 3); destello = .5; warp = 2.5; sonar("boom", 1); siguiente(true); }
+        if (m > (e.acceleration ? 16 : 26) && ahora - ultSacudida > 1500) { ultSacudida = ahora; est.sacudio++; onda(CX, CY, 3); destello = .5; warp = 2.5; sonar("boom", 1); siguiente(true); }
       });
     });
   }
+
+  /* ---------- qué pasa en la visita: se manda a J.O.S. (sin cookies ni lo que escriben) ---------- */
+  const est = { toques: 0, hoyos: 0, formas: 0, escribio: 0, sonido: 0, inclino: 0, sacudio: 0, giro: 0, zoom: 0 }, t0v = performance.now();
+  let vid = "", vez = 1;
+  try {
+    vid = localStorage.getItem("jvid") || "";
+    if (!vid) { vid = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem("jvid", vid); }
+    vez = (+localStorage.getItem("jvez") || 0) + 1; localStorage.setItem("jvez", String(vez));
+  } catch {}
+  let ultReporte = 0;
+  function reportar() {
+    const ahora = performance.now(); if (ahora - ultReporte < 1500) return; ultReporte = ahora;
+    const c = navigator.connection || {};
+    const d = { vid, vez, z: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""), p: `${screen.width}x${screen.height}@${Math.round((devicePixelRatio || 1) * 10) / 10}`,
+      red: c.effectiveType || c.type || "", s: Math.round((ahora - t0v) / 1000), h: est };
+    try { navigator.sendBeacon && navigator.sendBeacon("/api/visita", new Blob([JSON.stringify(d)], { type: "application/json" })); } catch {}
+  }
+  setTimeout(reportar, 4000); setInterval(() => { if (!document.hidden) reportar(); }, 30000);
+  addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") reportar(); });
+  addEventListener("pagehide", reportar);
 
   /* ---------- escribe algo y las partículas lo forman ---------- */
   const entrada = document.getElementById("palabra"), botonE = document.getElementById("escribir");
@@ -316,7 +338,7 @@
   function formar(v) {
     v = v.trim().slice(0, 16);
     if (!v) { palabraT = 0; return; }
-    textoP = muestrearTexto(v); palabraT = 9; enForma = 0;
+    textoP = muestrearTexto(v); palabraT = 9; enForma = 0; est.escribio++;
   }
   if (entrada) {
     entrada.addEventListener("input", () => { clearTimeout(tEsc); tEsc = setTimeout(() => formar(entrada.value), 140); });

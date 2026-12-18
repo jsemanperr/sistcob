@@ -30,8 +30,12 @@ function cuerpoDe(ruta, activo) {
 }
 
 /* Registro de visitas: cada página vista se guarda en la base de J.O.S. (tabla visitas) para que José
-   vea quién entra a su link. Solo datos que Cloudflare ya da en cada petición: lugar aproximado, red,
-   navegador y de dónde llegó. No se usan cookies ni se rastrea nada dentro de la página. */
+   vea quién entra a su link. Del servidor: lo que Cloudflare ya da en cada petición (lugar aproximado,
+   código postal aproximado, zona horaria de la red, red, latencia, navegador y de dónde llegó).
+   De la página (POST /api/visita): pantalla, zona horaria del equipo, tipo de conexión, cuánto tiempo
+   se quedó y qué hizo (toques, agujeros negros, si escribió, sonido, si inclinó o sacudió el cel), más
+   un id anónimo guardado en este navegador para reconocer al mismo equipo aunque cambie de IP.
+   Sin cookies, sin GPS y sin guardar lo que la persona escribe. */
 const BOT = /bot\b|bot\/|crawl|spider|slurp|curl|wget|python|go-http|java\/|httpclient|headless|lighthouse|scan|monitor|uptime|axios|node-fetch|okhttp|libwww|scrapy|censys|zgrab|masscan|nuclei|semrush|ahrefs|bytespider|gptbot|claudebot|perplexity/i;
 const VISTA = /whatsapp|telegrambot|facebookexternalhit|facebot|twitterbot|slackbot|discordbot|linkedinbot|skypeuripreview|iframely|embedly|pinterest|redditbot|vkshare|snapchat.*preview|google-pagerenderer|applebot/i;
 function dispositivo(ua) {
@@ -65,13 +69,36 @@ async function registrarVisita(env, req, url, ruta) {
   const cf = req.cf || {}, ua = (req.headers.get("user-agent") || "").slice(0, 400);
   const tipo = VISTA.test(ua) ? 2 : (!ua || BOT.test(ua) || !/^Mozilla\//.test(ua) || /JOS-|dashboard|prueba/i.test(ua)) ? 1 : 0;
   await env.JOS.prepare(
-    "INSERT INTO visitas (ts, host, ruta, ip, pais, ciudad, region, lat, lon, org, asn, colo, ua, disp, nav, desde, idioma, tipo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    "INSERT INTO visitas (ts, host, ruta, ip, pais, ciudad, region, lat, lon, org, asn, colo, ua, disp, nav, desde, idioma, tipo, cp, zona_ip, rtt, tls, proto) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
   ).bind(
     new Date().toISOString(), url.hostname, ruta.slice(0, 120), req.headers.get("cf-connecting-ip") || "",
     cf.country || null, cf.city || null, cf.region || null, cf.latitude ? +cf.latitude : null, cf.longitude ? +cf.longitude : null,
     cf.asOrganization || null, cf.asn || null, cf.colo || null, ua, dispositivo(ua), navegador(ua), procedencia(req, url, ua).slice(0, 120),
-    (req.headers.get("accept-language") || "").split(",")[0].slice(0, 20) || null, tipo
+    (req.headers.get("accept-language") || "").split(",")[0].slice(0, 20) || null, tipo,
+    cf.postalCode || null, cf.timezone || null, Number.isFinite(cf.clientTcpRtt) ? cf.clientTcpRtt : null, cf.tlsVersion || null, cf.httpProtocol || null
   ).run().catch(() => {});
+}
+/* La página reporta lo que pasó adentro; se pega a la última visita de esa IP (2 h). */
+async function recibirVisita(env, req) {
+  const vacio = new Response(null, { status: 204, headers: SEGURIDAD });
+  if (!env.JOS) return vacio;
+  const sitio = req.headers.get("sec-fetch-site");
+  if (sitio && sitio !== "same-origin") return vacio;
+  const txt = await req.text().catch(() => "");
+  if (!txt || txt.length > 2048) return vacio;
+  let d; try { d = JSON.parse(txt); } catch { return vacio; }
+  if (!d || typeof d !== "object") return vacio;
+  const corto = (v, n) => (typeof v === "string" ? v.replace(/[^\w@:./+\- ]/g, "").slice(0, n) : null) || null;
+  const num = (v, a, b) => (Number.isFinite(+v) ? Math.min(b, Math.max(a, Math.round(+v))) : 0);
+  const h = d.h && typeof d.h === "object" ? d.h : {};
+  const hizo = JSON.stringify({ toques: num(h.toques, 0, 9999), hoyos: num(h.hoyos, 0, 999), formas: num(h.formas, 0, 999), escribio: num(h.escribio, 0, 999),
+    sonido: num(h.sonido, 0, 1), inclino: num(h.inclino, 0, 1), sacudio: num(h.sacudio, 0, 99), giro: num(h.giro, 0, 1), zoom: num(h.zoom, 0, 1) });
+  const ip = req.headers.get("cf-connecting-ip") || "";
+  const fila = await env.JOS.prepare("SELECT id FROM visitas WHERE ip = ? AND ts >= ? ORDER BY id DESC LIMIT 1").bind(ip, new Date(Date.now() - 2 * 36e5).toISOString()).first().catch(() => null);
+  if (!fila) return vacio;
+  await env.JOS.prepare("UPDATE visitas SET vid = ?, vez = ?, zona = ?, pantalla = ?, red = ?, segundos = MAX(COALESCE(segundos, 0), ?), hizo = ? WHERE id = ?")
+    .bind(corto(d.vid, 32), num(d.vez, 1, 99999), corto(d.z, 48), corto(d.p, 24), corto(d.red, 12), num(d.s, 0, 86400), hizo, fila.id).run().catch(() => {});
+  return vacio;
 }
 
 // Sirve la caja y el panel empaquetados; la API sigue a sus propias Functions.
@@ -81,6 +108,7 @@ export async function onRequest({ request, next, env, waitUntil }) {
     url.protocol = "https:";
     return Response.redirect(url.href, 301);
   }
+  if (url.pathname === "/api/visita" && request.method === "POST") return recibirVisita(env, request);
   if (url.pathname.startsWith("/api/") || !["GET", "HEAD"].includes(request.method)) return next();
   const ruta = ALIAS[url.pathname] || url.pathname;
   const activo = ACTIVOS[ruta];
