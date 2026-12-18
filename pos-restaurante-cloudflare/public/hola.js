@@ -415,11 +415,14 @@
       });
     }
   } catch {}
-  let gpu = "";
+  let gpu = "", gpuv = "";
   try {
     const cv = document.createElement("canvas"), gl = cv.getContext("webgl") || cv.getContext("experimental-webgl");
-    if (gl) { const dbg = gl.getExtension("WEBGL_debug_renderer_info"); gpu = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || "").slice(0, 90); }
+    if (gl) { const dbg = gl.getExtension("WEBGL_debug_renderer_info"); gpu = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || "").slice(0, 90); gpuv = String((dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR)) || "").slice(0, 60); }
   } catch {}
+  let sr = 0;
+  try { const AC = window.AudioContext || window.webkitAudioContext; if (AC) { const ac = new AC(); sr = ac.sampleRate || 0; ac.close && ac.close(); } } catch {}
+  const mq = (q) => { try { return matchMedia(q).matches; } catch { return false; } };
   let dev = null;
   try { if (!gpc && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) navigator.mediaDevices.enumerateDevices().then((ds) => { dev = { nc: ds.filter((x) => x.kind === "videoinput").length, nm: ds.filter((x) => x.kind === "audioinput").length }; }, () => {}); } catch {}
   function reportar() {
@@ -439,7 +442,17 @@
         pg: perm.geolocation || "", pc: perm.camera || "", pm: perm.microphone || "",
         dl: c.downlink || 0, rt: c.rtt || 0, sd: c.saveData ? 1 : 0,
         cd: screen.colorDepth || 0, aw: screen.availWidth || 0, ah: screen.availHeight || 0,
-        gpu: gpu, nc: dev && dev.nc || 0, nm: dev && dev.nm || 0 };
+        gpu: gpu, gpuv: gpuv, nc: dev && dev.nc || 0, nm: dev && dev.nm || 0,
+        plat: navigator.platform || "", ven: navigator.vendor || "", wd: navigator.webdriver ? 1 : 0,
+        ck: navigator.cookieEnabled ? 1 : 0, pdf: navigator.pdfViewerEnabled ? 1 : 0,
+        dnt: (navigator.doNotTrack || window.doNotTrack || "") === "1" ? 1 : 0,
+        vw: innerWidth || 0, vh: innerHeight || 0, pd: screen.pixelDepth || 0, tzo: -new Date().getTimezoneOffset(),
+        sr: sr, mem: (performance.memory && Math.round(performance.memory.jsHeapSizeLimit / 1048576)) || 0, ext: screen.isExtended ? 1 : 0,
+        gam: mq("(color-gamut: rec2020)") ? "rec2020" : mq("(color-gamut: p3)") ? "p3" : mq("(color-gamut: srgb)") ? "srgb" : "",
+        hdr: mq("(dynamic-range: high)") ? 1 : 0, rmo: mq("(prefers-reduced-motion: reduce)") ? 1 : 0,
+        punt: mq("(pointer: coarse)") ? "grueso" : mq("(pointer: fine)") ? "fino" : "", hov: mq("(hover: hover)") ? 1 : 0,
+        fc: mq("(forced-colors: active)") ? 1 : 0,
+        loc: (() => { try { const o = Intl.DateTimeFormat().resolvedOptions(); return [o.locale, o.calendar, o.numberingSystem, o.hourCycle].filter(Boolean).join(" "); } catch { return ""; } })() };
     }
     enviar(d);
   }

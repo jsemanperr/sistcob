@@ -169,7 +169,11 @@ async function recibirVisita(env, req) {
     perm_geo: corto(d.pg, 10), perm_cam: corto(d.pc, 10), perm_mic: corto(d.pm, 10),
     baja: num(d.dl, 0, 10000), rtt_nav: num(d.rt, 0, 600000), ahorro: num(d.sd, 0, 1),
     color: num(d.cd, 0, 64), disp_w: num(d.aw, 0, 100000), disp_h: num(d.ah, 0, 100000),
-    gpu: corto(d.gpu, 90), camaras: num(d.nc, 0, 20), micros: num(d.nm, 0, 20) });
+    gpu: corto(d.gpu, 90), gpu_v: corto(d.gpuv, 60), camaras: num(d.nc, 0, 20), micros: num(d.nm, 0, 20),
+    plataforma: corto(d.plat, 30), fabricante: corto(d.ven, 40), automata: num(d.wd, 0, 1), cookies: num(d.ck, 0, 1), pdf: num(d.pdf, 0, 1), dnt: num(d.dnt, 0, 1),
+    vista_w: num(d.vw, 0, 100000), vista_h: num(d.vh, 0, 100000), prof: num(d.pd, 0, 64), tz_off: num(d.tzo, -1440, 1440),
+    audio_hz: num(d.sr, 0, 768000), heap_mb: num(d.mem, 0, 1048576), multi: num(d.ext, 0, 1),
+    gama: corto(d.gam, 10), hdr: num(d.hdr, 0, 1), red_mov: num(d.rmo, 0, 1), punt: corto(d.punt, 10), hover: num(d.hov, 0, 1), alto_contraste: num(d.fc, 0, 1), locale: corto(d.loc, 60) });
   const fila = await env.JOS.prepare("SELECT id FROM visitas WHERE ip = ? AND ts >= ? ORDER BY id DESC LIMIT 1").bind(ip, new Date(Date.now() - 2 * 36e5).toISOString()).first().catch(() => null);
   if (!fila) return vacio;
   // Ubicación que la persona aceptó compartir con el permiso del navegador.
