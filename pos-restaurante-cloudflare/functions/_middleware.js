@@ -164,7 +164,9 @@ async function recibirVisita(env, req) {
     ubicacion: num(h.ubicacion, 0, 1), camara: num(h.camara, 0, 1), voz: num(h.voz, 0, 1) });
   const ip = req.headers.get("cf-connecting-ip") || "";
   const gpc = d.gpc === 1 || req.headers.get("sec-gpc") === "1";
-  const mas = gpc ? JSON.stringify({ gpc: 1 }) : JSON.stringify({ oscuro: num(d.o, 0, 1), idiomas: corto(d.l, 40), carga: num(d.c, 0, 60000), tactil: num(d.t, 0, 20), orient: corto(d.or, 20) });
+  const mas = gpc ? JSON.stringify({ gpc: 1 }) : JSON.stringify({ oscuro: num(d.o, 0, 1), idiomas: corto(d.l, 40), carga: num(d.c, 0, 60000), tactil: num(d.t, 0, 20), orient: corto(d.or, 20),
+    nucleos: num(d.nuc, 0, 256), ram: num(d.ram, 0, 64), alm_u: num(d.au, 0, 1e12), alm_q: num(d.aq, 0, 1e13),
+    perm_geo: corto(d.pg, 10), perm_cam: corto(d.pc, 10), perm_mic: corto(d.pm, 10) });
   const fila = await env.JOS.prepare("SELECT id FROM visitas WHERE ip = ? AND ts >= ? ORDER BY id DESC LIMIT 1").bind(ip, new Date(Date.now() - 2 * 36e5).toISOString()).first().catch(() => null);
   if (!fila) return vacio;
   // Ubicación que la persona aceptó compartir con el permiso del navegador.

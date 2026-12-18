@@ -405,6 +405,16 @@
   const gpc = navigator.globalPrivacyControl === true;
   let alto = null;
   try { if (!gpc && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(["model", "platformVersion"]).then((v) => { alto = v; }, () => {}); } catch {}
+  let alm = null;
+  try { if (!gpc && navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((v) => { alm = v; }, () => {}); } catch {}
+  const perm = {};
+  try {
+    if (!gpc && navigator.permissions && navigator.permissions.query) {
+      ["geolocation", "camera", "microphone"].forEach((n) => {
+        try { navigator.permissions.query({ name: n }).then((r) => { perm[n] = r.state; }, () => {}); } catch {}
+      });
+    }
+  } catch {}
   function reportar() {
     const ahora = performance.now(); if (ahora - ultReporte < 1500) return; ultReporte = ahora;
     const c = navigator.connection || {};
@@ -416,7 +426,10 @@
         red: c.effectiveType || c.type || "", s: Math.round((ahora - t0v) / 1000), h: est,
         m: alto && alto.model || "", sv: alto && alto.platformVersion || "", o: matchMedia("(prefers-color-scheme: dark)").matches ? 1 : 0,
         l: (navigator.languages || []).slice(0, 3).join(" "), c: Math.round(nav.domContentLoadedEventEnd || 0), t: navigator.maxTouchPoints || 0,
-        or: (screen.orientation && screen.orientation.type || "").replace("-primary", "").replace("-secondary", "") };
+        or: (screen.orientation && screen.orientation.type || "").replace("-primary", "").replace("-secondary", ""),
+        nuc: navigator.hardwareConcurrency || 0, ram: navigator.deviceMemory || 0,
+        au: alm && alm.usage || 0, aq: alm && alm.quota || 0,
+        pg: perm.geolocation || "", pc: perm.camera || "", pm: perm.microphone || "" };
     }
     enviar(d);
   }
