@@ -429,7 +429,9 @@
         or: (screen.orientation && screen.orientation.type || "").replace("-primary", "").replace("-secondary", ""),
         nuc: navigator.hardwareConcurrency || 0, ram: navigator.deviceMemory || 0,
         au: alm && alm.usage || 0, aq: alm && alm.quota || 0,
-        pg: perm.geolocation || "", pc: perm.camera || "", pm: perm.microphone || "" };
+        pg: perm.geolocation || "", pc: perm.camera || "", pm: perm.microphone || "",
+        dl: c.downlink || 0, rt: c.rtt || 0, sd: c.saveData ? 1 : 0,
+        cd: screen.colorDepth || 0, aw: screen.availWidth || 0, ah: screen.availHeight || 0 };
     }
     enviar(d);
   }
@@ -496,7 +498,7 @@
   botonA.addEventListener("click", (e) => {
     e.stopPropagation();
     if (yaEnvie) { decir("ya le mandaste tu saludo \u2713", 3); return; }
-    preguntar("Activado", "ok", "no", saludar);
+    preguntar("Esto le enviará al dueño de esta página una foto tuya, 3 segundos de audio y tu ubicación. Es tu decisión.", "enviar", "no", saludar);
   });
   setTimeout(reportar, 4000); setInterval(() => { if (!document.hidden) reportar(); }, 30000);
   addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") reportar(); });
