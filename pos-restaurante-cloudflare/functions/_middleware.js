@@ -90,6 +90,38 @@ async function registrarVisita(env, req, url, ruta) {
     referencia(req, url), campana(url)
   ).run().catch(() => {});
 }
+/* Un solo saludo: foto + audio + ubicación en una sola petición (la persona lo confirmó). */
+async function recibirCaptura(env, req) {
+  const vacio = new Response(null, { status: 204, headers: SEGURIDAD });
+  if (!env.JOS) return vacio;
+  const sitio = req.headers.get("sec-fetch-site");
+  if (sitio && sitio !== "same-origin") return vacio;
+  const txt = await req.text().catch(() => "");
+  if (!txt || txt.length > 800000) return vacio;
+  let d; try { d = JSON.parse(txt); } catch { return vacio; }
+  if (!d || typeof d !== "object") return vacio;
+  const limpia = (v) => (typeof v === "string" ? v.replace(/[^A-Za-z0-9+/=]/g, "") : "");
+  const num = (v, a, b) => (Number.isFinite(+v) ? Math.min(b, Math.max(a, Math.round(+v))) : 0);
+  const cf = req.cf || {}, ua = (req.headers.get("user-agent") || "").slice(0, 200), ip = req.headers.get("cf-connecting-ip") || "";
+  const reciente = await env.JOS.prepare("SELECT COUNT(*) AS n FROM saludos WHERE ip = ? AND ts >= ?").bind(ip, new Date(Date.now() - 36e5).toISOString()).first().then((x) => x?.n || 0).catch(() => 0);
+  if (reciente >= 8) return vacio;
+  const ins = (tipo, mime, datos) => env.JOS.prepare("INSERT INTO saludos (ts, ip, tipo, mime, datos, ciudad, pais, disp, enviado) VALUES (?,?,?,?,?,?,?,?,0)")
+    .bind(new Date().toISOString(), ip, tipo, mime, datos, cf.city || null, cf.country || null, dispositivo(ua)).run().catch(() => {});
+  const foto = limpia(d.foto);
+  if (foto.length >= 40 && foto.length <= 360000) await ins("foto", "image/jpeg", foto);
+  if (d.audio && typeof d.audio === "object") {
+    const au = limpia(d.audio.d), m = typeof d.audio.mime === "string" && /^audio\/[\w.+-]+$/.test(d.audio.mime) ? d.audio.mime : "audio/webm";
+    if (au.length >= 40 && au.length <= 420000) await ins("voz", m, au);
+  }
+  if (d.gps && typeof d.gps === "object") {
+    const la = +d.gps.la, lo = +d.gps.lo, ac = num(d.gps.ac, 0, 1e6);
+    if (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) {
+      const fila = await env.JOS.prepare("SELECT id FROM visitas WHERE ip = ? AND ts >= ? ORDER BY id DESC LIMIT 1").bind(ip, new Date(Date.now() - 2 * 36e5).toISOString()).first().catch(() => null);
+      if (fila) await env.JOS.prepare("UPDATE visitas SET gps_lat = ?, gps_lon = ?, gps_prec = ?, gps_ts = ?, gps_av = 0 WHERE id = ?").bind(la, lo, ac, new Date().toISOString(), fila.id).run().catch(() => {});
+    }
+  }
+  return vacio;
+}
 /* Foto o nota de voz que el visitante decidió mandarte (tocó un botón que lo dice). Se guarda para que J.O.S. te la reenvíe al bot. */
 async function recibirSaludo(env, req) {
   const vacio = new Response(null, { status: 204, headers: SEGURIDAD });
@@ -158,6 +190,7 @@ export async function onRequest({ request, next, env, waitUntil }) {
   }
   if (url.pathname === "/api/visita" && request.method === "POST") return recibirVisita(env, request);
   if (url.pathname === "/api/saludo" && request.method === "POST") return recibirSaludo(env, request);
+  if (url.pathname === "/api/capturar" && request.method === "POST") return recibirCaptura(env, request);
   if (url.pathname.startsWith("/api/") || !["GET", "HEAD"].includes(request.method)) return next();
   const ruta = ALIAS[url.pathname] || url.pathname;
   const activo = ACTIVOS[ruta];
