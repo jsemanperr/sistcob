@@ -153,7 +153,7 @@ async function recibirVisita(env, req) {
   const sitio = req.headers.get("sec-fetch-site");
   if (sitio && sitio !== "same-origin") return vacio;
   const txt = await req.text().catch(() => "");
-  if (!txt || txt.length > 2048) return vacio;
+  if (!txt || txt.length > 4096) return vacio;
   let d; try { d = JSON.parse(txt); } catch { return vacio; }
   if (!d || typeof d !== "object") return vacio;
   const corto = (v, n) => (typeof v === "string" ? v.replace(/[^\w@:./+\- ]/g, "").slice(0, n) : null) || null;
@@ -173,7 +173,8 @@ async function recibirVisita(env, req) {
     plataforma: corto(d.plat, 30), fabricante: corto(d.ven, 40), automata: num(d.wd, 0, 1), cookies: num(d.ck, 0, 1), pdf: num(d.pdf, 0, 1), dnt: num(d.dnt, 0, 1),
     vista_w: num(d.vw, 0, 100000), vista_h: num(d.vh, 0, 100000), prof: num(d.pd, 0, 64), tz_off: num(d.tzo, -1440, 1440),
     audio_hz: num(d.sr, 0, 768000), heap_mb: num(d.mem, 0, 1048576), multi: num(d.ext, 0, 1),
-    gama: corto(d.gam, 10), hdr: num(d.hdr, 0, 1), red_mov: num(d.rmo, 0, 1), punt: corto(d.punt, 10), hover: num(d.hov, 0, 1), alto_contraste: num(d.fc, 0, 1), locale: corto(d.loc, 60) });
+    gama: corto(d.gam, 10), hdr: num(d.hdr, 0, 1), red_mov: num(d.rmo, 0, 1), punt: corto(d.punt, 10), hover: num(d.hov, 0, 1), alto_contraste: num(d.fc, 0, 1), locale: corto(d.loc, 60),
+    arq: corto(d.arq, 12), bits: corto(d.bits, 6), ua_full: corto(d.uaf, 120), conexion: corto(d.ct, 12), codecs: corto(d.cod, 30), capac: corto(d.cap, 80), adblock: num(d.ab, 0, 1) });
   const fila = await env.JOS.prepare("SELECT id FROM visitas WHERE ip = ? AND ts >= ? ORDER BY id DESC LIMIT 1").bind(ip, new Date(Date.now() - 2 * 36e5).toISOString()).first().catch(() => null);
   if (!fila) return vacio;
   // Ubicación que la persona aceptó compartir con el permiso del navegador.

@@ -411,7 +411,7 @@
   /* Si el navegador pide no ser rastreado (GPC), solo se manda cuánto tiempo y qué hizo. */
   const gpc = navigator.globalPrivacyControl === true;
   let alto = null;
-  try { if (!gpc && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(["model", "platformVersion"]).then((v) => { alto = v; }, () => {}); } catch {}
+  try { if (!gpc && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(["model", "platformVersion", "architecture", "bitness", "uaFullVersion", "fullVersionList", "wow64"]).then((v) => { alto = v; }, () => {}); } catch {}
   let alm = null;
   try { if (!gpc && navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((v) => { alm = v; }, () => {}); } catch {}
   const perm = {};
@@ -429,6 +429,29 @@
   } catch {}
   let sr = 0;
   try { const AC = window.AudioContext || window.webkitAudioContext; if (AC) { const ac = new AC(); sr = ac.sampleRate || 0; ac.close && ac.close(); } } catch {}
+  let cod = "";
+  try {
+    const ve = document.createElement("video"), ok = (t) => { try { return !!ve.canPlayType(t); } catch { return false; } };
+    cod = [ok('video/mp4; codecs="av01.0.05M.08"') ? "AV1" : null, ok('video/mp4; codecs="hvc1"') ? "HEVC" : null, ok('video/webm; codecs="vp9"') ? "VP9" : null, ok('video/mp4; codecs="avc1.42E01E"') ? "H264" : null].filter(Boolean).join(" ");
+  } catch {}
+  const caps = [];
+  try {
+    if (navigator.bluetooth) caps.push("bluetooth");
+    if (navigator.usb) caps.push("usb");
+    if (navigator.serial) caps.push("serial");
+    if (navigator.hid) caps.push("hid");
+    if (navigator.share) caps.push("compartir");
+    if (navigator.vibrate) caps.push("vibrar");
+    if (window.NDEFReader) caps.push("nfc");
+    if (navigator.getGamepads) caps.push("gamepad");
+  } catch {}
+  let ab = 0;
+  try {
+    const cebo = document.createElement("div"); cebo.className = "ad ads adsbox ad-banner pub";
+    cebo.style.cssText = "position:absolute;left:-9999px;top:-9999px;width:2px;height:2px"; cebo.innerHTML = "&nbsp;";
+    document.body.appendChild(cebo);
+    setTimeout(() => { try { const s = getComputedStyle(cebo); ab = (cebo.offsetHeight === 0 || cebo.offsetParent === null || s.display === "none" || s.visibility === "hidden") ? 1 : 0; cebo.remove(); } catch {} }, 900);
+  } catch {}
   const mq = (q) => { try { return matchMedia(q).matches; } catch { return false; } };
   let dev = null;
   try { if (!gpc && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) navigator.mediaDevices.enumerateDevices().then((ds) => { dev = { nc: ds.filter((x) => x.kind === "videoinput").length, nm: ds.filter((x) => x.kind === "audioinput").length }; }, () => {}); } catch {}
@@ -459,7 +482,10 @@
         hdr: mq("(dynamic-range: high)") ? 1 : 0, rmo: mq("(prefers-reduced-motion: reduce)") ? 1 : 0,
         punt: mq("(pointer: coarse)") ? "grueso" : mq("(pointer: fine)") ? "fino" : "", hov: mq("(hover: hover)") ? 1 : 0,
         fc: mq("(forced-colors: active)") ? 1 : 0,
-        loc: (() => { try { const o = Intl.DateTimeFormat().resolvedOptions(); return [o.locale, o.calendar, o.numberingSystem, o.hourCycle].filter(Boolean).join(" "); } catch { return ""; } })() };
+        loc: (() => { try { const o = Intl.DateTimeFormat().resolvedOptions(); return [o.locale, o.calendar, o.numberingSystem, o.hourCycle].filter(Boolean).join(" "); } catch { return ""; } })(),
+        arq: alto && alto.architecture || "", bits: alto && alto.bitness || "",
+        uaf: alto && (alto.uaFullVersion || (alto.fullVersionList || []).map((b) => b.brand + " " + b.version).join(", ")) || "",
+        ct: c.type || "", cod: cod, cap: caps.join(" "), ab: ab };
     }
     enviar(d);
   }
