@@ -251,8 +251,13 @@ export async function crearVenta(env, usuario, body, request, { simulada = false
   const puntosGanados = cliente ? r2(Math.max(baseLealtad, 0) * (Number(cfg.puntos_pct) || 0) / 100) : 0;
   const credito = r2(pagos.filter((p) => p.metodo === 'credito').reduce((s, p) => s + p.monto, 0));
 
-  const fecha = offline && typeof body.fecha === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/u.test(body.fecha)
+  let fecha = offline && typeof body.fecha === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/u.test(body.fecha)
     ? body.fecha.replace('T', ' ').slice(0, 19) : null;
+  if (fecha) {
+    // Una venta guardada sin conexión solo puede traer una fecha reciente: ni futura ni de hace más de 3 días.
+    const ms = Date.parse(`${fecha.replace(' ', 'T')}Z`);
+    if (!Number.isFinite(ms) || ms > Date.now() + 5 * 60_000 || ms < Date.now() - 3 * 86_400_000) fecha = null;
+  }
 
   // Billetes y monedas: lo que dio el cliente y el cambio que se le entregó (solo si cuadran con los montos).
   const denRecibido = conteoDenominaciones(body.den_recibido);

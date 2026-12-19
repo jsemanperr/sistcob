@@ -1,6 +1,6 @@
 // Bot de Telegram: vincular chats con usuarios del POS, alertas en tiempo real, comandos de consulta y resumen diario.
 import {
-  HttpError, json, leerJson, texto, exigir, puede, r2, r3, esGranel, leerConfig, offsetHoras, rangoUtc, auditar, validarConfig,
+  HttpError, json, leerJson, texto, exigir, puede, r2, r3, esGranel, leerConfig, offsetHoras, rangoUtc, auditar, validarConfig, LOGIN_MAX, verificarBloqueo, registrarFallo,
 } from './lib.js';
 import { datosDashboard, cargarFaker, aplicarAbono } from './api.js';
 import { generarFaker, exportarFaker, TIPOS_FAKER } from './faker.js';
@@ -424,6 +424,11 @@ async function procesarUpdate(env, tg, upd, origen = '') {
   ).bind(chatId).first();
 
   if (cmd === '/start' && args[0]) return vincular(env, tg, chatId, nombre, args[0], responder);
+  // En un grupo cualquiera de sus miembros puede escribirle al bot con el rol de quien lo vinculó,
+  // así que ahí solo se consulta: todo lo que cambia datos se hace en el chat privado.
+  if (String(chatId).startsWith('-') && (SOLO_PRIVADO.has(cmd) || (cmd === '/gastos' && args.length))) {
+    return responder('🔒 Por seguridad, en grupos solo consulto. Para cambiar precios, cancelar ventas, registrar abonos, gastos o inventario, escríbeme por privado.');
+  }
   if (!vinculo || !vinculo.activo) {
     return responder('👋 Soy el bot de <b>POS Pro</b>.\n\nEste chat aún no está vinculado. Para vincularlo:\n1. Entra al POS con tu usuario.\n2. Toca <b>Mi cuenta → 📲 Vincular mi Telegram</b> (o el menú <b>Telegram → Vincular mi chat</b>).\n3. Toca <b>Abrir Telegram</b>, o mándame <code>/start</code> y el código de 6 números.');
   }
@@ -493,10 +498,21 @@ async function procesarUpdate(env, tg, upd, origen = '') {
   }
 }
 
+const SOLO_PRIVADO = new Set([
+  '/cancelar', '/pc', '/cv_ok', '/cambiar_precio', '/cambiarprecio', '/nuevo_precio', '/cp_ok', '/pf',
+  '/entrada', '/merma', '/abono', '/abonar', '/pa', '/ab_ok', '/gasto', '/meta', '/simulacion', '/simular', '/simulador',
+]);
+
 async function vincular(env, tg, chatId, nombre, codigo, responder) {
   const ahora = Math.floor(Date.now() / 1000);
+  // Límite de intentos por chat: el código es de 6 números y no debe poder adivinarse probando.
+  const claveTg = `tgv:${chatId}`;
+  try { await verificarBloqueo(env, [claveTg]); } catch { return responder('⏳ Demasiados intentos. Espera 15 minutos y genera un código nuevo en el POS.'); }
   const c = await env.DB.prepare('SELECT * FROM telegram_codigos WHERE codigo = ? AND expira >= ?').bind(String(codigo).slice(0, 12), ahora).first();
-  if (!c) return responder('❌ Ese código no existe o ya venció. Genera otro en el POS (Mi cuenta → Telegram).');
+  if (!c) {
+    await registrarFallo(env, [[claveTg, LOGIN_MAX]]);
+    return responder('❌ Ese código no existe o ya venció. Genera otro en el POS (Mi cuenta → Telegram).');
+  }
   const u = await env.DB.prepare('SELECT id, nombre, rol, activo FROM usuarios WHERE id = ?').bind(c.usuario_id).first();
   if (!u?.activo) return responder('❌ El usuario de ese código está desactivado.');
   await env.DB.batch([
