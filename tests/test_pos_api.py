@@ -298,6 +298,20 @@ class PosApiTests(unittest.TestCase):
         gratis = self._venta(descuento=Decimal("50"), efectivo_recibido=Decimal("0"))
         self.assertEqual(gratis["total"], Decimal("0.00"))
 
+    def test_cajero_tiene_tope_de_descuento_manual(self):
+        cajero = main.Usuario(nombre="Caja", email="caja@example.test", rol="cajero", password_hash="x", activo=True)
+        self.session.add(cajero)
+        self.session.commit()
+        datos = {"items": [{"producto_id": self.producto.id, "cantidad": 1}], "metodo_pago": "efectivo", "efectivo_recibido": Decimal("100")}
+        with self.assertRaises(main.HTTPException) as error:
+            main.crear_venta(main.VentaIn(**datos, descuento=Decimal("50")), self.session, cajero)
+        self.assertEqual(error.exception.status_code, 403)
+        self.session.rollback()
+        precio = main.precio_vigente(self.producto)
+        permitido = main.dinero(precio * Decimal("0.10"))
+        venta = main.crear_venta(main.VentaIn(**datos, descuento=permitido), self.session, cajero)
+        self.assertEqual(venta["descuento"], permitido)
+
     def test_ticket_escapa_html_y_pdf_no_falla_por_tipo_de_respuesta(self):
         self.producto.nombre = '<img src=x onerror="alert(1)">'
         self.session.commit()

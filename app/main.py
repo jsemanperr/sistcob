@@ -67,6 +67,8 @@ class Configuracion(BaseSettings):
     dominios_base: str = "jsemanper.win,jose.win"
     login_max_intentos: int = 5
     login_ventana_minutos: int = 15
+    # Tope del descuento manual que un cajero puede dar por su cuenta (% del subtotal).
+    descuento_max_cajero: Decimal = Decimal("10")
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 
@@ -2417,6 +2419,14 @@ def crear_venta(data: VentaIn, session: Session = Depends(db), usuario: Usuario 
     # El descuento manual se topa al subtotal; los puntos sí se validan estricto
     # para no descontar puntos del cliente sin darle valor a cambio.
     descuento_manual = min(dinero(data.descuento), subtotal_bruto)
+    if usuario.rol == "cajero":
+        tope = dinero(subtotal_bruto * settings.descuento_max_cajero / Decimal("100"))
+        if descuento_manual > tope:
+            raise HTTPException(
+                403,
+                f"Como cajero puedes descontar hasta {settings.descuento_max_cajero.normalize():f} % "
+                f"(${tope:,.2f} en esta venta). Un descuento mayor lo cobra un supervisor o el administrador.",
+            )
     descuento_puntos = dinero(Decimal(data.puntos_usados) * VALOR_PUNTO)
     if descuento_puntos > subtotal_bruto - descuento_manual:
         raise HTTPException(400, "Los puntos usados superan el importe a pagar")
