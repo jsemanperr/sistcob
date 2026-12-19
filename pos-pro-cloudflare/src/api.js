@@ -3,6 +3,7 @@ import {
   HttpError, json, leerJson, texto, numero, r2, r3, esGranel, exigir, puede, hashSecreto, verificarSecreto,
   crearToken, leerToken, cookieSesion, leerCookie, COOKIE, ipCliente, auditar, sqlAuditar, leerConfig, validarConfig,
   CONFIG_DEFAULT, CONFIG_PRIVADA, rangoUtc, offsetHoras, verificarTotp, nuevoSecretoTotp,
+  LOGIN_MAX, LOGIN_VENTANA, verificarBloqueo, registrarFallo, limpiarFallos,
 } from './lib.js';
 import {
   cotizar, resumenCotizacion, crearVenta, supervisor, detalleVenta, cancelarVenta, devolucion,
@@ -18,8 +19,6 @@ import { rutasSimulacion } from './simulacion.js';
 
 const UNIDADES = ['pz', 'kg', 'g', 'l', 'm', 'caja', 'paq'];
 const ROLES = ['admin', 'gerente', 'cajero'];
-const LOGIN_MAX = 5;
-const LOGIN_VENTANA = 15 * 60;
 
 function usuarioPublico(u) {
   return { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol, activo: !!u.activo, tiene_pin: !!u.pin_hash, tiene_2fa: !!u.totp_secreto, creado: u.creado };
@@ -31,33 +30,6 @@ export async function usuarioActual(env, request) {
   const u = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(datos.u).first();
   if (!u || !u.activo || u.version_token !== datos.v) return null;
   return u;
-}
-
-// ---------- Límite de intentos de login ----------
-async function verificarBloqueo(env, claves) {
-  const ahora = Math.floor(Date.now() / 1000);
-  for (const clave of claves) {
-    const f = await env.DB.prepare('SELECT * FROM login_intentos WHERE clave = ?').bind(clave).first();
-    if (f && f.bloqueado_hasta > ahora) {
-      const min = Math.ceil((f.bloqueado_hasta - ahora) / 60);
-      throw new HttpError(429, `Demasiados intentos. Espera ${min} min.`);
-    }
-  }
-}
-async function registrarFallo(env, claves) {
-  const ahora = Math.floor(Date.now() / 1000);
-  for (const [clave, max] of claves) {
-    await env.DB.prepare(
-      `INSERT INTO login_intentos (clave, fallos, primer_fallo, bloqueado_hasta) VALUES (?, 1, ?, 0)
-       ON CONFLICT(clave) DO UPDATE SET
-         fallos = CASE WHEN primer_fallo < ? THEN 1 ELSE fallos + 1 END,
-         primer_fallo = CASE WHEN primer_fallo < ? THEN ? ELSE primer_fallo END,
-         bloqueado_hasta = CASE WHEN primer_fallo >= ? AND fallos + 1 >= ? THEN ? ELSE bloqueado_hasta END`,
-    ).bind(clave, ahora, ahora - LOGIN_VENTANA, ahora - LOGIN_VENTANA, ahora, ahora - LOGIN_VENTANA, max, ahora + LOGIN_VENTANA).run();
-  }
-}
-async function limpiarFallos(env, clave) {
-  await env.DB.prepare('DELETE FROM login_intentos WHERE clave = ?').bind(clave).run();
 }
 
 async function iniciarSesion(env, request, modo, ctx) {
@@ -309,11 +281,8 @@ export async function manejarApi(request, env, url, ctx) {
   if (ruta === '/auth/autorizar' && metodo === 'POST') {
     // Verifica un PIN de supervisor sin hacer nada más (para la interfaz).
     const b = await leerJson(request);
-    const s = await supervisor(env, b, b.permiso || null);
-    if (!s) {
-      await registrarFallo(env, [[`ip:${ipCliente(request)}`, LOGIN_MAX * 4]]);
-      throw new HttpError(403, 'Autorización rechazada');
-    }
+    const s = await supervisor(env, b, b.permiso || null, yo);
+    if (!s) throw new HttpError(403, 'Autorización rechazada');
     return json({ ok: true, nombre: s.nombre });
   }
 

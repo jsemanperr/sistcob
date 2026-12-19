@@ -1,6 +1,7 @@
 // Motor de precios, ventas, cancelaciones, devoluciones y turnos de caja.
 import {
   HttpError, r2, r3, esGranel, numero, texto, exigir, puede, verificarSecreto, leerConfig, sqlAuditar, offsetHoras,
+  LOGIN_MAX, verificarBloqueo, registrarFallo, limpiarFallos,
 } from './lib.js';
 import { cajonTurno, sumaPiezas } from './cajon.js';
 
@@ -8,18 +9,33 @@ export const METODOS = ['efectivo', 'tarjeta', 'transferencia', 'vales', 'credit
 const MAX_LINEAS = 300;
 
 // Valida la autorización de un supervisor (usuario + PIN o contraseña).
-export async function supervisor(env, auth, permiso) {
+// Lleva límite de intentos: por supervisor y por quien pide la autorización,
+// para que nadie pueda adivinar un PIN probando combinaciones.
+export async function supervisor(env, auth, permiso, quien = null) {
   if (!auth || !auth.usuario || !(auth.pin || auth.password)) return null;
-  const u = await env.DB.prepare('SELECT * FROM usuarios WHERE usuario = ? AND activo = 1').bind(String(auth.usuario)).first();
-  if (!u || u.rol === 'cajero') return null;
-  const ok = auth.pin ? await verificarSecreto(String(auth.pin), u.pin_hash) : await verificarSecreto(String(auth.password), u.pass_hash);
-  if (!ok || (permiso && !puede(u, permiso))) return null;
+  const nombre = String(auth.usuario).trim().toLowerCase().slice(0, 60);
+  const claveSup = `sup:${nombre}`;
+  const claves = [[claveSup, LOGIN_MAX]];
+  if (quien && quien.id) claves.push([`supde:${quien.id}`, LOGIN_MAX * 2]);
+  await verificarBloqueo(env, claves.map(([c]) => c));
+  const u = await env.DB.prepare('SELECT * FROM usuarios WHERE usuario = ? AND activo = 1').bind(nombre).first();
+  let ok = false;
+  if (u && u.rol !== 'cajero') {
+    ok = auth.pin ? await verificarSecreto(String(auth.pin), u.pin_hash) : await verificarSecreto(String(auth.password), u.pass_hash);
+    if (ok && permiso && !puede(u, permiso)) ok = false;
+  }
+  if (!ok) {
+    await registrarFallo(env, claves);
+    await env.DB.batch([sqlAuditar(env, quien, 'autorizacion_fallida', `Intento de autorización como ${nombre}`, null)]);
+    return null;
+  }
+  await limpiarFallos(env, claveSup);
   return u;
 }
 
 async function exigirOAutorizar(env, usuario, permiso, auth, accion) {
   if (puede(usuario, permiso)) return usuario;
-  const sup = await supervisor(env, auth, permiso);
+  const sup = await supervisor(env, auth, permiso, usuario);
   if (!sup) throw new HttpError(403, `${accion} requiere autorización de un gerente`, { requiere_autorizacion: true });
   return sup;
 }
@@ -170,7 +186,7 @@ export async function crearVenta(env, usuario, body, request, { simulada = false
   const cot = await cotizar(env, usuario, body, cfg);
   let autorizo = null;
   if (cot.requiereAutorizacion) {
-    autorizo = await supervisor(env, body.autorizacion, 'cambiar_precio');
+    autorizo = await supervisor(env, body.autorizacion, 'cambiar_precio', usuario);
     if (!autorizo) throw new HttpError(403, `${cot.requiereAutorizacion}: requiere autorización de un gerente`, { requiere_autorizacion: true });
   }
 
@@ -478,6 +494,9 @@ export async function movimientoCaja(env, usuario, body, request) {
   const caja = nombreCaja(body.caja, cfg);
   const turno = await turnoAbierto(env, caja);
   if (!turno) throw new HttpError(409, `La ${caja} no está abierta`);
+  if (turno.usuario_id !== usuario.id && !puede(usuario, 'turnos_todos')) {
+    throw new HttpError(403, 'Solo quien abrió la caja o un gerente puede registrar movimientos en ella');
+  }
   const tipo = body.tipo === 'entrada' ? 'entrada' : body.tipo === 'salida' ? 'salida' : null;
   if (!tipo) throw new HttpError(400, 'Tipo de movimiento inválido');
   const monto = r2(numero(body.monto, 'Monto', { min: 0.01, max: 1_000_000, requerido: true }));

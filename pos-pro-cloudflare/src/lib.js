@@ -383,3 +383,32 @@ export async function verificarTotp(secreto, codigo, ultimo = 0) {
 }
 export const nuevoSecretoTotp = () => base32(crypto.getRandomValues(new Uint8Array(20)));
 export const codigoTotpPrueba = codigoTotp;
+
+export const LOGIN_MAX = 5;
+export const LOGIN_VENTANA = 15 * 60;
+// ---------- Límite de intentos de login ----------
+export async function verificarBloqueo(env, claves) {
+  const ahora = Math.floor(Date.now() / 1000);
+  for (const clave of claves) {
+    const f = await env.DB.prepare('SELECT * FROM login_intentos WHERE clave = ?').bind(clave).first();
+    if (f && f.bloqueado_hasta > ahora) {
+      const min = Math.ceil((f.bloqueado_hasta - ahora) / 60);
+      throw new HttpError(429, `Demasiados intentos. Espera ${min} min.`);
+    }
+  }
+}
+export async function registrarFallo(env, claves) {
+  const ahora = Math.floor(Date.now() / 1000);
+  for (const [clave, max] of claves) {
+    await env.DB.prepare(
+      `INSERT INTO login_intentos (clave, fallos, primer_fallo, bloqueado_hasta) VALUES (?, 1, ?, 0)
+       ON CONFLICT(clave) DO UPDATE SET
+         fallos = CASE WHEN primer_fallo < ? THEN 1 ELSE fallos + 1 END,
+         primer_fallo = CASE WHEN primer_fallo < ? THEN ? ELSE primer_fallo END,
+         bloqueado_hasta = CASE WHEN primer_fallo >= ? AND fallos + 1 >= ? THEN ? ELSE bloqueado_hasta END`,
+    ).bind(clave, ahora, ahora - LOGIN_VENTANA, ahora - LOGIN_VENTANA, ahora, ahora - LOGIN_VENTANA, max, ahora + LOGIN_VENTANA).run();
+  }
+}
+export async function limpiarFallos(env, clave) {
+  await env.DB.prepare('DELETE FROM login_intentos WHERE clave = ?').bind(clave).run();
+}
