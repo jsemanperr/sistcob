@@ -49,6 +49,8 @@ function dispositivo(ua) {
   return ua ? "otro" : "sin navegador";
 }
 function navegador(ua) {
+  /* La vista previa de Mensajes de Apple (iMessage) se anuncia como Facebook y Twitter a la vez: no es X. */
+  if (/Macintosh.*facebookexternalhit\/1\.1 Facebot Twitterbot\/1\.0$/.test(ua)) return "dentro de Mensajes de Apple (iMessage, desde un iPhone o Mac)";
   const apps = [["Instagram", /Instagram/], ["Facebook", /FBAN|FBAV|FB_IAB/], ["TikTok", /musical_ly|BytedanceWebview|TikTok/], ["Snapchat", /Snapchat/], ["Telegram", /Telegram/], ["WhatsApp", /WhatsApp/], ["X (Twitter)", /Twitter/], ["LinkedIn", /LinkedInApp/], ["Discord", /Discord/]];
   for (const [n, re] of apps) if (re.test(ua)) return "dentro de " + n;
   if (/Edg\//.test(ua)) return "Edge"; if (/OPR\/|Opera/.test(ua)) return "Opera"; if (/SamsungBrowser/.test(ua)) return "Samsung Internet";

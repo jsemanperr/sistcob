@@ -219,7 +219,7 @@
     }
   }
   const SECUENCIA = ["pino", "galaxia", "ojo", "corazon", "esfera", "tierra", "planeta", "atomo", "toro", "hora", "cubo", "helice", "remolino", "ola"];
-  const DUR = { pino: 18, galaxia: 9, esfera: 6, toro: 6, helice: 6, remolino: 6, ola: 6.5, corazon: 6.5, atomo: 7, cubo: 6.5, ojo: 10, planeta: 8, hora: 5.5, tierra: 8 };
+  const DUR = { pino: 24, galaxia: 9, esfera: 6, toro: 6, helice: 6, remolino: 6, ola: 6.5, corazon: 6.5, atomo: 7, cubo: 6.5, ojo: 10, planeta: 8, hora: 5.5, tierra: 8 };
   const PITCH = { pino: .1, galaxia: .55, palabra: .08, esfera: .3, toro: .75, helice: .2, remolino: .25, ola: .6, corazon: .05, atomo: .35, cubo: .45, ojo: 0, planeta: .28, hora: .08, tierra: .35, espejo: 0 };
   const FRENTE = { palabra: 1, corazon: 1, ojo: 1, hora: 1, espejo: 1 };
   let yo = null, tierraT = 0;
@@ -693,7 +693,7 @@
       for (let n = 0; n < q.length; n++) { const i = q[n], s = s0 * sd[i] * Math.min(1.5, cam.zoom); x.rect(sx[i] - s / 2, sy[i] - s / 2, s, s); }
       x.fill();
     }
-    if (arbol && !aColor) PINO.tinte(esc, t, enForma);
+    if (arbol && !aColor) PINO.tinte(ca, sa, cp, sp, esc, t, enForma);
     /* el agujero negro y las ondas se ven */
     if (ptr.hoyo > 0) {
       const r = 10 + 26 * ptr.hoyo, g = x.createRadialGradient(ptr.x, ptr.y, 0, ptr.x, ptr.y, r * 3);
@@ -755,7 +755,7 @@
             by[i] = R.y + R.L * (.12 * s - .44 * s * s) + (azar(i, 8) - .5) * .03 - Math.abs(lat) * ancho * .25;
             let dx = ca - sa * lat * .95, dz = sa + ca * lat * .95, dy = (.12 - .88 * s) * .55 - .12;
             const m = (.05 + .03 * azar(i, 9)) / Math.hypot(dx, dy, dz); nx[i] = dx * m; ny[i] = dy * m; nz[i] = dz * m;
-            tono[i] = clamp(.08 + .8 * s * s + (azar(i, 10) - .5) * .4, 0, .999) * 5 | 0;
+            tono[i] = s > .3 && azar(i, 11) < .06 ? 6 : clamp(.08 + .8 * s * s + (azar(i, 10) - .5) * .4, 0, .999) * 5 | 0;
           }
         } else if (k < 34) { /* tronco */
           const a = azar(i, 4) * TAU, r = .05 * (.6 + .4 * azar(i, 5));
@@ -763,7 +763,7 @@
         } else if (k < 38) { /* dos guirnaldas de luces en hélice, con comba */
           const u = azar(i, 4), hebra = i % 2, a = u * TAU * 5.2 + hebra * Math.PI, y = PIE + .03 + 1.56 * u - .03 * (1 - Math.cos(a * 4));
           const r = env(y) * .97 + .012;
-          cl[i] = 2; uu[i] = u; bx[i] = Math.cos(a) * r; by[i] = y; bz[i] = Math.sin(a) * r; tono[i] = azar(i, 5) < .14 ? 1 : 0;
+          cl[i] = 2; uu[i] = u; bx[i] = Math.cos(a) * r; by[i] = y; bz[i] = Math.sin(a) * r; tono[i] = azar(i, 5) < .14 ? 1 : 0; ant[i] = azar(i, 9) * 5 | 0;
         } else if (k < 40) { cl[i] = 4; uu[i] = azar(i, 4); }
         else if (k < 45) { /* nieve en el suelo */
           const r = 1.3 * Math.sqrt(azar(i, 4)), a = azar(i, 5) * TAU;
@@ -823,7 +823,7 @@
       return (bolas[n] = c);
     }
     const VERDES = ["#07190e", "#0c2c18", "#124422", "#1a6030", "#27853f", "#43ab58"];
-    const cap = []; for (let k = 0; k < 18; k++) cap.push([]);
+    const cap = []; for (let k = 0; k < 20; k++) cap.push([]);
     const orden = [];
     const sale = (v) => { v = clamp(v, 0, 1); const s = 1.70158, q = v - 1; return 1 + (s + 1) * q * q * q + s * q * q; };
 
@@ -833,26 +833,157 @@
       x.closePath();
     }
 
+    /* regalos al pie, bokeh de fondo y proyección suelta para lo que no es partícula */
+    const NR = movil ? 5 : 7, REG = [], regOrd = [];
+    const COLREG = [[[206, 30, 46], [246, 200, 70]], [[26, 132, 72], [226, 38, 48]], [[234, 238, 245], [212, 30, 44]], [[230, 172, 36], [252, 252, 252]], [[38, 88, 204], [222, 228, 238]], [[122, 58, 194], [246, 200, 70]], [[214, 34, 96], [252, 252, 252]]];
+    for (let k = 0; k < NR; k++) {
+      const a = (k + .2 + .6 * azar(k, 31)) / NR * TAU, r = .58 + .2 * azar(k, 32), rot = azar(k, 36) * TAU;
+      REG.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, w: .08 + .05 * azar(k, 33), d: .08 + .05 * azar(k, 34), h: .1 + .11 * azar(k, 35), c: Math.cos(rot), s: Math.sin(rot), col: COLREG[k % 7], P: new Float32Array(24), p: 0, pop: 0 });
+    }
+    const NBK = movil ? 8 : 14, BK = [], COLBK = ["255,196,110", "255,120,90", "255,236,200", "120,200,255", "255,170,120"];
+    for (let k = 0; k < NBK; k++) BK.push({ u: azar(k, 40), v: azar(k, 41), r: .035 + .065 * azar(k, 42), c: COLBK[k % 5], f: azar(k, 43) * TAU, prof: .25 + .5 * azar(k, 44) });
+    let mca = 1, msa = 0, mcp = 1, msp = 0, mesc = 1, qx = 0, qy = 0, qp = 1;
+    const fija = (ca, sa, cp, sp, esc) => { mca = ca; msa = sa; mcp = cp; msp = sp; mesc = esc; };
+    const proy = (X, Y, Z) => { const X1 = X * mca + Z * msa, Z1 = -X * msa + Z * mca, Y2 = Y * mcp + Z1 * msp, Z2 = -Y * msp + Z1 * mcp; qp = 3.2 / Math.max(.4, 3.2 + Z2); qx = CX + X1 * mesc * qp; qy = CY - Y2 * mesc * qp; };
+    function proyRegalo(g, pop) {
+      const P = g.P; let m = 0;
+      for (let j = 0; j < 8; j++) {
+        const q = j & 3, lx = (q === 1 || q === 2 ? g.w : -g.w) * pop, lz = (q >= 2 ? g.d : -g.d) * pop;
+        proy(g.x + lx * g.c - lz * g.s, SUELO + (j > 3 ? g.h * pop : 0), g.z + lx * g.s + lz * g.c);
+        P[j * 3] = qx; P[j * 3 + 1] = qy; P[j * 3 + 2] = qp; m += qp;
+      }
+      g.p = m / 8; g.pop = pop;
+    }
+    const CARAS = [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]], NORM = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    const ordCaras = [0, 1, 2, 3, 4], profCara = new Float32Array(5);
+    const tono3 = (c, b) => `rgb(${Math.min(255, c[0] * b) | 0},${Math.min(255, c[1] * b) | 0},${Math.min(255, c[2] * b) | 0})`;
+    /* franja entre los lados a→b y d→c de una cara, de u0 a u1 */
+    const franja = (P, a, b, c, d, u0, u1) => {
+      const ax = P[a * 3], ay = P[a * 3 + 1], ex = P[b * 3] - ax, ey = P[b * 3 + 1] - ay, dx = P[d * 3], dy = P[d * 3 + 1], fx = P[c * 3] - dx, fy = P[c * 3 + 1] - dy;
+      x.beginPath(); x.moveTo(ax + ex * u0, ay + ey * u0); x.lineTo(ax + ex * u1, ay + ey * u1); x.lineTo(dx + fx * u1, dy + fy * u1); x.lineTo(dx + fx * u0, dy + fy * u0); x.closePath(); x.fill();
+    };
+    function pintaRegalo(g) {
+      if (g.pop <= 0) return;
+      const P = g.P, base = g.col[0], liston = g.col[1];
+      for (let f = 0; f < 5; f++) { const c = CARAS[f]; profCara[f] = P[c[0] * 3 + 2] + P[c[1] * 3 + 2] + P[c[2] * 3 + 2] + P[c[3] * 3 + 2]; }
+      ordCaras.sort((a, b) => profCara[a] - profCara[b]);
+      x.lineWidth = 1; x.globalAlpha = 1;
+      for (const f of ordCaras) {
+        const c = CARAS[f]; let b = 1.1;
+        if (f < 4) { const nX = NORM[f][0] * g.c - NORM[f][1] * g.s, nZ = NORM[f][0] * g.s + NORM[f][1] * g.c; b = clamp(.62 - (-nX * msa + nZ * mca) * .34 - (nX * mca + nZ * msa) * .16, .32, 1); }
+        x.fillStyle = tono3(base, b); franja(P, c[0], c[1], c[2], c[3], 0, 1);
+        x.strokeStyle = "rgba(255,255,255,.16)"; x.stroke();
+        x.fillStyle = tono3(liston, b); franja(P, c[0], c[1], c[2], c[3], .39, .61);
+        if (f === 4) franja(P, c[1], c[2], c[3], c[0], .39, .61);
+      }
+      /* moño */
+      const mx = (P[12] + P[15] + P[18] + P[21]) / 4, my = (P[13] + P[16] + P[19] + P[22]) / 4, s = Math.min(g.w, g.d) * mesc * g.p * .6 * g.pop;
+      x.fillStyle = tono3(liston, 1.06); x.strokeStyle = tono3(liston, .55);
+      x.beginPath();
+      x.moveTo(mx, my); x.bezierCurveTo(mx - s * 1.3, my - s * 2, mx - s * 2.2, my - s * .2, mx, my);
+      x.moveTo(mx, my); x.bezierCurveTo(mx + s * 1.3, my - s * 2, mx + s * 2.2, my - s * .2, mx, my);
+      x.fill(); x.stroke();
+      x.beginPath(); x.arc(mx, my - s * .15, s * .34, 0, TAU); x.fill();
+    }
+    const discos = {};
+    function disco(rgb) {
+      if (discos[rgb]) return discos[rgb];
+      const c = lienzo(96, 96), g = c.getContext("2d"), d = g.createRadialGradient(48, 48, 0, 48, 48, 48);
+      d.addColorStop(0, `rgba(${rgb},.5)`); d.addColorStop(.7, `rgba(${rgb},.5)`); d.addColorStop(.88, `rgba(${rgb},.62)`); d.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = d; g.fillRect(0, 0, 96, 96); return (discos[rgb] = c);
+    }
+    let chispaSp = null;
+    function chispa() {
+      if (chispaSp) return chispaSp;
+      const c = lienzo(64, 64), g = c.getContext("2d");
+      let d = g.createRadialGradient(32, 32, 0, 32, 32, 14);
+      d.addColorStop(0, "rgba(255,255,255,1)"); d.addColorStop(.4, "rgba(255,250,225,.4)"); d.addColorStop(1, "rgba(255,250,225,0)");
+      g.fillStyle = d; g.fillRect(0, 0, 64, 64);
+      for (let k = 0; k < 2; k++) {
+        d = k ? g.createLinearGradient(32, 0, 32, 64) : g.createLinearGradient(0, 32, 64, 32);
+        d.addColorStop(0, "rgba(255,255,255,0)"); d.addColorStop(.5, "rgba(255,255,255,1)"); d.addColorStop(1, "rgba(255,255,255,0)");
+        g.fillStyle = d; g.beginPath();
+        if (k) { g.moveTo(32, 0); g.lineTo(34.2, 32); g.lineTo(32, 64); g.lineTo(29.8, 32); } else { g.moveTo(0, 32); g.lineTo(32, 29.8); g.lineTo(64, 32); g.lineTo(32, 34.2); }
+        g.closePath(); g.fill();
+      }
+      return (chispaSp = c);
+    }
+    /* programas de la guirnalda: dorado → de colores → carrera → arcoíris que sube → dorado… cada foco cambia cuando le llega la ola */
+    const LUCES = ["255,206,112", "255,84,64", "84,255,136", "96,168,255", "255,120,215"];
+    let SPL = null, pulso = 1;
+    function luzDe(i, ef, tt) {
+      pulso = 1;
+      const d = ef - 7 - uu[i]; if (d < 0) return SPL[tono[i]];
+      const pr = Math.floor(d / 5) % 4;
+      if (pr === 0) return SPL[ant[i]];
+      if (pr === 1) { pulso = .15 + .85 * Math.pow(.5 + .5 * Math.sin(uu[i] * 46 - tt * 7), 3); return SPL[tono[i]]; }
+      if (pr === 2) return SPL[((Math.floor(uu[i] * 12 - tt * 1.6) % 5) + 5) % 5];
+      return SPL[tono[i]];
+    }
+    const ORDCAP = [0, 1, 2, 3, 4, 5, 18, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19];
+
     /* a color: se pinta de atrás hacia adelante para que las ramas tapen lo que queda detrás */
     let ult = 0, lento = 0, ligero = false;
     function dibujar(ca, sa, cp, sp, esc, tt, ef) {
       const zc = Math.min(1.5, cam.zoom), FOC = 3.2;
+      if (!SPL) SPL = LUCES.map(brillo);
+      fija(ca, sa, cp, sp, esc);
+      const oro = SPL[0], ch = chispa();
+      x.globalCompositeOperation = "lighter";
+      /* fondo desenfocado: luces lejanas que se mueven al girar */
+      const verBk = clamp((ef - .5) / 2, 0, 1), giroF = cam.yaw + incl.yaw, lado = Math.max(W, H);
+      for (const b of BK) {
+        let u = (b.u + giroF * b.prof * .16) % 1; if (u < 0) u += 1;
+        const R = b.r * lado * (movil ? 1.25 : 1), X = -R + u * (W + 2 * R), Y = H * (.02 + .8 * b.v) + Math.sin(tt * .3 + b.f) * 9;
+        x.globalAlpha = verBk * (.04 + .02 * Math.sin(tt * .7 + b.f)); x.drawImage(disco(b.c), X - R, Y - R, R * 2, R * 2);
+      }
+      /* estrella fugaz de vez en cuando */
+      const nF = Math.floor(tt / 6.4), fF = (tt - nF * 6.4) / .75;
+      if (fF < 1 && ef > 4.5) {
+        const dir = azar(nF, 52) < .5 ? 1 : -1, L = Math.min(W, H) * .55, hx = W * (.5 - dir * (.1 + .3 * azar(nF, 50))) + dir * L * fF, hy = H * (.04 + .16 * azar(nF, 51)) + L * .32 * fF, col = 90 * zc, a = Math.sin(Math.PI * fF);
+        const g = x.createLinearGradient(hx, hy, hx - dir * col, hy - col * .32);
+        g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(1, "rgba(255,255,255,0)");
+        x.globalAlpha = a; x.strokeStyle = g; x.lineWidth = 1.8 * zc; x.beginPath(); x.moveTo(hx, hy); x.lineTo(hx - dir * col, hy - col * .32); x.stroke();
+        x.drawImage(ch, hx - 13 * zc, hy - 13 * zc, 26 * zc, 26 * zc);
+      }
       /* resplandor del suelo y nieve */
       const pg = FOC / (FOC + sp), gx = CX, gy = CY + cp * esc * pg, rx = 1.45 * esc * pg, ry = rx * (Math.abs(sp) + .13);
-      x.globalCompositeOperation = "lighter";
       x.globalAlpha = .2; x.drawImage(brillo("185,212,255"), gx - rx, gy - ry, rx * 2, ry * 2);
-      x.globalAlpha = .16; x.drawImage(brillo("255,205,130"), gx - rx * .55, gy - ry * .55, rx * 1.1, ry * 1.1);
+      x.globalAlpha = .16; x.drawImage(oro, gx - rx * .55, gy - ry * .55, rx * 1.1, ry * 1.1);
       x.fillStyle = "#dfe9ff"; x.globalAlpha = .16; x.beginPath();
       for (const i of idx[6]) { const s = (1 + r3[i]) * sd[i] * zc; x.rect(sx[i] - s / 2, sy[i] - s / 2, s, s * .7); }
       x.fill();
+      for (const i of idx[6]) { if (i % 7) continue; const g = Math.pow(Math.max(0, Math.sin(tt * 1.9 + r1[i] * 50)), 18); if (g < .08) continue; const s = 16 * zc * g * sd[i]; x.globalAlpha = g; x.drawImage(ch, sx[i] - s / 2, sy[i] - s / 2, s, s); }
+      /* reflejo en el hielo: los focos y esferas bajos se ven al revés, estirados y temblando */
+      for (const i of idx[2]) {
+        const h = py[i] - SUELO; if (h > .62 || h < 0 || ef < 1.1 + uu[i] * 2) continue;
+        const spr = luzDe(i, ef, tt), f = 1 - h / .62; proy(px[i], SUELO - h * .7, pz[i]);
+        const s = .06 * esc * qp;
+        x.globalAlpha = .3 * f * f * pulso * (.6 + .4 * Math.sin(tt * (2.2 + r1[i] * 3.5) + r2[i] * TAU));
+        x.drawImage(spr, qx - s / 2 + Math.sin(tt * 2.4 + i) * 1.3, qy - s, s, s * 2);
+      }
+      for (const i of idx[3]) {
+        const h = py[i] - SUELO; if (h > .7 || h < 0 || ef < 1.2 + uu[i] * 1.5) continue;
+        const f = 1 - h / .7; proy(px[i], SUELO - h * .7, pz[i]);
+        const s = tam[i] * 3.4 * esc * qp;
+        x.globalAlpha = .26 * f * f; x.drawImage(SPL[tono[i] === 0 ? 1 : 0], qx - s / 2 + Math.sin(tt * 2 + i) * 1.3, qy - s * .8, s, s * 1.6);
+      }
       /* equipos lentos: si se cae de ~29 fps un rato, las ramas se dibujan con menos trazos */
       const ah = performance.now(), paso = ah - ult; ult = ah;
       if (paso < 500 && !ligero) { lento = clamp(lento + (paso > 34 ? 1 : -1), 0, 90); if (lento >= 90) ligero = true; }
-      x.globalCompositeOperation = "source-over"; x.globalAlpha = 1; x.lineCap = "butt";
+      x.globalCompositeOperation = "source-over"; x.globalAlpha = 1; x.lineCap = "butt"; x.lineJoin = "round";
+      /* regalos: sombra, y primero los que quedan detrás del tronco */
+      proy(0, SUELO + .08, 0); const p0 = qp;
+      regOrd.length = 0;
+      for (let k = 0; k < NR; k++) { const g = REG[k]; proyRegalo(g, sale((ef - 2.2 - k * .16) / .5)); if (g.pop > 0) regOrd.push(g); }
+      regOrd.sort((a, b) => a.p - b.p);
+      x.fillStyle = "rgba(0,0,0,.42)";
+      for (const g of regOrd) { proy(g.x, SUELO, g.z); const r = (g.w + g.d) * .85 * esc * qp * g.pop; x.beginPath(); x.ellipse(qx, qy, r, r * (Math.abs(sp) + .13), 0, 0, TAU); x.fill(); }
       /* tronco */
       x.strokeStyle = "#4a2f1b"; x.lineWidth = 2.4 * zc; x.beginPath();
       for (const i of idx[1]) { const l = ny[i] * cp * esc * sd[i]; x.moveTo(sx[i], sy[i]); x.lineTo(sx[i], sy[i] - l); }
       x.stroke();
+      for (const g of regOrd) if (g.p < p0) pintaRegalo(g);
       /* esferas: primero las de atrás */
       orden.length = 0; for (const i of idx[3]) orden.push(i); orden.sort((a, b) => sd[a] - sd[b]);
       const pintaEsfera = (i, alfa) => {
@@ -861,39 +992,49 @@
         x.globalAlpha = alfa; x.drawImage(bola(tono[i]), sx[i] - d / 2, sy[i] - d * .12, d, d * 104 / 96);
       };
       for (const i of orden) if (sd[i] < .985) pintaEsfera(i, .5);
-      /* agujas: tres capas de profundidad, más oscuras al fondo */
+      /* agujas: tres capas de profundidad, más oscuras al fondo; algunas puntas van nevadas. Al entrar, el pino se abre de abajo hacia arriba */
       for (const c of cap) c.length = 0;
-      for (const i of idx[0]) { const p = sd[i], capa = p < .95 ? 0 : p < 1.035 ? 1 : 2; cap[capa * 6 + Math.max(0, tono[i] + capa - 1)].push(i); }
-      for (let n = 0; n < 18; n++) {
+      for (const i of idx[0]) { const p = sd[i], capa = p < .95 ? 0 : p < 1.035 ? 1 : 2; cap[tono[i] === 6 ? (capa ? 19 : 18) : capa * 6 + Math.max(0, tono[i] + capa - 1)].push(i); }
+      const crece = ef < 3.2;
+      for (const n of ORDCAP) {
         const q = cap[n]; if (!q.length) continue;
-        x.globalAlpha = 1; x.strokeStyle = VERDES[n % 6]; x.lineWidth = (movil ? 1.05 : 1.3) * zc * (n >= 12 ? 1.12 : 1); x.beginPath();
+        const simple = n < 6 || n === 18 || (ligero && n < 12);
+        x.globalAlpha = 1; x.strokeStyle = n < 18 ? VERDES[n % 6] : n === 18 ? "#74879f" : "#d3e2f6"; x.lineWidth = (movil ? 1.05 : 1.3) * zc * (n >= 12 ? 1.12 : 1); x.beginPath();
         for (let m = 0; m < q.length; m++) {
-          const i = q[m], p = sd[i], X1 = nx[i] * ca + nz[i] * sa, Z1 = -nx[i] * sa + nz[i] * ca, Y2 = ny[i] * cp + Z1 * sp;
+          const i = q[m], p = sd[i] * (crece ? clamp(ef * 1.5 - (by[i] - PIE) * 1.1, 0, 1) : 1), X1 = nx[i] * ca + nz[i] * sa, Z1 = -nx[i] * sa + nz[i] * ca, Y2 = ny[i] * cp + Z1 * sp;
           const dx = X1 * esc * p, dy = -Y2 * esc * p, mx = sx[i] + dx * .3, my = sy[i] + dy * .3;
           x.moveTo(sx[i], sy[i]); x.lineTo(sx[i] + dx, sy[i] + dy);
-          if (n < 6 || (ligero && n < 12)) continue;
+          if (simple) continue;
           x.moveTo(mx, my); x.lineTo(mx + dx * .5 - dy * .34, my + dy * .5 + dx * .34);
           x.moveTo(mx, my); x.lineTo(mx + dx * .5 + dy * .34, my + dy * .5 - dx * .34);
         }
         x.stroke();
       }
-      /* luces de la guirnalda: se encienden en espiral y parpadean */
+      /* luces de la guirnalda: se encienden en espiral, parpadean y cambian de programa */
       x.globalCompositeOperation = "lighter";
-      const oro = brillo("255,206,112"), rojo = brillo("255,96,72");
       for (const i of idx[2]) {
         const on = clamp((ef - 1.1 - uu[i] * 2) / .25, 0, 1); if (on <= 0) continue;
-        const cara = clamp((sd[i] - .93) / .12, .12, 1), tw = .55 + .45 * Math.sin(tt * (2.2 + r1[i] * 3.5) + r2[i] * TAU);
+        const spr = luzDe(i, ef, tt), cara = clamp((sd[i] - .93) / .12, .12, 1), tw = (.55 + .45 * Math.sin(tt * (2.2 + r1[i] * 3.5) + r2[i] * TAU)) * pulso;
         const s = (.05 + .035 * tw) * esc * sd[i];
-        x.globalAlpha = on * cara * (.55 + .45 * tw); x.drawImage(tono[i] ? rojo : oro, sx[i] - s / 2, sy[i] - s / 2, s, s);
+        x.globalAlpha = on * cara * (.55 + .45 * tw); x.drawImage(spr, sx[i] - s / 2, sy[i] - s / 2, s, s);
       }
       x.fillStyle = "#fff6dc"; x.globalAlpha = .9; x.beginPath();
       for (const i of idx[2]) { if (ef < 1.1 + uu[i] * 2 || sd[i] < .97) continue; const s = 1.7 * sd[i] * zc; x.rect(sx[i] - s / 2, sy[i] - s / 2, s, s); }
       x.fill();
-      /* esferas de adelante */
+      /* regalos y esferas de adelante, con destellos que brincan de una esfera a otra */
       x.globalCompositeOperation = "source-over";
       for (const i of orden) if (sd[i] >= .985) pintaEsfera(i, 1);
+      for (const g of regOrd) if (g.p >= p0) pintaRegalo(g);
+      x.lineJoin = "miter";
+      x.globalCompositeOperation = "lighter";
+      for (const i of orden) {
+        if (sd[i] < .985 || ef < 2.4 + uu[i] * 1.5) continue;
+        const g = Math.pow(Math.max(0, Math.sin(tt * 1.7 + i * 2.3)), 14); if (g < .06) continue;
+        const d = tam[i] * 2 * esc * sd[i], s = d * 1.9 * g;
+        x.globalAlpha = g; x.drawImage(ch, sx[i] - d * .156 - s / 2, sy[i] + d * .265 - s / 2, s, s);
+      }
       /* polvo dorado y nieve */
-      x.globalCompositeOperation = "lighter"; x.globalAlpha = 1;
+      x.globalAlpha = 1;
       const verPolvo = clamp(ef - 1, 0, 1);
       x.fillStyle = "#ffd98a"; x.globalAlpha = .8 * verPolvo; x.beginPath();
       for (const i of idx[4]) { if (i % 4 === 0) continue; const s = (1 + r3[i] * 1.4) * sd[i] * zc; x.rect(sx[i] - s / 2, sy[i] - s / 2, s, s); }
@@ -907,32 +1048,48 @@
       }
       x.fill();
       for (const i of idx[5]) { if (r1[i] <= .72) continue; const s = (5 + r1[i] * 7) * sd[i] * zc; x.globalAlpha = .55; x.drawImage(copo, sx[i] - s / 2, sy[i] - s / 2, s, s); }
-      /* estrella: llega al final con un destello */
+      /* estrella: llega al final con un destello y una onda de luz */
       const e0 = idx[7][0], pe = sale((ef - 3.3) / .6);
       if (pe > 0) {
         if (!estrellaLista) { estrellaLista = true; destello = Math.max(destello, .28); }
-        const R = .115 * esc * sd[e0] * pe, ex0 = sx[e0], ey0 = sy[e0], late = .8 + .2 * Math.sin(tt * 2.4), vaiven = Math.cos(.55 * Math.sin(tt * 1.6));
+        const R = .125 * esc * sd[e0] * pe, ex0 = sx[e0], ey0 = sy[e0], late = .8 + .2 * Math.sin(tt * 2.4), vaiven = Math.cos(.55 * Math.sin(tt * 1.6)), gE = .1 * Math.sin(tt * 1.6);
         x.globalAlpha = .55 * late; x.drawImage(oro, ex0 - R * 4.2, ey0 - R * 4.2, R * 8.4, R * 8.4);
+        x.globalAlpha = .5 * late; x.drawImage(oro, ex0 - R * 8, ey0 - R * .5, R * 16, R);
         x.strokeStyle = "#ffe9a8"; x.lineWidth = 1; x.globalAlpha = .5 * late; x.beginPath();
         for (let k = 0; k < 4; k++) { const a = tt * .25 + k * Math.PI / 4, l = R * (k % 2 ? 2.1 : 3.2) * late; x.moveTo(ex0 - Math.cos(a) * l, ey0 - Math.sin(a) * l); x.lineTo(ex0 + Math.cos(a) * l, ey0 + Math.sin(a) * l); }
         x.stroke();
+        const on = ef - 3.5;
+        if (on > 0 && on < 1.4) { x.globalAlpha = .55 * (1 - on / 1.4); x.lineWidth = 2.2 * zc; x.beginPath(); x.arc(ex0, ey0, R * (1 + on * 10), 0, TAU); x.stroke(); }
+        /* estrella facetada: cada punta con una cara clara y otra oscura */
         x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
-        const g = x.createLinearGradient(ex0 - R, ey0 - R, ex0 + R, ey0 + R);
-        g.addColorStop(0, "#fffbe0"); g.addColorStop(.45, "#ffd145"); g.addColorStop(1, "#e08a0c");
-        x.fillStyle = g; estrella(ex0, ey0, R, .1 * Math.sin(tt * 1.6), vaiven); x.fill();
-        x.fillStyle = "rgba(255,255,255,.55)"; estrella(ex0 - R * .08, ey0 - R * .1, R * .45, .1 * Math.sin(tt * 1.6), vaiven); x.fill();
+        for (let k = 0; k < 10; k++) {
+          const a1 = gE - Math.PI / 2 + k * Math.PI / 5, a2 = a1 + Math.PI / 5, ra = k % 2 ? R * .42 : R, rb = k % 2 ? R : R * .42;
+          x.fillStyle = k % 2 ? "#ffe07a" : "#e8950e"; x.beginPath(); x.moveTo(ex0, ey0);
+          x.lineTo(ex0 + Math.cos(a1) * ra * vaiven, ey0 + Math.sin(a1) * ra); x.lineTo(ex0 + Math.cos(a2) * rb * vaiven, ey0 + Math.sin(a2) * rb); x.closePath(); x.fill();
+        }
+        x.strokeStyle = "rgba(255,246,200,.75)"; x.lineWidth = 1; estrella(ex0, ey0, R, gE, vaiven); x.stroke();
+        x.globalCompositeOperation = "lighter"; x.globalAlpha = .75 * late;
+        x.drawImage(ch, ex0 - R * 2.6, ey0 - R * 2.6, R * 5.2, R * 5.2);
       } else estrellaLista = false;
       x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
     }
 
     /* con un color elegido: el mismo pino en holograma, encima de las partículas */
-    function tinte(esc, tt, ef) {
+    function tinte(ca, sa, cp, sp, esc, tt, ef) {
       const b = brillo(TINTE); x.globalCompositeOperation = "lighter";
+      fija(ca, sa, cp, sp, esc);
+      /* regalos en alambre */
+      x.strokeStyle = TH; x.lineWidth = 1; x.globalAlpha = .7; x.beginPath();
+      for (let k = 0; k < NR; k++) {
+        const g = REG[k], P = g.P; proyRegalo(g, clamp((ef - 2.2 - k * .16) / .5, 0, 1)); if (g.pop <= 0) continue;
+        for (const c of CARAS) { x.moveTo(P[c[0] * 3], P[c[0] * 3 + 1]); for (let j = 1; j < 4; j++) x.lineTo(P[c[j] * 3], P[c[j] * 3 + 1]); x.closePath(); }
+      }
+      x.stroke();
       for (const i of idx[3]) { const d = tam[i] * 4.5 * esc * sd[i] * clamp((ef - .7 - uu[i] * 1.5) / .5, 0, 1); if (d <= 0) continue; x.globalAlpha = clamp((sd[i] - .9) / .15, .15, .8); x.drawImage(b, sx[i] - d / 2, sy[i] - d / 2, d, d); }
       for (const i of idx[2]) { const tw = .5 + .5 * Math.sin(tt * (2.2 + r1[i] * 3.5) + r2[i] * TAU), s = .05 * esc * sd[i]; x.globalAlpha = tw * clamp((ef - 1.1 - uu[i] * 2) / .25, 0, 1) * .8; x.drawImage(b, sx[i] - s / 2, sy[i] - s / 2, s, s); }
       const e0 = idx[7][0], pe = clamp((ef - 3.3) / .6, 0, 1);
       if (pe > 0) {
-        const R = .115 * esc * sd[e0] * pe; x.globalAlpha = .6; x.drawImage(b, sx[e0] - R * 4, sy[e0] - R * 4, R * 8, R * 8);
+        const R = .125 * esc * sd[e0] * pe; x.globalAlpha = .6; x.drawImage(b, sx[e0] - R * 4, sy[e0] - R * 4, R * 8, R * 8);
         x.globalAlpha = 1; x.strokeStyle = TH; x.lineWidth = 1.4; estrella(sx[e0], sy[e0], R, .1 * Math.sin(tt * 1.6), Math.cos(.55 * Math.sin(tt * 1.6))); x.stroke();
       }
       x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
