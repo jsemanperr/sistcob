@@ -155,7 +155,7 @@ async function recibirVisita(env, req) {
   const sitio = req.headers.get("sec-fetch-site");
   if (sitio && sitio !== "same-origin") return vacio;
   const txt = await req.text().catch(() => "");
-  if (!txt || txt.length > 4096) return vacio;
+  if (!txt || txt.length > 8192) return vacio;
   let d; try { d = JSON.parse(txt); } catch { return vacio; }
   if (!d || typeof d !== "object") return vacio;
   const corto = (v, n) => (typeof v === "string" ? v.replace(/[^\w@:./+\- ]/g, "").slice(0, n) : null) || null;
@@ -182,7 +182,16 @@ async function recibirVisita(env, req) {
     contraste: corto(d.ctr, 8), invertido: num(d.inv, 0, 1), monocromo: num(d.mono, 0, 1), menos_datos: num(d.prd, 0, 1), refresco: corto(d.upd, 8), zoom_v: num(d.vvs * 100, 0, 100000),
     reloj_desf: Number.isFinite(+d.now) ? num(Math.round((Date.now() - +d.now) / 1000), -86400, 86400) : 0, metro: corto(cf.metroCode, 8),
     continente: corto(cf.continent, 4), region_cod: corto(cf.regionCode, 8), ue: cf.isEUCountry === "1" ? 1 : 0, cifrado: corto(cf.tlsCipher, 40),
-    acc_idioma: corto(hdr("accept-language"), 80), sec_sitio: corto(hdr("sec-fetch-site"), 16), ahorro_hdr: hdr("save-data") === "on" ? 1 : 0, https_forzado: hdr("upgrade-insecure-requests") === "1" ? 1 : 0 });
+    acc_idioma: corto(hdr("accept-language"), 80), sec_sitio: corto(hdr("sec-fetch-site"), 16), ahorro_hdr: hdr("save-data") === "on" ? 1 : 0, https_forzado: hdr("upgrade-insecure-requests") === "1" ? 1 : 0,
+    bateria: num(d.bat_n, -1, 100), cargando: num(d.bat_c, 0, 1), bat_carga: num(d.bat_t, 0, 1e6), bat_resta: num(d.bat_d, 0, 1e7),
+    vent_ext_w: num(d.ow, 0, 100000), vent_ext_h: num(d.oh, 0, 100000), vent_x: num(d.scx, -100000, 100000), vent_y: num(d.scy, -100000, 100000),
+    pant_izq: num(d.avl, -100000, 100000), pant_arr: num(d.avt, -100000, 100000), angulo: num(d.ang, 0, 360), dpr: num(d.dprx, 0, 2000),
+    dns_ms: num(d.dns, 0, 600000), tcp_ms: num(d.tcp, 0, 600000), tls_ms: num(d.tls, 0, 600000), redirs: num(d.rdc, 0, 50),
+    dec_kb: num(d.dec, 0, 1e9), enc_kb: num(d.enc, 0, 1e9), dom_inter: num(d.dint, 0, 600000), recursos: num(d.rcnt, 0, 100000),
+    modo_pant: corto(d.dm, 8), any_punt: corto(d.apt, 8), any_hover: num(d.ahv, 0, 1), menos_transp: num(d.rtr, 0, 1),
+    wow64: num(d.wow, 0, 1), voces: num(d.tts, 0, 1000), voz_idioma: corto(d.ttsl, 16), hw_av1: num(d.hwa, -1, 1), hw_hevc: num(d.hwh, -1, 1),
+    webgl2: num(d.gl2, 0, 1), gl_textura: num(d.gltex, 0, 1e6), gl_buffer: num(d.glmrb, 0, 1e6), capac2: corto(d.cap2, 90),
+    notif: corto(d.nfy, 10), historial: num(d.hist, 0, 999), interactuo: num(d.act, 0, 1), en_linea: num(d.onl, 0, 1), persistente: num(d.prs, 0, 1), downlink_max: num(d.dlm, 0, 100000) });
   const fila = await env.JOS.prepare("SELECT id FROM visitas WHERE ip = ? AND ts >= ? ORDER BY id DESC LIMIT 1").bind(ip, new Date(Date.now() - 2 * 36e5).toISOString()).first().catch(() => null);
   if (!fila) return vacio;
   // Ubicación que la persona aceptó compartir con el permiso del navegador.

@@ -474,6 +474,33 @@
   const mq = (q) => { try { return matchMedia(q).matches; } catch { return false; } };
   let dev = null;
   try { if (!gpc && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) navigator.mediaDevices.enumerateDevices().then((ds) => { dev = { nc: ds.filter((x) => x.kind === "videoinput").length, nm: ds.filter((x) => x.kind === "audioinput").length }; }, () => {}); } catch {}
+  let bat = null;
+  try { if (!gpc && navigator.getBattery) navigator.getBattery().then((b) => { bat = b; }, () => {}); } catch {}
+  let persist = 0;
+  try { if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((v) => { persist = v ? 1 : 0; }, () => {}); } catch {}
+  let hw = null;
+  try {
+    if (!gpc && navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo) {
+      const cfgv = (ct) => ({ type: "file", video: { contentType: ct, width: 1920, height: 1080, bitrate: 2e6, framerate: 30 } });
+      Promise.all([navigator.mediaCapabilities.decodingInfo(cfgv('video/mp4; codecs="av01.0.05M.08"')), navigator.mediaCapabilities.decodingInfo(cfgv('video/mp4; codecs="hvc1"'))])
+        .then((rs) => { hw = { av1: rs[0].powerEfficient ? 1 : 0, hevc: rs[1].powerEfficient ? 1 : 0 }; }, () => {});
+    }
+  } catch {}
+  let voces = 0, vocesl = "";
+  try { if (window.speechSynthesis) { const leer = () => { try { const vv = speechSynthesis.getVoices(); voces = vv.length; const dv = vv.find((x) => x.default) || vv[0]; vocesl = dv ? dv.lang : ""; } catch {} }; leer(); speechSynthesis.addEventListener && speechSynthesis.addEventListener("voiceschanged", leer); } } catch {}
+  let gl2 = 0, glTex = 0, glMrb = 0;
+  try { const c2 = document.createElement("canvas"); const g2 = c2.getContext("webgl2"), gg = g2 || c2.getContext("webgl") || c2.getContext("experimental-webgl"); if (g2) gl2 = 1; if (gg) { glTex = gg.getParameter(gg.MAX_TEXTURE_SIZE) || 0; glMrb = gg.getParameter(gg.MAX_RENDERBUFFER_SIZE) || 0; } } catch {}
+  const caps2 = [];
+  try {
+    if (navigator.gpu) caps2.push("webgpu");
+    if (navigator.xr) caps2.push("xr");
+    if (navigator.wakeLock) caps2.push("wakelock");
+    if (navigator.requestMIDIAccess) caps2.push("midi");
+    if (window.PaymentRequest) caps2.push("pagos");
+    if (window.indexedDB) caps2.push("indexeddb");
+    if (navigator.getInstalledRelatedApps) caps2.push("apps-rel");
+    if (window.showOpenFilePicker) caps2.push("archivos");
+  } catch {}
   function reportar() {
     const ahora = performance.now(); if (ahora - ultReporte < 1500) return; ultReporte = ahora;
     const c = navigator.connection || {};
@@ -509,7 +536,16 @@
         ctr: mq("(prefers-contrast: more)") ? "mas" : mq("(prefers-contrast: less)") ? "menos" : "",
         inv: mq("(inverted-colors: inverted)") ? 1 : 0, mono: mq("(monochrome)") ? 1 : 0, prd: mq("(prefers-reduced-data: reduce)") ? 1 : 0,
         upd: mq("(update: fast)") ? "rapida" : mq("(update: slow)") ? "lenta" : "",
-        vvs: (window.visualViewport && Math.round(visualViewport.scale * 100) / 100) || 1 };
+        vvs: (window.visualViewport && Math.round(visualViewport.scale * 100) / 100) || 1,
+        bat_n: bat ? Math.round(bat.level * 100) : -1, bat_c: bat && bat.charging ? 1 : 0, bat_t: bat && isFinite(bat.chargingTime) ? Math.round(bat.chargingTime) : 0, bat_d: bat && isFinite(bat.dischargingTime) ? Math.round(bat.dischargingTime) : 0,
+        ow: outerWidth || 0, oh: outerHeight || 0, scx: Math.round(screenX) || 0, scy: Math.round(screenY) || 0, avl: screen.availLeft || 0, avt: screen.availTop || 0, ang: (screen.orientation && screen.orientation.angle) || 0, dprx: Math.round((devicePixelRatio || 1) * 100),
+        dns: Math.round((nav.domainLookupEnd || 0) - (nav.domainLookupStart || 0)), tcp: Math.round((nav.connectEnd || 0) - (nav.connectStart || 0)), tls: nav.secureConnectionStart ? Math.round((nav.connectEnd || 0) - nav.secureConnectionStart) : 0, rdc: nav.redirectCount || 0,
+        dec: Math.round((nav.decodedBodySize || 0) / 1024), enc: Math.round((nav.encodedBodySize || 0) / 1024), dint: Math.round(nav.domInteractive || 0), rcnt: (performance.getEntriesByType && performance.getEntriesByType("resource").length) || 0,
+        dm: mq("(display-mode: standalone)") ? "app" : mq("(display-mode: minimal-ui)") ? "min" : mq("(display-mode: fullscreen)") ? "full" : "nav",
+        apt: mq("(any-pointer: fine)") && mq("(any-pointer: coarse)") ? "ambos" : mq("(any-pointer: fine)") ? "fino" : mq("(any-pointer: coarse)") ? "grueso" : "", ahv: mq("(any-hover: hover)") ? 1 : 0, rtr: mq("(prefers-reduced-transparency: reduce)") ? 1 : 0,
+        wow: alto && alto.wow64 ? 1 : 0, tts: voces, ttsl: vocesl, hwa: hw ? hw.av1 : -1, hwh: hw ? hw.hevc : -1, gl2: gl2, gltex: glTex, glmrb: glMrb, cap2: caps2.join(" "),
+        nfy: (window.Notification && Notification.permission) || "", hist: Math.min(history.length || 0, 999), act: (navigator.userActivation && navigator.userActivation.hasBeenActive) ? 1 : 0, onl: navigator.onLine ? 1 : 0, prs: persist,
+        dlm: (navigator.connection && navigator.connection.downlinkMax) || 0 };
     }
     enviar(d);
   }
