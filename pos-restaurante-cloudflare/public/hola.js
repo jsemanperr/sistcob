@@ -6,6 +6,24 @@
   const x = cv.getContext("2d", { alpha: false });
   const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const movil = matchMedia("(pointer: coarse)").matches;
+  /* adorno navideño sobre toda la página: guirnalda de foquitos y nieve, aparte del motor 3D */
+  (function navidad() {
+    const g = document.createElement("div"); g.id = "guirnalda"; g.setAttribute("aria-hidden", "true");
+    const col = ["#ff3b30", "#34c759", "#ffcc33", "#4aa3ff", "#ff6fd0", "#fff2c4"], nb = movil ? 15 : 27;
+    for (let i = 0; i < nb; i++) { const b = document.createElement("i"); b.style.setProperty("--c", col[i % col.length]); b.style.animationDelay = (i * 0.17 % 2.3).toFixed(2) + "s"; g.appendChild(b); }
+    document.body.appendChild(g);
+    if (quieto) return;
+    const nv = document.createElement("div"); nv.id = "nieve"; nv.setAttribute("aria-hidden", "true");
+    const nf = movil ? 22 : 44;
+    for (let i = 0; i < nf; i++) {
+      const c = document.createElement("i"), s = (2 + Math.random() * 4).toFixed(1);
+      c.style.left = (Math.random() * 100).toFixed(1) + "vw"; c.style.width = c.style.height = s + "px";
+      c.style.setProperty("--d", (7 + Math.random() * 9).toFixed(1) + "s"); c.style.setProperty("--x", (Math.random() * 30 - 8).toFixed(0) + "px");
+      c.style.animationDelay = (-Math.random() * 16).toFixed(1) + "s"; c.style.opacity = (0.3 + Math.random() * 0.5).toFixed(2);
+      nv.appendChild(c);
+    }
+    document.body.appendChild(nv);
+  })();
   const N = movil ? 3400 : 7000;
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
