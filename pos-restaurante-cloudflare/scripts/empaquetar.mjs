@@ -4,6 +4,19 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
+import { transform } from "esbuild";
+
+// Lo que se sirve va minificado: sin comentarios y con nombres internos
+// revueltos, para que el código fuente de public/ quede legible pero lo
+// publicado no se lea como una lista. Las cadenas de texto no se tocan.
+async function comprimir(texto, ext) {
+  try {
+    if (ext === ".js") return (await transform(texto, { loader: "js", minify: true, legalComments: "none", charset: "utf8", target: "es2019" })).code;
+    if (ext === ".css") return (await transform(texto, { loader: "css", minify: true, legalComments: "none", charset: "utf8" })).code;
+  } catch { return texto; }
+  if (ext === ".html") return texto.replace(/<!--[\s\S]*?-->/g, "").replace(/\n\s*\n/g, "\n").trim() + "\n";
+  return texto;
+}
 
 const RAIZ = new URL("..", import.meta.url).pathname;
 const PUBLICO = join(RAIZ, "public");
@@ -33,10 +46,14 @@ for (const nombre of archivos(PUBLICO)) {
   const tipo = TIPOS[ext];
   if (!tipo) continue;
   const bytes = readFileSync(join(PUBLICO, nombre));
-  const etag = `"${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}"`;
-  activos[`/${nombre}`] = BINARIOS.has(ext)
-    ? { tipo, etag, b64: bytes.toString("base64") }
-    : { tipo, etag, cuerpo: bytes.toString("utf8") };
+  if (BINARIOS.has(ext)) {
+    const etag = `"${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}"`;
+    activos[`/${nombre}`] = { tipo, etag, b64: bytes.toString("base64") };
+    continue;
+  }
+  const cuerpo = await comprimir(bytes.toString("utf8"), ext);
+  const etag = `"${createHash("sha256").update(cuerpo).digest("hex").slice(0, 16)}"`;
+  activos[`/${nombre}`] = { tipo, etag, cuerpo };
 }
 activos["/"] = activos["/index.html"];
 
