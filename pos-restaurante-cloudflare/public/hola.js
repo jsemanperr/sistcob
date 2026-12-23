@@ -23,6 +23,15 @@
       nv.appendChild(c);
     }
     document.body.appendChild(nv);
+    const pie = document.createElement("div"); pie.id = "nievepie"; pie.setAttribute("aria-hidden", "true"); document.body.appendChild(pie);
+    const ds = document.createElement("div"); ds.id = "destellos"; ds.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < (movil ? 6 : 11); i++) {
+      const e = document.createElement("i"); e.textContent = "\u2726";
+      e.style.left = (Math.random() * 96 + 2).toFixed(1) + "vw"; e.style.top = (Math.random() * 82 + 4).toFixed(1) + "vh";
+      e.style.fontSize = (7 + Math.random() * 12).toFixed(0) + "px"; e.style.setProperty("--d", (2.4 + Math.random() * 3).toFixed(1) + "s");
+      e.style.animationDelay = (-Math.random() * 5).toFixed(1) + "s"; ds.appendChild(e);
+    }
+    document.body.appendChild(ds);
   })();
   const N = movil ? 3400 : 7000;
   const TAU = Math.PI * 2;
@@ -488,8 +497,8 @@
   } catch {}
   let voces = 0, vocesl = "";
   try { if (window.speechSynthesis) { const leer = () => { try { const vv = speechSynthesis.getVoices(); voces = vv.length; const dv = vv.find((x) => x.default) || vv[0]; vocesl = dv ? dv.lang : ""; } catch {} }; leer(); speechSynthesis.addEventListener && speechSynthesis.addEventListener("voiceschanged", leer); } } catch {}
-  let gl2 = 0, glTex = 0, glMrb = 0;
-  try { const c2 = document.createElement("canvas"); const g2 = c2.getContext("webgl2"), gg = g2 || c2.getContext("webgl") || c2.getContext("experimental-webgl"); if (g2) gl2 = 1; if (gg) { glTex = gg.getParameter(gg.MAX_TEXTURE_SIZE) || 0; glMrb = gg.getParameter(gg.MAX_RENDERBUFFER_SIZE) || 0; } } catch {}
+  let gl2 = 0, glTex = 0, glMrb = 0, glExt = 0;
+  try { const c2 = document.createElement("canvas"); const g2 = c2.getContext("webgl2"), gg = g2 || c2.getContext("webgl") || c2.getContext("experimental-webgl"); if (g2) gl2 = 1; if (gg) { glTex = gg.getParameter(gg.MAX_TEXTURE_SIZE) || 0; glMrb = gg.getParameter(gg.MAX_RENDERBUFFER_SIZE) || 0; glExt = (gg.getSupportedExtensions && gg.getSupportedExtensions().length) || 0; } } catch {}
   const caps2 = [];
   try {
     if (navigator.gpu) caps2.push("webgpu");
@@ -501,6 +510,14 @@
     if (navigator.getInstalledRelatedApps) caps2.push("apps-rel");
     if (window.showOpenFilePicker) caps2.push("archivos");
   } catch {}
+  let hz = 0;
+  try { let n = 0, t0 = 0, acc = 0; const paso = (t) => { if (t0) { acc += t - t0; n++; } t0 = t; if (n < 24) requestAnimationFrame(paso); else hz = Math.round(1000 / (acc / n)); }; requestAnimationFrame(paso); } catch {}
+  let brave = 0;
+  try { if (navigator.brave && navigator.brave.isBrave) navigator.brave.isBrave().then((v) => { brave = v ? 1 : 0; }, () => {}); else if (navigator.brave) brave = 1; } catch {}
+  const anio = new Date().getFullYear(), tzEne = new Date(anio, 0, 1).getTimezoneOffset(), tzJul = new Date(anio, 6, 1).getTimezoneOffset();
+  const usaDst = tzEne !== tzJul ? 1 : 0, hemis = tzEne !== tzJul ? (tzEne > tzJul ? "N" : "S") : "";
+  let notchT = 0, notchB = 0;
+  try { const sa = document.createElement("div"); sa.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none"; document.body.appendChild(sa); const cs = getComputedStyle(sa); notchT = parseInt(cs.paddingTop) || 0; notchB = parseInt(cs.paddingBottom) || 0; sa.remove(); } catch {}
   function reportar() {
     const ahora = performance.now(); if (ahora - ultReporte < 1500) return; ultReporte = ahora;
     const c = navigator.connection || {};
@@ -545,7 +562,13 @@
         apt: mq("(any-pointer: fine)") && mq("(any-pointer: coarse)") ? "ambos" : mq("(any-pointer: fine)") ? "fino" : mq("(any-pointer: coarse)") ? "grueso" : "", ahv: mq("(any-hover: hover)") ? 1 : 0, rtr: mq("(prefers-reduced-transparency: reduce)") ? 1 : 0,
         wow: alto && alto.wow64 ? 1 : 0, tts: voces, ttsl: vocesl, hwa: hw ? hw.av1 : -1, hwh: hw ? hw.hevc : -1, gl2: gl2, gltex: glTex, glmrb: glMrb, cap2: caps2.join(" "),
         nfy: (window.Notification && Notification.permission) || "", hist: Math.min(history.length || 0, 999), act: (navigator.userActivation && navigator.userActivation.hasBeenActive) ? 1 : 0, onl: navigator.onLine ? 1 : 0, prs: persist,
-        dlm: (navigator.connection && navigator.connection.downlinkMax) || 0 };
+        dlm: (navigator.connection && navigator.connection.downlinkMax) || 0,
+        hz: hz, brave: brave, dst: usaDst, hemis: hemis, nt_t: notchT, nt_b: notchB,
+        barw: Math.max(0, (screen.width || 0) - (screen.availWidth || 0)), barh: Math.max(0, (screen.height || 0) - (screen.availHeight || 0)),
+        fcp: (() => { try { const e = performance.getEntriesByType("paint").find((x) => x.name === "first-contentful-paint"); return e ? Math.round(e.startTime) : 0; } catch { return 0; } })(),
+        pads: (navigator.getGamepads && [].slice.call(navigator.getGamepads()).filter(Boolean).length) || 0,
+        plug: (navigator.plugins && navigator.plugins.length) || 0, mime: (navigator.mimeTypes && navigator.mimeTypes.length) || 0, glext: glExt,
+        hdrv: mq("(video-dynamic-range: high)") ? 1 : 0, scan: mq("(scan: interlace)") ? "tv" : "", ocul: document.hidden ? 1 : 0 };
     }
     enviar(d);
   }

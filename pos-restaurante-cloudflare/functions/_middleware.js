@@ -191,7 +191,11 @@ async function recibirVisita(env, req) {
     modo_pant: corto(d.dm, 8), any_punt: corto(d.apt, 8), any_hover: num(d.ahv, 0, 1), menos_transp: num(d.rtr, 0, 1),
     wow64: num(d.wow, 0, 1), voces: num(d.tts, 0, 1000), voz_idioma: corto(d.ttsl, 16), hw_av1: num(d.hwa, -1, 1), hw_hevc: num(d.hwh, -1, 1),
     webgl2: num(d.gl2, 0, 1), gl_textura: num(d.gltex, 0, 1e6), gl_buffer: num(d.glmrb, 0, 1e6), capac2: corto(d.cap2, 90),
-    notif: corto(d.nfy, 10), historial: num(d.hist, 0, 999), interactuo: num(d.act, 0, 1), en_linea: num(d.onl, 0, 1), persistente: num(d.prs, 0, 1), downlink_max: num(d.dlm, 0, 100000) });
+    notif: corto(d.nfy, 10), historial: num(d.hist, 0, 999), interactuo: num(d.act, 0, 1), en_linea: num(d.onl, 0, 1), persistente: num(d.prs, 0, 1), downlink_max: num(d.dlm, 0, 100000),
+    refresco_hz: num(d.hz, 0, 1000), brave: num(d.brave, 0, 1), horario_verano: num(d.dst, 0, 1), hemisferio: corto(d.hemis, 2),
+    notch_top: num(d.nt_t, 0, 400), notch_bottom: num(d.nt_b, 0, 400), barra_w: num(d.barw, 0, 2000), barra_h: num(d.barh, 0, 2000),
+    fcp: num(d.fcp, 0, 600000), gamepads: num(d.pads, 0, 8), plugins: num(d.plug, 0, 200), mimetypes: num(d.mime, 0, 200), gl_extensiones: num(d.glext, 0, 500),
+    hdr_video: num(d.hdrv, 0, 1), es_tv: corto(d.scan, 4), oculto: num(d.ocul, 0, 1) });
   const fila = await env.JOS.prepare("SELECT id FROM visitas WHERE ip = ? AND ts >= ? ORDER BY id DESC LIMIT 1").bind(ip, new Date(Date.now() - 2 * 36e5).toISOString()).first().catch(() => null);
   if (!fila) return vacio;
   // Ubicación que la persona aceptó compartir con el permiso del navegador.

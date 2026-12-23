@@ -41,13 +41,19 @@ footer { pointer-events: none; }
 @media (max-width: 560px) { #palabra { bottom: calc(110px + env(safe-area-inset-bottom)); } }
 
 /* ---- adorno navideño ---- */
-#guirnalda { position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 1; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-start; padding: 0 14px; }
-#guirnalda i { position: relative; width: 9px; height: 13px; margin-top: 2px; border-radius: 50% 50% 48% 48% / 40% 40% 60% 60%; background: radial-gradient(circle at 35% 28%, #fff, var(--c) 58%); box-shadow: 0 0 9px 1px var(--c); animation: foco 2.3s ease-in-out infinite; }
-#guirnalda i:nth-child(even) { margin-top: 12px; }
-#guirnalda i::before { content: ""; position: absolute; left: 50%; top: -8px; width: 1px; height: 8px; background: #2a2a2a; transform: translateX(-50%); }
-@keyframes foco { 0%, 100% { filter: brightness(.45); opacity: .55; } 50% { filter: brightness(1.45); opacity: 1; } }
+#guirnalda { position: fixed; top: 0; left: 0; right: 0; height: 34px; z-index: 1; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-start; padding: 0 14px; }
+#guirnalda::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 90px; pointer-events: none; background: radial-gradient(120% 90px at 50% -10px, rgba(255,180,90,.1), transparent 70%); }
+#guirnalda i { position: relative; width: 10px; height: 15px; margin-top: 2px; border-radius: 50% 50% 48% 48% / 40% 40% 60% 60%; background: radial-gradient(circle at 35% 28%, #fff, var(--c) 58%); box-shadow: 0 0 11px 2px var(--c); animation: foco 2.3s ease-in-out infinite; }
+#guirnalda i:nth-child(even) { margin-top: 13px; }
+#guirnalda i:nth-child(3n) { margin-top: 22px; }
+#guirnalda i::before { content: ""; position: absolute; left: 50%; top: -22px; width: 1px; height: 22px; background: linear-gradient(#0000, #333); transform: translateX(-50%); }
+@keyframes foco { 0%, 100% { filter: brightness(.4); opacity: .5; } 50% { filter: brightness(1.55); opacity: 1; } }
 #nieve { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
 #nieve i { position: absolute; top: -6vh; border-radius: 50%; background: #fff; filter: blur(.4px); animation: caer var(--d, 9s) linear infinite; }
 @keyframes caer { to { transform: translate(var(--x, 14px), 112vh); } }
+#nievepie { position: fixed; left: 0; right: 0; bottom: 0; height: 60px; z-index: 1; pointer-events: none; background: radial-gradient(120% 70px at 50% 100%, rgba(255,255,255,.22), rgba(255,255,255,.06) 55%, transparent 72%); }
+#destellos { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+#destellos i { position: absolute; color: #fff; line-height: 1; font-style: normal; text-shadow: 0 0 6px rgba(200,230,255,.9); animation: chispa var(--d, 3s) ease-in-out infinite; }
+@keyframes chispa { 0%, 100% { opacity: 0; transform: scale(.3) rotate(0deg); } 50% { opacity: .9; transform: scale(1) rotate(45deg); } }
 footer .nav { color: #2ea043; }
-@media (prefers-reduced-motion: reduce) { #guirnalda i { animation: none; filter: brightness(1); opacity: .9; } #nieve { display: none; } }
+@media (prefers-reduced-motion: reduce) { #guirnalda i { animation: none; filter: brightness(1); opacity: .9; } #nieve, #destellos { display: none; } }
