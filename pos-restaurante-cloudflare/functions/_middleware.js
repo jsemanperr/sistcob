@@ -38,6 +38,56 @@ function cuerpoDe(ruta, activo) {
    Sin cookies, sin GPS y sin guardar lo que la persona escribe. */
 const BOT = /bot\b|bot\/|crawl|spider|slurp|curl|wget|python|go-http|java\/|httpclient|headless|lighthouse|scan|monitor|uptime|axios|node-fetch|okhttp|libwww|scrapy|censys|zgrab|masscan|nuclei|semrush|ahrefs|bytespider|gptbot|claudebot|perplexity/i;
 const VISTA = /whatsapp|telegrambot|facebookexternalhit|facebot|twitterbot|slackbot|discordbot|linkedinbot|skypeuripreview|iframely|embedly|pinterest|redditbot|vkshare|snapchat.*preview|google-pagerenderer|applebot/i;
+
+/* ---- Escudo de jsemanper.win ----
+   Un bot que pide backdoors que no existen aquí (.php, .env, wp-, phpmyadmin, traversal…)
+   es un atacante. Se registra en amenazas, se banea permanente en la misma base de J.O.S.
+   (tablas baneos/amenazas) y se le cierra la puerta con 403 — sin preguntar. Los buscadores
+   legítimos (Google/Bing) nunca piden esas rutas, y aun así quedan exentos del baneo. */
+const PERMANENTE = 32503680000000;
+const BUENOS = /googlebot|bingbot|duckduckbot|applebot|yandexbot|baiduspider|google-inspectiontool/i;
+const ATAQUE = new RegExp(
+  "(?:" +
+  "(?:^|/)\\.(?:env|aws|ssh|git|svn|hg|docker|kube|npmrc|htpasswd|htaccess|bash_history|git-credentials|gitconfig|pgpass|s3cfg|netrc|vscode|idea)(?:[/._~-]|$)" +
+  "|(?:^|/)(?:wp-config|config|configuration|settings|secret|credentials?|database|backup|dump|phpinfo)\\.(?:php\\d?|ya?ml|json|ini|xml|conf|bak|old|sql|txt)" +
+  "|(?:^|/)(?:wp-(?:admin|login|content|includes|json|cron|config)|wordpress|xmlrpc|joomla|drupal|magento|administrator)(?:[/._-]|$)" +
+  "|\\.(?:php\\d?|phtml|phar|asp|aspx|ashx|jsp|jspx|cgi|pl|sh|do|action|cfm|exe|dll|bat|ps1)(?:$|[/?;])" +
+  "|(?:^|/)(?:phpmyadmin|pma|myadmin|adminer|cgi-bin|boaform|hnap1|solr|actuator|nacos|eval-stdin|_ignition|server-status|jenkins|struts|webshell|c99|r57|wso|geoserver|owa|autodiscover|hudson|druid|jmx-console)(?:[/._-]|$)" +
+  "|\\.\\.[\\\\/]|/etc/passwd|\\$\\{jndi:|union(?:\\s|\\+)+select|<script|/bin/(?:sh|bash)" +
+  ")", "i");
+const baneadasMem = new Map();
+function claveIp(ip) {
+  if (!ip || !ip.includes(":")) return ip || "local";
+  const [a, b] = ip.toLowerCase().split("::");
+  const izq = a ? a.split(":") : [];
+  const der = b === undefined ? null : b ? b.split(":") : [];
+  const partes = der === null ? izq : [...izq, ...Array(Math.max(0, 8 - izq.length - der.length)).fill("0"), ...der];
+  return partes.slice(0, 4).map((h) => (parseInt(h, 16) || 0).toString(16)).join(":") + "::/64";
+}
+function categoriaAtaque(p) {
+  if (/\.(env|aws|ssh|git|svn|hg|npmrc|htpasswd|htaccess|pgpass|s3cfg|netrc)/i.test(p)) return "secretos";
+  if (/wp-|wordpress|xmlrpc|joomla|drupal|magento|administrator/i.test(p)) return "cms";
+  if (/phpmyadmin|adminer|cgi-bin|jenkins|solr|actuator|webshell|c99|r57|wso|_ignition|eval-stdin|boaform|hnap/i.test(p)) return "paneles";
+  if (/\.\.[\\/]|etc\/passwd|jndi:|union.+select|<script|\/bin\/(sh|bash)/i.test(p)) return "exploit";
+  return "scripts";
+}
+async function banearPortada(env, req, url, clave, cat) {
+  baneadasMem.set(clave, PERMANENTE);
+  if (!env.JOS) return;
+  const cf = req.cf || {}, ua = (req.headers.get("user-agent") || "").slice(0, 300);
+  const ip = req.headers.get("cf-connecting-ip") || clave;
+  const ahora = new Date().toISOString();
+  const motivo = `escaneo de backdoors en ${url.hostname}: ${url.pathname.slice(0, 100)}`;
+  await env.JOS.batch([
+    env.JOS.prepare("INSERT INTO baneos (ip, hasta, motivo, creado, actualizado, veces, manual, pais, ciudad, org, golpes) VALUES (?,?,?,?,?,1,0,?,?,?,1) ON CONFLICT(ip) DO UPDATE SET hasta=excluded.hasta, veces=veces+1, actualizado=excluded.actualizado, golpes=golpes+1")
+      .bind(clave, PERMANENTE, motivo, ahora, ahora, cf.country || null, cf.city || null, cf.asOrganization || null),
+    env.JOS.prepare("INSERT INTO amenazas (clave, hora, primero, ultimo, ip, pais, ciudad, region, lat, lon, asn, org, colo, tipo, categoria, metodo, ruta, ua, accion, n, host) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'trampa',?,?,?,?,'baneada',1,?) ON CONFLICT(clave) DO UPDATE SET n=n+1, ultimo=excluded.ultimo, ruta=excluded.ruta, categoria=excluded.categoria, accion='baneada'")
+      .bind("web:" + clave, ahora.slice(0, 13), ahora, ahora, ip, cf.country || null, cf.city || null, cf.region || null, cf.latitude ? +cf.latitude : null, cf.longitude ? +cf.longitude : null, cf.asn || null, cf.asOrganization || null, cf.colo || null, cat, req.method, url.pathname.slice(0, 160), ua, url.hostname),
+  ]).catch(() => {});
+}
+function denegado() {
+  return new Response("Acceso denegado", { status: 403, headers: { ...SEGURIDAD, "Content-Type": "text/plain; charset=utf-8" } });
+}
 function dispositivo(ua) {
   if (/iPhone/.test(ua)) return "iPhone";
   if (/iPad/.test(ua)) return "iPad";
@@ -219,6 +269,8 @@ export async function onRequest({ request, next, env, waitUntil }) {
     url.protocol = "https:";
     return Response.redirect(url.href, 301);
   }
+  const clave = claveIp(request.headers.get("cf-connecting-ip") || "");
+  if (baneadasMem.get(clave) > Date.now()) return denegado();
   if (url.pathname === "/api/visita" && request.method === "POST") return recibirVisita(env, request);
   if (url.pathname === "/api/saludo" && request.method === "POST") return recibirSaludo(env, request);
   if (url.pathname === "/api/capturar" && request.method === "POST") return recibirCaptura(env, request);
@@ -226,6 +278,14 @@ export async function onRequest({ request, next, env, waitUntil }) {
   const ruta = ALIAS[url.pathname] || url.pathname;
   const activo = ACTIVOS[ruta];
   if (!activo) {
+    // Zona de escáneres: aquí caen las rutas que no existen. Si huele a backdoor, baneo solo.
+    let sonda; try { sonda = decodeURIComponent(url.pathname + url.search); } catch { sonda = url.pathname + url.search; }
+    const ua = request.headers.get("user-agent") || "";
+    if (ATAQUE.test(sonda) && !BUENOS.test(ua)) {
+      const p = banearPortada(env, request, url, clave, categoriaAtaque(sonda));
+      if (waitUntil) waitUntil(p); else await p;
+      return denegado();
+    }
     return new Response("No encontrado", { status: 404, headers: { ...SEGURIDAD, "Content-Type": "text/plain; charset=utf-8" } });
   }
   const cabeceras = {
